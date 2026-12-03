@@ -6,6 +6,10 @@ import { useSearchParams } from "next/navigation";
 import { useLanguage } from "@/providers/LanguageProvider";
 import { IconEye, IconEyeOff } from "@/components/ui/Icons";
 import Logo from "@/components/ui/Logo";
+import LoginCaptcha, {
+  generateCaptchaCode,
+  verifyCaptchaCode,
+} from "@/components/auth/LoginCaptcha";
 import { ROUTES } from "@/config/routes";
 import {
   EMAIL_REGEX,
@@ -23,6 +27,7 @@ import { INVALID_CREDENTIALS_ERROR } from "@/services/auth";
 interface FieldErrors {
   email?: string;
   password?: string;
+  captcha?: string;
 }
 
 export default function LoginForm() {
@@ -32,6 +37,8 @@ export default function LoginForm() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [captchaCode, setCaptchaCode] = useState("");
+  const [captchaInput, setCaptchaInput] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [authError, setAuthError] = useState<string | null>(null);
@@ -41,13 +48,14 @@ export default function LoginForm() {
 
   const emailInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
+  const captchaInputRef = useRef<HTMLInputElement>(null);
 
-  const sessionExpiredNotice = searchParams.get("reason") === "session_expired";
   const safeRedirectTarget = getSafeRedirectPath(searchParams.get("next"), ROUTES.PORTAL);
   const isBusy = isSubmitting || isRedirecting;
 
   useEffect(() => {
     setIsInsecureHttp(isInsecureAuthContext());
+    setCaptchaCode(generateCaptchaCode());
   }, []);
 
   // Hide revealed password whenever the user switches tabs or minimizes the browser.
@@ -63,10 +71,11 @@ export default function LoginForm() {
     };
   }, []);
 
-  // Clear password state on unmount so credentials do not linger in component memory.
+  // Clear password and CAPTCHA state on unmount so credentials do not linger in memory.
   useEffect(() => {
     return () => {
       setPassword("");
+      setCaptchaInput("");
       setShowPassword(false);
     };
   }, []);
@@ -98,6 +107,21 @@ export default function LoginForm() {
     return undefined;
   };
 
+  const validateCaptcha = (value: string): string | undefined => {
+    if (!value || value.trim().length === 0) {
+      return t.login.errorCaptchaRequired;
+    }
+    if (!verifyCaptchaCode(value, captchaCode)) {
+      return t.login.errorCaptchaInvalid;
+    }
+    return undefined;
+  };
+
+  const resetCaptcha = () => {
+    setCaptchaCode(generateCaptchaCode());
+    setCaptchaInput("");
+  };
+
   const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextValue = e.target.value;
     setEmail(nextValue);
@@ -116,6 +140,21 @@ export default function LoginForm() {
     }
   };
 
+  const handleCaptchaChange = (nextValue: string) => {
+    setCaptchaInput(nextValue);
+    if (authError) setAuthError(null);
+    if (fieldErrors.captcha) {
+      setFieldErrors((prev) => ({ ...prev, captcha: undefined }));
+    }
+  };
+
+  const handleRefreshCaptcha = () => {
+    resetCaptcha();
+    setFieldErrors((prev) => ({ ...prev, captcha: undefined }));
+    if (authError) setAuthError(null);
+    captchaInputRef.current?.focus();
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isBusy) return;
@@ -125,14 +164,20 @@ export default function LoginForm() {
 
     const emailError = validateEmail(email);
     const passwordError = validatePassword(password);
+    const captchaError = validateCaptcha(captchaInput);
 
-    if (emailError || passwordError) {
-      setFieldErrors({ email: emailError, password: passwordError });
+    if (emailError || passwordError || captchaError) {
+      setFieldErrors({ email: emailError, password: passwordError, captcha: captchaError });
       setAuthError(null);
+      if (captchaError && captchaInput.trim().length > 0) {
+        resetCaptcha();
+      }
       if (emailError) {
         emailInputRef.current?.focus();
-      } else {
+      } else if (passwordError) {
         passwordInputRef.current?.focus();
+      } else {
+        captchaInputRef.current?.focus();
       }
       return;
     }
@@ -148,11 +193,15 @@ export default function LoginForm() {
       const result = await login(submittedEmail, submittedPassword);
       if (result.success) {
         setPassword("");
+        setCaptchaInput("");
         setIsRedirecting(true);
         // Full reload so the portal's own CSP (which allows the GPS iframe) applies.
         navigateWithFullReload(safeRedirectTarget);
         return;
       }
+
+      // Regenerate CAPTCHA after every failed login attempt to prevent replay/brute-force.
+      resetCaptcha();
 
       // Anti-enumeration: never expose raw backend messages that distinguish
       // unknown accounts from wrong passwords.
@@ -194,17 +243,6 @@ export default function LoginForm() {
           className="mt-6 rounded-xl border border-amber-400/50 bg-amber-500/20 px-4 py-3 text-sm font-medium text-amber-100"
         >
           {t.login.insecureConnection}
-        </div>
-      )}
-
-      {/* Idle Session Expired Notice */}
-      {sessionExpiredNotice && !authError && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-6 rounded-xl border border-sky/40 bg-sky/15 px-4 py-3 text-sm font-medium text-sky-100"
-        >
-          {t.login.sessionExpired}
         </div>
       )}
 
@@ -313,6 +351,22 @@ export default function LoginForm() {
             </p>
           )}
         </div>
+
+        {/* Built-in Security CAPTCHA */}
+        <LoginCaptcha
+          code={captchaCode}
+          value={captchaInput}
+          error={fieldErrors.captcha}
+          disabled={isBusy}
+          label={t.login.captchaLabel}
+          placeholder={t.login.captchaPlaceholder}
+          refreshLabel={t.login.captchaRefresh}
+          imageAlt={t.login.captchaImageAlt}
+          inputClassName={darkFieldClass}
+          inputRef={captchaInputRef}
+          onChange={handleCaptchaChange}
+          onRefresh={handleRefreshCaptcha}
+        />
 
         {/* Generic Anti-Enumeration Error Banner */}
         {authError && (

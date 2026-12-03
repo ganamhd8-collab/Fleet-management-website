@@ -15,13 +15,6 @@ export interface User {
   role: string;
 }
 
-export interface SessionBounds {
-  issuedAt: number;
-  lastActivityAt: number;
-  idleExpiresAt: number;
-  absoluteExpiresAt: number;
-}
-
 export interface AuthResult {
   success: boolean;
   user?: User;
@@ -33,6 +26,4 @@ export interface AuthService {
   login(email: string, password: string): Promise<AuthResult>;
   logout(): Promise<void>;
   getCurrentUser(): Promise<User | null>;
-  touchSession?(): Promise<SessionBounds | null>;
-  getSessionBounds?(): Promise<SessionBounds | null>;
 }

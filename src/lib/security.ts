@@ -12,13 +12,6 @@ export const AUTH_COOKIE_NAME = "awa_fleet_session";
 export const AUTH_BROADCAST_CHANNEL = "awa_fleet_auth_channel";
 export const AUTH_LOGOUT_EVENT_KEY = "awa_fleet_auth_logout_event";
 
-/** 15 minutes of inactivity expires the authenticated session. */
-export const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
-/** 8 hours maximum absolute lifetime regardless of activity. */
-export const ABSOLUTE_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-/** Minimum interval between activity timestamp writes. */
-export const ACTIVITY_THROTTLE_MS = 30 * 1000;
-
 const SESSION_INTEGRITY_DOMAIN = "awa-fleet-guards:session:v1";
 
 const CONFIGURED_BASE_PATH =

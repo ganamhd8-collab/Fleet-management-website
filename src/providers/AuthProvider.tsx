@@ -12,17 +12,15 @@ import React, {
 import { useRouter } from "next/navigation";
 import { ROUTES } from "@/config/routes";
 import {
-  ACTIVITY_THROTTLE_MS,
   AUTH_BROADCAST_CHANNEL,
   AUTH_LOGOUT_EVENT_KEY,
-  IDLE_TIMEOUT_MS,
 } from "@/lib/security";
 import type { User } from "@/services/auth";
 import { authService } from "@/services/mock-auth";
 // When .NET Auth API is ready, swap to:
 // import { authService } from "@/services/dotnet-auth";
 
-export type LogoutReason = "manual" | "session_expired";
+export type LogoutReason = "manual";
 
 export interface AuthState {
   user: User | null;
@@ -82,7 +80,6 @@ function broadcastLogout(reason: LogoutReason, senderId: string): void {
 /**
  * Authentication state provider with:
  * - Integrity-checked sessionStorage persistence across page refreshes
- * - Automatic idle & absolute session timeout enforcement
  * - Cross-tab logout synchronization via BroadcastChannel + storage fallback
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -92,8 +89,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const tabIdRef = useRef<string>(`tab_${Math.random().toString(36).slice(2, 10)}`);
-  const lastActivityTouchRef = useRef<number>(0);
-  const timeoutIdRef = useRef<number | null>(null);
   const userRef = useRef<User | null>(null);
 
   useEffect(() => {
@@ -102,11 +97,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const performLogout = useCallback(
     async (reason: LogoutReason, shouldBroadcast: boolean): Promise<void> => {
-      if (timeoutIdRef.current !== null) {
-        window.clearTimeout(timeoutIdRef.current);
-        timeoutIdRef.current = null;
-      }
-
       await authService.logout();
       setUser(null);
 
@@ -114,11 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         broadcastLogout(reason, tabIdRef.current);
       }
 
-      const target =
-        reason === "session_expired"
-          ? `${ROUTES.LOGIN}?reason=session_expired`
-          : ROUTES.LOGIN;
-      router.replace(target);
+      router.replace(ROUTES.LOGIN);
     },
     [router]
   );
@@ -191,99 +177,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, [performLogout]);
-
-  // Idle & absolute session timeout monitor when authenticated.
-  useEffect(() => {
-    if (!user || typeof window === "undefined") return;
-
-    let cancelled = false;
-
-    const clearScheduledExpiry = () => {
-      if (timeoutIdRef.current !== null) {
-        window.clearTimeout(timeoutIdRef.current);
-        timeoutIdRef.current = null;
-      }
-    };
-
-    const scheduleNextCheck = async () => {
-      clearScheduledExpiry();
-      const bounds = await authService.getSessionBounds?.();
-      if (cancelled) return;
-
-      if (!bounds) {
-        void performLogout("session_expired", true);
-        return;
-      }
-
-      const nextExpiryAt = Math.min(bounds.idleExpiresAt, bounds.absoluteExpiresAt);
-      const remainingMs = nextExpiryAt - Date.now();
-
-      if (remainingMs <= 0) {
-        void performLogout("session_expired", true);
-        return;
-      }
-
-      // Clamp setTimeout delay to 2^31 - 1 safe upper bound
-      const safeDelay = Math.min(remainingMs, IDLE_TIMEOUT_MS);
-      timeoutIdRef.current = window.setTimeout(() => {
-        void scheduleNextCheck();
-      }, safeDelay);
-    };
-
-    const recordActivity = () => {
-      const now = Date.now();
-      if (now - lastActivityTouchRef.current < ACTIVITY_THROTTLE_MS) {
-        return;
-      }
-      lastActivityTouchRef.current = now;
-      void authService.touchSession?.().then((bounds) => {
-        if (cancelled) return;
-        if (!bounds) {
-          void performLogout("session_expired", true);
-        } else {
-          void scheduleNextCheck();
-        }
-      });
-    };
-
-    const onVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible") {
-        void authService.getCurrentUser().then((activeUser) => {
-          if (cancelled) return;
-          if (!activeUser) {
-            void performLogout("session_expired", true);
-          } else {
-            void scheduleNextCheck();
-          }
-        });
-      }
-    };
-
-    lastActivityTouchRef.current = Date.now();
-    void scheduleNextCheck();
-
-    const activityEvents: ReadonlyArray<keyof WindowEventMap> = [
-      "pointerdown",
-      "keydown",
-      "scroll",
-      "touchstart",
-    ];
-    for (const evt of activityEvents) {
-      window.addEventListener(evt, recordActivity, { passive: true });
-    }
-    document.addEventListener("visibilitychange", onVisibilityOrFocus);
-    window.addEventListener("focus", onVisibilityOrFocus);
-
-    return () => {
-      cancelled = true;
-      clearScheduledExpiry();
-      for (const evt of activityEvents) {
-        window.removeEventListener(evt, recordActivity);
-      }
-      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
-      window.removeEventListener("focus", onVisibilityOrFocus);
-    };
-  }, [user, performLogout]);
 
   const login = useCallback(async (email: string, password: string): Promise<LoginOutcome> => {
     setIsSubmitting(true);

@@ -3,7 +3,7 @@ import { ROUTES } from "@/config/routes";
 import { AUTH_COOKIE_NAME, getSafeRedirectPath } from "@/lib/security";
 
 /**
- * Validates the presence and expiration timestamp of the session indicator cookie.
+ * Validates the presence and basic format of the session indicator cookie.
  * NOTE: This middleware runs on standard Next.js server deployments (Node/Vercel).
  * On static exports (GitHub Pages), `PortalLayout` and the embedded GPS app guard
  * enforce equivalent client-side checks.
@@ -12,18 +12,21 @@ function hasActiveSessionCookie(request: NextRequest): boolean {
   const rawValue = request.cookies.get(AUTH_COOKIE_NAME)?.value;
   if (!rawValue) return false;
 
-  const decoded = decodeURIComponent(rawValue);
-  const dotIndex = decoded.lastIndexOf(".");
-  if (dotIndex <= 0) return false;
-
-  const sessionId = decoded.slice(0, dotIndex);
-  const expiresAt = Number(decoded.slice(dotIndex + 1));
-
-  if (sessionId.length < 8 || !Number.isFinite(expiresAt)) {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawValue).trim();
+  } catch {
     return false;
   }
 
-  return expiresAt > Date.now();
+  if (!decoded || /[\u0000-\u001F\u007F]/.test(decoded)) {
+    return false;
+  }
+
+  // Accept both the current opaque `<sessionId>` format and legacy `<sessionId>.<timestamp>` format.
+  const dotIndex = decoded.lastIndexOf(".");
+  const sessionId = dotIndex > 0 ? decoded.slice(0, dotIndex) : decoded;
+  return sessionId.length >= 8;
 }
 
 /**
