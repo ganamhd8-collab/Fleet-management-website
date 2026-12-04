@@ -621,6 +621,7 @@ const en = {
   portal: {
     pageTitle: "Services Portal",
     greeting: "Welcome back",
+    fleetBrand: "Fox Company Fleet",
     subtitle: "Services Portal",
     sectionTitle: "Your Services",
     sectionDescription:
@@ -1278,6 +1279,7 @@ const ar: Dictionary = {
   portal: {
     pageTitle: "بوابة الخدمات",
     greeting: "مرحبًا بعودتك",
+    fleetBrand: "أسطول شركة فوكس",
     subtitle: "بوابة الخدمات",
     sectionTitle: "خدماتك",
     sectionDescription:

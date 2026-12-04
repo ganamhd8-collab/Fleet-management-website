@@ -21,7 +21,7 @@ export default function PortalPage() {
 
   return (
     <div className="bg-white pb-20">
-      <PortalHeader userName={user.name} />
+      <PortalHeader />
 
       <section
         aria-labelledby="portal-services-heading"

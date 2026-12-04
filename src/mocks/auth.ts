@@ -52,8 +52,8 @@ export const MOCK_USERS: readonly MockUserRecord[] = [
     user: {
       id: "usr_001",
       email: "admin@awafleet.com",
-      name: "Ahmed Hassan",
-      company: "AWA Fleet Guards",
+      name: "Fox Company Fleet",
+      company: "Fox Company",
       role: "Fleet Manager",
     },
   },
