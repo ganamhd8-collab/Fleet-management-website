@@ -6189,7 +6189,7 @@ function exportInventoryCsv() {
 const accPageQuery = ref('');
 const filteredSubaccountRows = computed(() => {
   const rootRow = { account: 'fox.co', name: 'fox.co', userId: '267789', type: 8, language: 'ar', phone: '', email: '' };
-  const apiList = subaccountsApiCache.value || accountOptions.map(o => ({
+  const apiList = subaccountsApiCache.value || accountOptions.filter(o => o.target !== 'fox.co').map(o => ({
     account: o.target,
     name: o.name,
     userId: '-',
