@@ -2732,6 +2732,7 @@ const accountTreeExpanded = ref(false);
 const accountParentExpanded = ref(true);
 
 const accountOptions = [
+  { target: 'fox.co', name: 'fox.co' },
   { target: 'HK-Bus100', name: 'Bus100' },
   { target: 'private200', name: 'خوارج' },
   { target: 'M3000', name: 'البطاطس' },
@@ -3220,24 +3221,37 @@ async function loadOtherAccountVehicles() {
 
     const data = await response.json();
     const vehicles = Array.isArray(data.result) ? data.result : [];
+    const failedAccountSet = new Set(
+      (Array.isArray(data.failedAccounts) ? data.failedAccounts : [])
+        .map(item => String(item?.account || '').trim())
+        .filter(Boolean)
+    );
+    const bus100Imeis = new Set(
+      realVehicleMarkers.map(m => String(m?.options?.vehicleImei || '').trim()).filter(Boolean)
+    );
+    const seenImeis = new Set();
     const currentKeys = new Set();
 
     vehicles.forEach(vehicle => {
       const lat = Number(vehicle.lat);
       const lng = Number(vehicle.lng);
-      const imei = String(vehicle.imei || '');
+      const imei = String(vehicle.imei || '').trim();
 
       if (!/^\d{10,20}$/.test(imei) || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (bus100Imeis.has(imei) || seenImeis.has(imei)) return;
+      seenImeis.add(imei);
 
       const account = String(vehicle.account || '');
       const key = account + ':' + imei;
       currentKeys.add(key);
       recordSessionTrackPoint(key, lat, lng, vehicle.gpsTime);
 
-      let marker = otherAccountMarkers.find(item => item.options.vehicleKey === key);
+      let marker = otherAccountMarkers.find(item => item.options.vehicleImei === imei);
 
       if (marker) {
         marker.setLatLng([lat, lng]);
+        marker.options.vehicleKey = key;
+        marker.options.vehicleAccount = account;
         marker.options.vehicleData = vehicle;
         marker.setIcon(createTruckIcon(vehicle));
       } else {
@@ -3273,7 +3287,8 @@ async function loadOtherAccountVehicles() {
     });
 
     otherAccountMarkers = otherAccountMarkers.filter(marker => {
-      if (!currentKeys.has(marker.options.vehicleKey)) {
+      const markerAccount = String(marker.options.vehicleAccount || '');
+      if (!currentKeys.has(marker.options.vehicleKey) && !failedAccountSet.has(markerAccount)) {
         if (otherAccountSelectedVehicleMarker === marker) {
           stopOtherAccountVehicleRefresh(marker);
         }
@@ -6174,7 +6189,7 @@ function exportInventoryCsv() {
 const accPageQuery = ref('');
 const filteredSubaccountRows = computed(() => {
   const rootRow = { account: 'fox.co', name: 'fox.co', userId: '267789', type: 8, language: 'ar', phone: '', email: '' };
-  const apiList = subaccountsApiCache.value || accountOptions.map(o => ({
+  const apiList = subaccountsApiCache.value || accountOptions.filter(o => o.target !== 'fox.co').map(o => ({
     account: o.target,
     name: o.name,
     userId: '-',
