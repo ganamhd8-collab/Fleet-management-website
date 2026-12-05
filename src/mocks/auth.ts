@@ -43,6 +43,7 @@ export const INVALID_CREDENTIALS_ERROR = "Invalid email or password";
  * Predefined test accounts for frontend verification (salted SHA-256 digests).
  * - admin@awafleet.com -> Subscribed to Real-Time GPS Tracking & Intelligent Fuel Monitoring
  * - demo@awafleet.com  -> Unsubscribed (neither available service subscribed)
+ * - fox@awafleet.com   -> Fox Company Fleet (subscribed to GPS & Fuel, displays Fox branding)
  */
 export const MOCK_USERS: readonly MockUserRecord[] = [
   {
@@ -52,8 +53,8 @@ export const MOCK_USERS: readonly MockUserRecord[] = [
     user: {
       id: "usr_001",
       email: "admin@awafleet.com",
-      name: "Fox Company Fleet",
-      company: "Fox Company",
+      name: "Ahmed Hassan",
+      company: "AWA Fleet Operations",
       role: "Fleet Manager",
     },
   },
@@ -67,6 +68,18 @@ export const MOCK_USERS: readonly MockUserRecord[] = [
       name: "Sara Ibrahim",
       company: "Demo Transport Co.",
       role: "Operations Lead",
+    },
+  },
+  {
+    email: "fox@awafleet.com",
+    passwordSalt: "awa_salt_usr_003_v1",
+    passwordHash: "f7a7c5f041b1e71808911fd079afa23cc4068c36d3b339d30226ef9cf944d64f",
+    user: {
+      id: "usr_003",
+      email: "fox@awafleet.com",
+      name: "Fox Company Fleet",
+      company: "Fox Company",
+      role: "Fleet Manager",
     },
   },
 ] as const;

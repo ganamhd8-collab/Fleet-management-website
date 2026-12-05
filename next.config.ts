@@ -18,9 +18,10 @@ const extraConnectOrigins = [
   extractOrigin(process.env.NEXT_PUBLIC_DEMO_ENDPOINT),
 ].filter((origin): origin is string => Boolean(origin));
 
-const extraFrameOrigins = [extractOrigin(process.env.NEXT_PUBLIC_GPS_APP_URL)].filter(
-  (origin): origin is string => Boolean(origin)
-);
+const extraFrameOrigins = [
+  extractOrigin(process.env.NEXT_PUBLIC_GPS_APP_URL),
+  extractOrigin(process.env.NEXT_PUBLIC_FUEL_APP_URL),
+].filter((origin): origin is string => Boolean(origin));
 
 function buildCsp(options: { frameAncestors: "'none'" | "'self'"; allowFrames: boolean }): string {
   const scriptSrc = isDev
@@ -135,7 +136,15 @@ const nextConfig: NextConfig = {
           ],
         },
         {
-          source: "/((?!login|portal|gps-app).*)",
+          source: "/fuel-app/:path*",
+          headers: [
+            { key: "X-Frame-Options", value: "SAMEORIGIN" },
+            { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+            ...NO_STORE_HEADERS,
+          ],
+        },
+        {
+          source: "/((?!login|portal|gps-app|fuel-app).*)",
           headers: [
             { key: "X-Frame-Options", value: "SAMEORIGIN" },
             {

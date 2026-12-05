@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/providers/LanguageProvider";
+import FuelWorkspaceFrame from "@/components/portal/FuelWorkspaceFrame";
 import GpsWorkspaceFrame from "@/components/portal/GpsWorkspaceFrame";
 import { IconArrow } from "@/components/ui/Icons";
 import { ROUTES } from "@/config/routes";
@@ -54,6 +55,10 @@ export default function PortalServiceView({ service }: PortalServiceViewProps) {
 
   if (service.id === "gps") {
     return <GpsWorkspaceFrame service={service} title={serviceTitle} />;
+  }
+
+  if (service.id === "fuel") {
+    return <FuelWorkspaceFrame service={service} title={serviceTitle} />;
   }
 
   return (

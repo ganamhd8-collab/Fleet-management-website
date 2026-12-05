@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+server/node_modules/
+
+# Build output
+dist/
+
+# Environment & secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+
+# Backups & OS files
+*.bak
+*.backup
+.DS_Store
+Thumbs.db

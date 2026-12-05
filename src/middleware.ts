@@ -73,11 +73,19 @@ export function middleware(request: NextRequest) {
 
   const isPortalRoute = pathname === ROUTES.PORTAL || pathname.startsWith(`${ROUTES.PORTAL}/`);
   const isGpsAssetRoute = pathname === "/gps-app" || pathname.startsWith("/gps-app/");
+  const isFuelAssetRoute = pathname === "/fuel-app" || pathname.startsWith("/fuel-app/");
 
-  if (isPortalRoute || isGpsAssetRoute) {
+  if (isPortalRoute || isGpsAssetRoute || isFuelAssetRoute) {
+    const lastSegment = pathname.split("/").filter(Boolean).pop() ?? "";
+    const hasFileExtension = lastSegment.includes(".");
+
     if (!hasActiveSessionCookie(request)) {
-      // For non-HTML GPS subresources (JS/CSS/images), fail closed with 401
-      if (isGpsAssetRoute && !pathname.endsWith(".html") && pathname !== "/gps-app" && pathname !== "/gps-app/") {
+      // For non-HTML embedded subresources (JS/CSS/images/data), fail closed with 401
+      if (
+        (isGpsAssetRoute || isFuelAssetRoute) &&
+        hasFileExtension &&
+        !pathname.endsWith(".html")
+      ) {
         return new NextResponse("Unauthorized", {
           status: 401,
           headers: { "Cache-Control": "no-store" },
@@ -90,7 +98,9 @@ export function middleware(request: NextRequest) {
 
       const requestedTarget = isGpsAssetRoute
         ? ROUTES.SERVICE("gps-tracking")
-        : getSafeRedirectPath(pathname, ROUTES.PORTAL);
+        : isFuelAssetRoute
+          ? ROUTES.SERVICE("fuel-monitoring")
+          : getSafeRedirectPath(pathname, ROUTES.PORTAL);
 
       if (requestedTarget && requestedTarget !== ROUTES.PORTAL) {
         loginUrl.searchParams.set("next", requestedTarget);
@@ -99,6 +109,19 @@ export function middleware(request: NextRequest) {
       const redirectResponse = NextResponse.redirect(loginUrl);
       redirectResponse.headers.set("Cache-Control", "no-store, max-age=0");
       return redirectResponse;
+    }
+
+    // Rewrite Fuel static-export directory URLs (e.g. /fuel-app/live-monitoring/)
+    // to their index.html file so local Next.js dev server resolves them cleanly.
+    if (isFuelAssetRoute && !hasFileExtension) {
+      const rewriteUrl = request.nextUrl.clone();
+      rewriteUrl.pathname = pathname.endsWith("/")
+        ? `${pathname}index.html`
+        : `${pathname}/index.html`;
+      const response = NextResponse.rewrite(rewriteUrl);
+      response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+      response.headers.set("X-Frame-Options", "SAMEORIGIN");
+      return response;
     }
 
     const response = NextResponse.next();
@@ -123,6 +146,8 @@ export const config = {
     "/portal",
     "/portal/:path*",
     "/gps-app/:path*",
+    "/fuel-app",
+    "/fuel-app/:path*",
     "/api/tracksolid/:path*",
     "/api/geocode/:path*",
   ],

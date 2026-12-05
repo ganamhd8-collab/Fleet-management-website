@@ -10,3 +10,11 @@ GPS/node_modules/
 GPS/server/node_modules/
 GPS/server/.env
 GPS/dist/
+Fuel/node_modules/
+Fuel/.next/
+Fuel/out/
+Fuel/.api-export-stash/
+Fuel/tsconfig.tsbuildinfo
+Fuel/Live Monitoring Dashboard/node_modules/
+Fuel/Live Monitoring Dashboard/server/node_modules/
+Fuel/Live Monitoring Dashboard/server/.env

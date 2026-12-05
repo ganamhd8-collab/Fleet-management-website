@@ -34,6 +34,7 @@ const UNSUBSCRIBED_SERVICE_IDS = new Set<ServiceId>();
  * Predefined per-user subscription entitlements:
  * - usr_001 (admin@awafleet.com): Subscribed to Real-Time GPS Tracking & Intelligent Fuel Monitoring
  * - usr_002 (demo@awafleet.com):  Not subscribed to either available service
+ * - usr_003 (fox@awafleet.com):   Subscribed to Real-Time GPS Tracking & Intelligent Fuel Monitoring
  */
 export const MOCK_SUBSCRIPTIONS: Readonly<Record<string, UserSubscription>> = {
   usr_001: {
@@ -45,6 +46,11 @@ export const MOCK_SUBSCRIPTIONS: Readonly<Record<string, UserSubscription>> = {
     userId: "usr_002",
     plan: "Unsubscribed",
     subscriptions: buildEntitlements(UNSUBSCRIBED_SERVICE_IDS),
+  },
+  usr_003: {
+    userId: "usr_003",
+    plan: "Subscribed Plan",
+    subscriptions: buildEntitlements(SUBSCRIBED_SERVICE_IDS),
   },
 };
 

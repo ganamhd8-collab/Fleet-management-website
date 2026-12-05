@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "node scripts/ensure-gps.mjs",
+    "predev": "node scripts/ensure-gps.mjs && node scripts/ensure-fuel.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/ensure-gps.mjs",
+    "prebuild": "node scripts/ensure-gps.mjs && node scripts/ensure-fuel.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -13,7 +13,11 @@
     "install:gps": "npm --prefix GPS install",
     "build:gps": "npm --prefix GPS run build",
     "dev:gps": "npm --prefix GPS run dev",
-    "setup:gps": "npm --prefix GPS install && npm --prefix GPS run build"
+    "setup:gps": "npm --prefix GPS install && npm --prefix GPS run build",
+    "install:fuel": "npm --prefix Fuel install",
+    "build:fuel": "node scripts/build-fuel.mjs",
+    "dev:fuel": "npm --prefix Fuel run dev",
+    "setup:fuel": "npm --prefix Fuel install && node scripts/build-fuel.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
