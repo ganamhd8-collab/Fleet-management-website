@@ -44,7 +44,8 @@ export const API_CONFIG = {
    * Set `NEXT_PUBLIC_USE_MOCK=false` in `.env.local` (or flip below) when connecting to the live backend API.
    */
   USE_MOCK: process.env.NEXT_PUBLIC_USE_MOCK !== 'false',
-  BASE_URL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api',
+  // Live: the website forwards /api/fuel/* to the Fuel Monitor server with its key (host middleware.ts)
+  BASE_URL: process.env.NEXT_PUBLIC_API_URL || '/api/fuel',
   MOCK_DELAY_MS: 450,
 } as const;
 
@@ -68,7 +69,9 @@ function buildQueryString(filters?: Partial<FilterState>): string {
 
 async function fetchFromApi<T>(endpoint: string): Promise<T> {
   const response = await fetch(`${API_CONFIG.BASE_URL}${endpoint}`, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    cache: 'no-store',
   });
   if (!response.ok) {
     throw new Error(`API request failed (${response.status}): ${endpoint}`);

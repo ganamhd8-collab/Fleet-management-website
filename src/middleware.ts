@@ -64,11 +64,47 @@ function forwardGpsApi(request: NextRequest): NextResponse {
   return NextResponse.rewrite(target, { request: { headers } });
 }
 
+/**
+ * The fuel dashboard's data calls (/api/fuel/*) are forwarded to the Fuel Monitor server's website API
+ * (FUEL_API_URL + /api/web/*) with its key (FUEL_API_KEY) added here, on the server, exactly like the GPS
+ * calls above: the key never reaches the browser, only signed-in users are forwarded, read-only.
+ */
+const FUEL_API_PREFIX = "/api/fuel/";
+
+function forwardFuelApi(request: NextRequest): NextResponse {
+  const json = (status: number, error: string) =>
+    NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+
+  if (!hasActiveSessionCookie(request)) return json(401, "Unauthorized");
+  if (request.method !== "GET") return json(405, "Method not allowed");
+
+  const base = process.env.FUEL_API_URL?.trim();
+  const key = process.env.FUEL_API_KEY?.trim();
+  if (!base || !key) return json(503, "Fuel service is not configured");
+
+  let target: URL;
+  try {
+    const rest = request.nextUrl.pathname.slice(FUEL_API_PREFIX.length);
+    target = new URL(`/api/web/${rest}${request.nextUrl.search}`, base);
+  } catch {
+    return json(503, "Fuel service address is not valid");
+  }
+
+  const headers = new Headers();
+  headers.set("x-api-key", key);
+  headers.set("accept", "application/json");
+  return NextResponse.rewrite(target, { request: { headers } });
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (GPS_API_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
     return forwardGpsApi(request);
+  }
+
+  if (pathname.startsWith(FUEL_API_PREFIX)) {
+    return forwardFuelApi(request);
   }
 
   const isPortalRoute = pathname === ROUTES.PORTAL || pathname.startsWith(`${ROUTES.PORTAL}/`);
@@ -150,5 +186,6 @@ export const config = {
     "/fuel-app/:path*",
     "/api/tracksolid/:path*",
     "/api/geocode/:path*",
+    "/api/fuel/:path*",
   ],
 };

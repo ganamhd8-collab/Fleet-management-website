@@ -53,6 +53,7 @@ import { translateFleetGroup, translateGroupOption, type Language } from '@/lib/
 import { cn, formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { DriverRateRow } from '@/types';
+import { FUEL_PRICE_EGP_PER_LITER } from '@/lib/liveDefaults';
 
 const PAGE_SIZE = 15;
 const DEFAULT_VEHICLE_GROUP = 'all';
@@ -125,7 +126,7 @@ function buildRankedDrivers(
         Number((row.totalFuelConsumedLiters * periodScale).toFixed(1))
       );
       const efficiencyKmPerL = Number((totalDistanceKm / totalFuelConsumedLiters).toFixed(2));
-      const totalFuelCostEgp = Math.round(totalFuelConsumedLiters * 15.5);
+      const totalFuelCostEgp = Math.round(totalFuelConsumedLiters * FUEL_PRICE_EGP_PER_LITER);
       const costPerKmEgp =
         totalDistanceKm > 0 ? Number((totalFuelCostEgp / totalDistanceKm).toFixed(2)) : 0;
 

@@ -41,6 +41,7 @@ import { translateFleetGroup } from '@/lib/i18n';
 import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { MovingFuelData, MovingFuelVehicle, TimeSeriesDataPoint } from '@/types';
+import { CURRENT_MONTH_LABEL } from '@/lib/liveDefaults';
 
 interface MovingVehicleRow extends MovingFuelVehicle {
   fleetGroup: string;
@@ -91,7 +92,7 @@ async function fetchPeriodSnapshot(start: string, end: string): Promise<PeriodSn
     api.getMovingFuelData(periodFilters),
     api.getVehicleSummary(periodFilters),
     api.getKPIs(periodFilters),
-    api.getMonthlyReport({ month: 'May 2025' }),
+    api.getMonthlyReport({ month: CURRENT_MONTH_LABEL }),
   ]);
 
   const groupByVehicle = new Map(

@@ -46,9 +46,10 @@ import { API_CONFIG, api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/lib/utils';
 import type { AlertItem, AlertType, TimeSeriesDataPoint } from '@/types';
+import { DEFAULT_DATE_RANGE, SNAPSHOT_TIME } from '@/lib/liveDefaults';
 
 const PAGE_SIZE = 20;
-const MOCK_SNAPSHOT_TIME = parseISO('2025-05-31T09:00:00Z');
+const MOCK_SNAPSHOT_TIME = SNAPSHOT_TIME;
 
 const ALL_ALERT_TYPES: AlertType[] = [
   'full_tank',
@@ -204,7 +205,6 @@ function translateSeverity(severity: AlertItem['severity'], lang: Language): str
   return 'منخفضة';
 }
 
-const DEFAULT_DATE_RANGE = { start: '2025-05-01', end: '2025-05-31' };
 
 function filterAlertsList(
   alerts: AlertItem[],

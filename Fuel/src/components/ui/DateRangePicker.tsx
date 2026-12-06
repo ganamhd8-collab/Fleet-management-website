@@ -6,6 +6,7 @@ import { format, parseISO, isValid } from 'date-fns';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { localizeDateString, type Language } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { DATE_PRESETS } from '@/lib/liveDefaults';
 
 export interface DateRangePickerProps {
   startDate: string; // ISO date string: YYYY-MM-DD
@@ -15,13 +16,7 @@ export interface DateRangePickerProps {
   ariaLabel?: string;
 }
 
-const PRESETS = [
-  { labelEn: 'May 2025 (Default)', labelAr: 'مايو 2025 (الافتراضي)', start: '2025-05-01', end: '2025-05-31' },
-  { labelEn: 'Last 7 Days of May', labelAr: 'آخر 7 أيام من مايو', start: '2025-05-25', end: '2025-05-31' },
-  { labelEn: 'April 2025', labelAr: 'أبريل 2025', start: '2025-04-01', end: '2025-04-30' },
-  { labelEn: 'Q2 2025', labelAr: 'الربع الثاني 2025', start: '2025-04-01', end: '2025-06-30' },
-  { labelEn: 'Full Year 2025', labelAr: 'عام 2025 بالكامل', start: '2025-01-01', end: '2025-12-31' },
-] as const;
+const PRESETS = DATE_PRESETS;
 
 function formatDisplayDate(isoDate: string, lang: Language): string {
   try {

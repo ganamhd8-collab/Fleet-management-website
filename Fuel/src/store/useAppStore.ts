@@ -5,6 +5,7 @@ import alertsRaw from '@/mockData/alerts.json';
 import leakReportRaw from '@/mockData/leakReport.json';
 import refuelReportRaw from '@/mockData/refuelReport.json';
 import vehiclesRaw from '@/mockData/vehicles.json';
+import { DEFAULT_DATE_RANGE, FUEL_PRICE_EGP_PER_LITER, LIVE_DATA } from '@/lib/liveDefaults';
 import type {
   AlertItem,
   AlertStatus,
@@ -26,7 +27,7 @@ export interface FocusedRecord {
   id: string;
 }
 
-const DEFAULT_EGP_PER_LITER = 15.5;
+const DEFAULT_EGP_PER_LITER = FUEL_PRICE_EGP_PER_LITER;
 
 const vehicleGroupLookup: Record<string, string> = Object.fromEntries(
   ((vehiclesRaw as VehicleSummary[]) ?? []).map((v) => [
@@ -206,16 +207,20 @@ function reconcileSynchronizedData(
   };
 }
 
-const initialSynced = reconcileSynchronizedData(
-  (alertsRaw as AlertsMockFile).alerts ?? [],
-  (leakReportRaw as LeakIncidentRow[]) ?? [],
-  (refuelReportRaw as RefuelEventRow[]) ?? []
-);
+// Live data: the alerts, losses and refuels come from the Fuel Monitor server (loadLiveData, below);
+// sample data: from the bundled mock files.
+const initialSynced = LIVE_DATA
+  ? reconcileSynchronizedData([], [], [])
+  : reconcileSynchronizedData(
+      (alertsRaw as AlertsMockFile).alerts ?? [],
+      (leakReportRaw as LeakIncidentRow[]) ?? [],
+      (refuelReportRaw as RefuelEventRow[]) ?? []
+    );
 
 const DEFAULT_FILTERS: FilterState = {
   dateRange: {
-    start: '2025-05-01',
-    end: '2025-05-31',
+    start: DEFAULT_DATE_RANGE.start,
+    end: DEFAULT_DATE_RANGE.end,
   },
   vehicleGroup: 'all',
   customFilter: 'none',
@@ -253,6 +258,9 @@ export interface AppState {
   mergeExternalAlerts: (incoming: AlertItem[]) => void;
   setFocusedRecord: (record: FocusedRecord | null) => void;
 
+  // Live data (NEXT_PUBLIC_USE_MOCK=false): alerts, losses and refuels from the Fuel Monitor server
+  loadLiveData: () => Promise<void>;
+
   // Global filters
   filters: FilterState;
   setDateRange: (start: string, end: string) => void;
@@ -284,6 +292,15 @@ export const useAppStore = create<AppState>((set) => ({
   refuelEvents: initialSynced.refuelEvents,
   sectionNotifications: initialSynced.sectionNotifications,
   focusedRecord: null,
+
+  loadLiveData: async () => {
+    if (!LIVE_DATA) return;
+    const { api } = await import('@/services/api');
+    const [alerts, leaks, refuels] = await Promise.all([
+      api.getAlerts(), api.getLeakReport(), api.getRefuelReport(),
+    ]);
+    set(reconcileSynchronizedData(alerts, leaks, refuels));
+  },
 
   setAlertStatus: (alertId, status) =>
     set((state) => {

@@ -6,6 +6,7 @@ import { useTranslation } from '@/components/providers/LanguageProvider';
 import { Button, DateRangePicker, Select } from '@/components/ui';
 import { translateFleetGroup } from '@/lib/i18n';
 import { useAppStore } from '@/store/useAppStore';
+import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
 
 export interface FleetFilterBarProps {
   onExport: () => void;
@@ -51,8 +52,8 @@ export function FleetFilterBar({
   const hasActiveFilters =
     filters.vehicleGroup !== 'all' ||
     filters.customFilter !== 'none' ||
-    filters.dateRange.start !== '2025-05-01' ||
-    filters.dateRange.end !== '2025-05-31';
+    filters.dateRange.start !== DEFAULT_DATE_RANGE.start ||
+    filters.dateRange.end !== DEFAULT_DATE_RANGE.end;
 
   return (
     <section

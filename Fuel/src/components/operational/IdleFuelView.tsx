@@ -18,10 +18,11 @@ import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { IdleFuelVehicle } from '@/types';
+import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
 
 export function IdleFuelView() {
   const { t } = useTranslation();
-  const [dateRange, setDateRange] = useState({ start: '2025-05-01', end: '2025-05-31' });
+  const [dateRange, setDateRange] = useState({ ...DEFAULT_DATE_RANGE });
   const [searchQuery, setSearchQuery] = useState('');
 
   const { data, loading, error, refetch } = useSimulatedFetch(

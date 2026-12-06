@@ -42,9 +42,9 @@ import type { DailyReportRow } from '@/types';
 import { ReportPageLayout } from './ReportPageLayout';
 import { ReportSummaryStrip } from './ReportSummaryStrip';
 import { ReportFiguresGrid, type ReportFiguresSeries } from './ReportFiguresGrid';
+import { FUEL_PRICE_EGP_PER_LITER, CURRENT_YEAR, CURRENT_MONTH_NUM } from '@/lib/liveDefaults';
 
 const PAGE_SIZE = 10;
-const FUEL_PRICE_EGP_PER_LITER = 15.5;
 
 interface DailyReportRowWithCost extends DailyReportRow {
   totalFuelConsumedCostEgp: number;
@@ -387,22 +387,22 @@ export function MonthlyReportView() {
   const isAr = lang === 'ar';
 
   // ---- Independent filter state: Summary Cards ----
-  const [cardMonthNum, setCardMonthNum] = useState('05');
-  const [cardYear, setCardYear] = useState('2025');
+  const [cardMonthNum, setCardMonthNum] = useState(CURRENT_MONTH_NUM);
+  const [cardYear, setCardYear] = useState(CURRENT_YEAR);
   const [cardGroup, setCardGroup] = useState('all');
   const [cardVehicle, setCardVehicle] = useState('all');
   const [cardSearch, setCardSearch] = useState('');
 
   // ---- Independent filter state: Figures ----
-  const [figureMonthNum, setFigureMonthNum] = useState('05');
-  const [figureYear, setFigureYear] = useState('2025');
+  const [figureMonthNum, setFigureMonthNum] = useState(CURRENT_MONTH_NUM);
+  const [figureYear, setFigureYear] = useState(CURRENT_YEAR);
   const [figureGroup, setFigureGroup] = useState('all');
   const [figureVehicle, setFigureVehicle] = useState('all');
   const [figureSearch, setFigureSearch] = useState('');
 
   // ---- Independent filter state: Table ----
-  const [selectedMonthNum, setSelectedMonthNum] = useState('05');
-  const [selectedYear, setSelectedYear] = useState('2025');
+  const [selectedMonthNum, setSelectedMonthNum] = useState(CURRENT_MONTH_NUM);
+  const [selectedYear, setSelectedYear] = useState(CURRENT_YEAR);
   const [selectedGroup, setSelectedGroup] = useState('all');
   const [selectedVehicle, setSelectedVehicle] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
