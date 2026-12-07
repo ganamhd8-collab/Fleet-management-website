@@ -470,9 +470,18 @@
                         { active: selectedFleetVehicle && selectedFleetVehicle.key === vehicle.key }
                       ]"
                     >
-                      <div class="ts-device-lefticon has-map-icon">
+                      <div class="ts-device-leftcol">
+                        <div class="ts-device-lefticon has-map-icon">
+                        <!-- Keep Uncle Nabil's approved 3D Jumbo sidebar icon 100% unchanged; render selected Egyptian icon for other members -->
+                        <div
+                          v-if="vehicle.isCustomLocal && vehicle.vehicleType && vehicle.vehicleType !== 'truck'"
+                          class="ts-sidebar-custom-veh-icon"
+                          :data-sidebar-vehicle-type="vehicle.vehicleType"
+                          v-html="getMemberVehiclePreviewSvg(vehicle.vehicleType, 'moving')"
+                        ></div>
                         <!-- 3D-Style Elevated Three-Quarter Miniature White Rigid Jumbo Box Truck -->
                         <svg
+                          v-else
                           class="ts-jumbo-sidebar-svg"
                           viewBox="0 0 64 56"
                           width="44"
@@ -594,11 +603,16 @@
                           </g>
                         </svg>
                         <span class="ts-device-status-dot"></span>
+                        </div>
+                        <span class="ts-devices-statetime ts-device-speed-under" dir="ltr">{{ getVehicleStatLabel(vehicle) }}</span>
                       </div>
 
                       <div class="ts-device-center">
                         <div class="ts-device-top">
-                          <span class="ts-device-name" :title="vehicle.name">{{ vehicle.name }}</span>
+                          <div class="ts-device-name-wrap">
+                            <span class="ts-device-name" :title="vehicle.name">{{ vehicle.name }}</span>
+                            <span v-if="getVehiclePlateNumber(vehicle)" class="ts-vehicle-plate-badge" dir="ltr">{{ getVehiclePlateNumber(vehicle) }}</span>
+                          </div>
                           <!-- Custom Detailed Inline SVG Miniature Vehicle Fuel Tank Beside Vehicle Name -->
                           <button
                             type="button"
@@ -657,9 +671,8 @@
                                 font-family="Rubik, system-ui, sans-serif"
                               >{{ getTankLiquidMetrics(vehicle).pctLabel }}</text>
                             </svg>
-                            <span v-if="getRowFuelInfo(vehicle).hasReading && getRowFuelInfo(vehicle).liters !== null" class="ts-mini-tank-liters" dir="ltr">{{ getRowFuelInfo(vehicle).liters.toFixed(1) }} {{ t('fuel.litersUnit') }}</span>
+                            <span v-if="getRowFuelInfo(vehicle).hasReading && getRowFuelInfo(vehicle).liters !== null" class="ts-mini-tank-liters" dir="ltr">{{ formatFuelLitersValue(getRowFuelInfo(vehicle).liters, t('fuel.litersUnit')) }}<template v-if="getRowFuelInfo(vehicle).capacityLiters !== null"> / {{ formatFuelLitersValue(getRowFuelInfo(vehicle).capacityLiters, t('fuel.litersUnit')) }}</template></span>
                           </button>
-                          <span class="ts-devices-statetime">{{ getVehicleStatLabel(vehicle) }}</span>
                         </div>
                         <div class="ts-device-time">{{ getVehicleGpsTime(vehicle) }}</div>
                         <div class="ts-device-foot" @click.stop>
@@ -2347,7 +2360,7 @@
 
     <!-- Add Member Modal -->
     <div v-if="showAddMemberModal" class="ts-modal-backdrop" @click.self="showAddMemberModal = false">
-      <div class="ts-modal-card" style="width:460px;" data-testid="add-member-modal">
+      <div class="ts-modal-card ts-add-member-modal" style="width:520px;max-width:94vw;" data-testid="add-member-modal">
         <div class="ts-modal-header">
           <strong>{{ isRtl ? 'إضافة عضو / مركبة جديدة' : 'Add Member / Vehicle' }}</strong>
           <button type="button" class="ts-modal-close" @click="showAddMemberModal = false">×</button>
@@ -2372,25 +2385,54 @@
               required
             />
           </label>
-          <label class="ts-mini-field">
-            <span>{{ isRtl ? 'رقم المركبة / اللوحة *' : 'Vehicle Number / Plate *' }}</span>
-            <input
-              v-model="newMemberForm.plateNumber"
-              type="text"
-              :placeholder="isRtl ? 'مثال: 4821' : 'e.g. 4821'"
-              required
-            />
-          </label>
-          <label class="ts-mini-field">
-            <span>{{ isRtl ? 'رقم جهاز GPS (IMEI - 10 إلى 20 رقمًا) *' : 'GPS IMEI (10–20 digits) *' }}</span>
-            <input
-              v-model="newMemberForm.imei"
-              type="text"
-              inputmode="numeric"
-              :placeholder="isRtl ? 'مثال: 865116089999999' : 'e.g. 865116089999999'"
-              required
-            />
-          </label>
+          <div class="ts-member-two-col">
+            <label class="ts-mini-field">
+              <span>{{ isRtl ? 'رقم المركبة / اللوحة *' : 'Vehicle Number / Plate *' }}</span>
+              <input
+                v-model="newMemberForm.plateNumber"
+                type="text"
+                :placeholder="isRtl ? 'مثال: 4821' : 'e.g. 4821'"
+                required
+              />
+            </label>
+            <label class="ts-mini-field">
+              <span>{{ isRtl ? 'رقم جهاز GPS (IMEI) *' : 'GPS IMEI (10–20 digits) *' }}</span>
+              <input
+                v-model="newMemberForm.imei"
+                type="text"
+                inputmode="numeric"
+                :placeholder="isRtl ? 'مثال: 865116089999999' : 'e.g. 865116089999999'"
+                required
+              />
+            </label>
+          </div>
+
+          <!-- Visual Vehicle Type Selector (All 8 Egyptian Vehicle Icons) -->
+          <div class="ts-mini-field">
+            <span>{{ isRtl ? 'نوع المركبة / الأيقونة *' : 'Vehicle Type / Icon *' }}</span>
+            <div class="ts-veh-type-preview-bar" data-testid="selected-vehicle-type-preview">
+              <div class="ts-veh-type-preview-icon" v-html="getMemberVehiclePreviewSvg(newMemberForm.vehicleType, 'moving')"></div>
+              <div class="ts-veh-type-preview-meta">
+                <small>{{ isRtl ? 'الأيقونة المختارة:' : 'Selected Vehicle Icon:' }}</small>
+                <strong>{{ getMemberVehicleTypeLabel(newMemberForm.vehicleType) }}</strong>
+              </div>
+            </div>
+            <div class="ts-veh-type-grid" role="radiogroup" :aria-label="isRtl ? 'اختيار نوع المركبة' : 'Select vehicle type'">
+              <button
+                v-for="opt in MEMBER_VEHICLE_TYPE_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="ts-veh-type-opt"
+                :class="{ active: newMemberForm.vehicleType === opt.value }"
+                :data-testid="'veh-type-opt-' + opt.value"
+                @click="newMemberForm.vehicleType = opt.value"
+              >
+                <span class="ts-veh-type-opt-icon" v-html="getMemberVehiclePreviewSvg(opt.value, 'moving')"></span>
+                <span class="ts-veh-type-opt-label">{{ isRtl ? opt.labelAr : opt.labelEn }}</span>
+              </button>
+            </div>
+          </div>
+
           <div class="ts-modal-footer" style="padding:12px 0 0;border-top:none;">
             <span></span>
             <div class="ts-dash-footer-right">
@@ -3096,16 +3138,36 @@ function getCustomMembersForSubgroup(target) {
   return customMembers.value.filter(m => m.subgroupTarget === target);
 }
 
+const MEMBER_VEHICLE_TYPE_OPTIONS = Object.freeze([
+  { value: 'automobile', labelEn: 'Automobile',           labelAr: 'سيارة ملاكي' },
+  { value: 'taxi',       labelEn: 'Cairo Taxi',           labelAr: 'تاكسي القاهرة' },
+  { value: 'policeCar',  labelEn: 'Police Car',           labelAr: 'سيارة شرطة' },
+  { value: 'bus',        labelEn: 'City Bus',             labelAr: 'أتوبيس نقل عام' },
+  { value: 'schoolBus',  labelEn: 'School Bus / Minibus', labelAr: 'أتوبيس مدرسة / ميني باص' },
+  { value: 'tricycle',   labelEn: 'Tuk Tuk',              labelAr: 'توك توك' },
+  { value: 'pickup',     labelEn: 'Pickup',               labelAr: 'بيك أب' },
+  { value: 'truck',      labelEn: 'Jumbo Truck',          labelAr: 'جامبو / شاحنة' },
+]);
+
+function getMemberVehicleTypeLabel(typeKey) {
+  const found = MEMBER_VEHICLE_TYPE_OPTIONS.find(o => o.value === typeKey) || MEMBER_VEHICLE_TYPE_OPTIONS[0];
+  return isRtl.value ? found.labelAr : found.labelEn;
+}
+
+function getMemberVehiclePreviewSvg(typeKey, statusKey = 'moving') {
+  return buildEgyptianVehicleSvg({ category: typeKey || 'automobile', statusKey, heading: 0 }).svg;
+}
+
 function buildCustomMemberVehicleRow(member) {
-  const displayName = member.plateNumber
-    ? `${member.driverName} - ${member.plateNumber}`
-    : member.driverName;
+  const displayName = member.driverName || member.imei;
   return {
     key: `custom:${member.subgroupTarget}:${member.imei}`,
     imei: member.imei,
     marker: null,
     name: displayName,
     originalName: displayName,
+    plateNumber: member.plateNumber || '',
+    vehicleType: member.vehicleType || 'automobile',
     accountTarget: member.subgroupTarget,
     accountName: currentSelectedSubgroupName.value || member.subgroupTarget,
     isCustomLocal: true,
@@ -3522,7 +3584,10 @@ function createTruckIcon(vehicle = {}) {
   const isUncleNabilJumbo = imei === '863379051098618' || !imei;
 
   if (!isUncleNabilJumbo) {
+    const customRec = customMembers.value.find(m => String(m.imei || '').trim() === imei);
     const rawCat =
+      customRec?.vehicleType ||
+      vehicle.vehicleType ||
       (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei) ? tracksolidDeviceIcons[imei] : null) ||
       vehicle.iconCategory ||
       vehicle.vehicleIcon ||
@@ -3754,9 +3819,59 @@ function buildPopupFuelTankHtml(fuelInfo) {
   `;
 }
 
+function getVehiclePlateNumber(vehicleOrRaw, imeiOverride = '') {
+  vehicleListVersion.value;
+  serverFuel.value;
+  const raw = vehicleOrRaw?.marker?.options?.vehicleData || vehicleOrRaw || {};
+  const imei = String(imeiOverride || vehicleOrRaw?.imei || raw.imei || '').trim();
+  const inv = imei ? allDevicesInventoryMap.value?.[imei] : null;
+
+  // 1. Direct plate/registration fields from TrackSolid or device inventory
+  const directCandidates = [
+    raw.plateNumber,
+    raw.vehicleNumber,
+    inv?.plateNumber,
+    inv?.vehicleNumber,
+  ];
+  for (const val of directCandidates) {
+    const s = String(val || '').trim();
+    if (s) return s;
+  }
+
+  // 2. Extract leading plate/registration digits from raw TrackSolid deviceName (e.g. "1375 نبيل عبد العال(جامبو)")
+  const nameCandidates = [raw.rawDeviceName, inv?.deviceName, raw.deviceName];
+  for (const name of nameCandidates) {
+    const m = /^\s*([0-9\u0660-\u0669]{2,8})(?=\s|$|[-–—_(])/.exec(String(name || ''));
+    if (m && m[1]) {
+      return m[1].replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660));
+    }
+  }
+
+  // 3. Fallback to linked Fuel Monitor vehicleNo registration number (e.g. "١٣٧٥ جامبو")
+  const fuelKey = resolveFuelSensorImei(imei);
+  const fuelRec = (imei && serverFuel.value[imei]) || (fuelKey && serverFuel.value[fuelKey]) || null;
+  if (fuelRec?.vehicleNo) {
+    const m = /([0-9\u0660-\u0669]{2,8})/.exec(String(fuelRec.vehicleNo));
+    if (m && m[1]) {
+      return m[1].replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660));
+    }
+  }
+
+  return '';
+}
+
 function buildOtherAccountPopup(vehicle, addressOverride = null) {
   const account = String(vehicle.accountName || vehicle.account || '');
   const driverName = String(savedFleetNames[vehicle.imei] || vehicle.deviceName || vehicle.imei || t('popup.unavailable'));
+  const plateNumber = getVehiclePlateNumber(vehicle, vehicle.imei);
+  const plateHtml = plateNumber ? `<span class="ts-vehicle-plate-badge" dir="ltr">${plateNumber}</span>` : '';
+  const imeiStr = String(vehicle.imei || '').trim();
+  const customRec = imeiStr ? customMembers.value.find(m => String(m.imei || '').trim() === imeiStr) : null;
+  const popupVehType = imeiStr === JUMBO_ACTIVE_IMEI
+    ? 'truck'
+    : (customRec?.vehicleType || vehicle.vehicleType || (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imeiStr) ? tracksolidDeviceIcons[imeiStr] : 'automobile'));
+  const popupStatusKey = resolveTruckMarkerStatus(vehicle);
+  const popupIconSvg = buildEgyptianVehicleSvg({ category: popupVehType, statusKey: popupStatusKey, heading: 0 }).svg;
   const speedText = formatPopupSpeed(vehicle.speed);
   const gpsTime = addTwoHoursToGpsTime(String(vehicle.gpsTime || t('popup.unavailable')));
   const address = resolvePopupAddress(addressOverride || vehicle.locDesc || vehicle.address || t('popup.loadingAddress'));
@@ -3768,13 +3883,13 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
   return `
     <div class="ts-leaflet-popup" dir="${dirAttr}">
       <div class="ts-popup-head">
-        <strong>${driverName}</strong>
+        <span class="ts-popup-title-wrap"><span class="ts-popup-veh-icon">${popupIconSvg}</span><strong>${driverName}</strong>${plateHtml}</span>
         <span class="ts-popup-acc-tag">${account}</span>
       </div>
       ${fuelTankHtml}
       <div class="ts-popup-rows">
         <div><span>${t('popup.account')}</span> <strong>${account}</strong></div>
-        <div><span>${t('popup.driverVehicle')}</span> <strong>${driverName}</strong></div>
+        <div><span>${t('popup.driverVehicle')}</span> <strong class="ts-popup-driver-val">${driverName}${plateHtml}</strong></div>
         <div><span>${t('popup.vehicleStatus')}</span> <strong class="ts-popup-pill ${statusInfo.cls}">${statusInfo.label}</strong></div>
         <div><span>${t('popup.currentSpeed')}</span> <strong dir="ltr">${speedText}</strong></div>
         <div><span>${t('popup.address')}</span> <strong dir="auto">${address}</strong></div>
@@ -4027,6 +4142,7 @@ async function loadOtherAccountVehicles() {
       })
       .map(v => ({
         ...v,
+        rawDeviceName: v.deviceName || '',
         imei: JUMBO_ACTIVE_IMEI,
         account: FOX_FLEET_JUMBO_TARGET,
         accountName: 'Jumbo',
@@ -4046,6 +4162,7 @@ async function loadOtherAccountVehicles() {
       const key = account + ':' + imei;
       currentKeys.add(key);
       recordSessionTrackPoint(key, lat, lng, vehicle.gpsTime);
+      appendLivePointToDailyRoute(vehicle);
       evaluateVehicleFuelTelemetry(vehicle, imei, 'Jumbo');
 
       let marker = otherAccountMarkers.find(item => item.options.vehicleImei === imei);
@@ -4429,8 +4546,11 @@ const dailyRouteLoaded = ref(false);
 const dailyRouteError = ref('');
 const dailyRouteLastUpdatedCairo = ref('');
 let dailyRouteLayerGroup = null;
+let dailyRouteCasingLine = null;
+let dailyRouteMainLine = null;
 let dailyRouteMidnightTimer = null;
 let lastDailyRouteDateKey = '';
+let lastDailyRouteCatchupAt = 0;
 
 const exportGpsModalOpen = ref(false);
 const exportGpsLoading = ref(false);
@@ -4609,6 +4729,24 @@ async function fetchTrackSolidHistoryRange(imei, startUtcDate, endUtcDate, onPro
   return { points: allPoints, chunks };
 }
 
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = d => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function buildDailyRouteTooltipText(points) {
+  if (!points || points.length === 0) return '';
+  const firstPt = points[0];
+  const lastPt = points[points.length - 1];
+  return `${DAILY_ROUTE_VEHICLE_NAME} · ${points.length} GPS pts (${firstPt.gpsTimeCairo} → ${lastPt.gpsTimeCairo})`;
+}
+
 function renderDailyGpsRouteOnMap(points) {
   if (!mapInstance) return;
   if (dailyRouteLayerGroup) {
@@ -4619,6 +4757,8 @@ function renderDailyGpsRouteOnMap(points) {
       }
     } catch {}
   }
+  dailyRouteCasingLine = null;
+  dailyRouteMainLine = null;
   if (!Array.isArray(points) || points.length === 0) return;
 
   dailyRouteLayerGroup = L.layerGroup();
@@ -4626,7 +4766,7 @@ function renderDailyGpsRouteOnMap(points) {
 
   if (latLngs.length >= 2) {
     // Crisp white casing underneath for legibility on both OSM and Satellite imagery
-    L.polyline(latLngs, {
+    dailyRouteCasingLine = L.polyline(latLngs, {
       color: '#ffffff',
       weight: 6.5,
       opacity: 0.72,
@@ -4635,20 +4775,18 @@ function renderDailyGpsRouteOnMap(points) {
       interactive: false,
     }).addTo(dailyRouteLayerGroup);
 
-    const routeLine = L.polyline(latLngs, {
+    dailyRouteMainLine = L.polyline(latLngs, {
       color: '#4a6fa5',
       weight: 4,
       opacity: 0.92,
       lineJoin: 'round',
       lineCap: 'round',
     });
-    const firstPt = points[0];
-    const lastPt = points[points.length - 1];
-    routeLine.bindTooltip(
-      `${DAILY_ROUTE_VEHICLE_NAME} · ${points.length} GPS pts (${firstPt.gpsTimeCairo} → ${lastPt.gpsTimeCairo})`,
+    dailyRouteMainLine.bindTooltip(
+      buildDailyRouteTooltipText(points),
       { sticky: true, direction: 'top' }
     );
-    routeLine.addTo(dailyRouteLayerGroup);
+    dailyRouteMainLine.addTo(dailyRouteLayerGroup);
   }
 
   // Subtle start marker showing the first recorded GPS point of the day
@@ -4669,6 +4807,111 @@ function renderDailyGpsRouteOnMap(points) {
   dailyRouteLayerGroup.addTo(mapInstance);
 }
 
+function appendLivePointToDailyRoute(vehicle, { allowCatchup = true } = {}) {
+  if (!vehicle || !mapInstance) return false;
+  const imei = String(vehicle.imei || '').trim();
+  if (imei !== DAILY_ROUTE_IMEI) return false;
+
+  const lat = Number(vehicle.lat);
+  const lng = Number(vehicle.lng);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    (lat === 0 && lng === 0) ||
+    Math.abs(lat) > 90 ||
+    Math.abs(lng) > 180
+  ) {
+    return false;
+  }
+
+  const now = new Date();
+  const cairoNow = getCairoParts(now);
+  const gpsTimeUtc = String(vehicle.gpsTime || '').trim();
+  const parsedUtcMs = gpsTimeUtc ? parseTrackSolidUtcMs(gpsTimeUtc) : now.getTime();
+  const utcMs = Number.isNaN(parsedUtcMs) ? now.getTime() : parsedUtcMs;
+  const pointCairoParts = getCairoParts(new Date(utcMs));
+
+  // Only append points belonging to today's Cairo calendar day
+  if (pointCairoParts.dateStr !== cairoNow.dateStr) {
+    return false;
+  }
+
+  // If the Cairo calendar day rolled past midnight, reset cleanly before appending
+  if (lastDailyRouteDateKey && lastDailyRouteDateKey !== cairoNow.dateStr) {
+    dailyRoutePoints.value = [];
+    lastDailyRouteDateKey = cairoNow.dateStr;
+    renderDailyGpsRouteOnMap([]);
+  } else if (!lastDailyRouteDateKey) {
+    lastDailyRouteDateKey = cairoNow.dateStr;
+  }
+
+  const pts = dailyRoutePoints.value;
+  const lastPt = pts.length > 0 ? pts[pts.length - 1] : null;
+
+  if (lastPt) {
+    // Reject out-of-order / older timestamps
+    if (lastPt.utcMs > 0 && utcMs < lastPt.utcMs) {
+      return false;
+    }
+    const distMeters = haversineMeters(lastPt.lat, lastPt.lng, lat, lng);
+    const dtSec = lastPt.utcMs > 0 ? Math.max(0, (utcMs - lastPt.utcMs) / 1000) : 0;
+
+    // Avoid duplicate coordinates & stationary GPS drift (< 3m)
+    if (
+      (gpsTimeUtc && gpsTimeUtc === lastPt.gpsTimeUtc) ||
+      distMeters < 3
+    ) {
+      return false;
+    }
+
+    // Reject physically impossible GPS glitch jumps (> 75 m/s ≈ 270 km/h)
+    if (dtSec > 0 && dtSec < 3600 && distMeters / dtSec > 75) {
+      return false;
+    }
+
+    // If a large time/distance gap occurred (e.g. tab slept while driving), trigger a throttled
+    // historical route catch-up so intermediate road turns are filled in accurately
+    if (
+      allowCatchup &&
+      dtSec >= 180 &&
+      distMeters >= 250 &&
+      Date.now() - lastDailyRouteCatchupAt >= 5 * 60 * 1000
+    ) {
+      lastDailyRouteCatchupAt = Date.now();
+      loadDailyGpsRoute({ reason: 'catchup' });
+    }
+  }
+
+  const nextPt = {
+    gpsTimeUtc: gpsTimeUtc || formatUtcForTrackSolid(new Date(utcMs)),
+    gpsTimeCairo: pointCairoParts.dateTimeStr,
+    utcMs,
+    lat,
+    lng,
+    gpsSpeed: vehicle.speed !== undefined && vehicle.speed !== null ? Number(vehicle.speed) : null,
+    direction: vehicle.direction !== undefined && vehicle.direction !== null ? Number(vehicle.direction) : null,
+    ignition: vehicle.ignition ?? (String(vehicle.accStatus ?? '') === '1' ? 'ON' : String(vehicle.accStatus ?? '') === '0' ? 'OFF' : ''),
+    accStatus: vehicle.accStatus ?? '',
+    posType: vehicle.posType ?? '',
+    satellite: vehicle.gpsNum ?? vehicle.satellite ?? '',
+    gpsMode: vehicle.gpsMode ?? '',
+    confidence: vehicle.confidence ?? '',
+  };
+
+  pts.push(nextPt);
+  dailyRouteLastUpdatedCairo.value = cairoNow.dateTimeStr;
+
+  // Smoothly extend existing Leaflet polylines in place without redraw flicker
+  if (dailyRouteCasingLine && dailyRouteMainLine && dailyRouteLayerGroup && mapInstance.hasLayer(dailyRouteLayerGroup)) {
+    dailyRouteCasingLine.addLatLng([lat, lng]);
+    dailyRouteMainLine.addLatLng([lat, lng]);
+    dailyRouteMainLine.setTooltipContent(buildDailyRouteTooltipText(pts));
+  } else {
+    renderDailyGpsRouteOnMap(pts);
+  }
+  return true;
+}
+
 async function loadDailyGpsRoute({ reason = 'init' } = {}) {
   if (dailyRouteLoading.value) return;
   dailyRouteLoading.value = true;
@@ -4684,6 +4927,12 @@ async function loadDailyGpsRoute({ reason = 'init' } = {}) {
     dailyRouteLastUpdatedCairo.value = cairoNow.dateTimeStr;
     lastDailyRouteDateKey = cairoNow.dateStr;
     renderDailyGpsRouteOnMap(points);
+
+    // Immediately connect the route tail to the latest live GPS marker if live position is newer than track history
+    const liveMarker = otherAccountMarkers.find(m => m?.options?.vehicleImei === DAILY_ROUTE_IMEI);
+    if (liveMarker?.options?.vehicleData) {
+      appendLivePointToDailyRoute(liveMarker.options.vehicleData, { allowCatchup: false });
+    }
   } catch (err) {
     dailyRouteLoaded.value = true;
     dailyRouteError.value = isRtl.value
@@ -5586,7 +5835,7 @@ const newSubgroupForm = reactive({ name: '' });
 
 const showAddMemberModal = ref(false);
 const addMemberError = ref('');
-const newMemberForm = reactive({ driverName: '', plateNumber: '', imei: '' });
+const newMemberForm = reactive({ driverName: '', plateNumber: '', imei: '', vehicleType: 'automobile' });
 
 function openAddAccountModal() {
   addAccountError.value = '';
@@ -5700,6 +5949,7 @@ function openAddMemberModal() {
   newMemberForm.driverName = '';
   newMemberForm.plateNumber = '';
   newMemberForm.imei = '';
+  newMemberForm.vehicleType = 'automobile';
   showAddMemberModal.value = true;
 }
 
@@ -5764,6 +6014,7 @@ function submitAddMember() {
       driverName,
       plateNumber,
       imei,
+      vehicleType: newMemberForm.vehicleType || 'automobile',
       createdAt: new Date().toISOString(),
     },
   ];
@@ -10213,7 +10464,230 @@ function exportCustomerVehiclesCsv() {
   box-shadow: inset 3px 0 0 #14213d;
 }
 
-.ts-device-cont.active .ts-device-name {
+.ts-device-cont.active .ts-device-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.ts-vehicle-plate-badge,
+:deep(.ts-vehicle-plate-badge) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:deep(.ts-popup-title-wrap) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+:deep(.ts-popup-driver-val) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+:deep(.ts-popup-veh-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+:deep(.ts-popup-veh-icon svg) {
+  max-height: 18px;
+  width: auto;
+  display: block;
+}
+
+.ts-sidebar-custom-veh-icon {
+  width: 40px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 1.5px 2.5px rgba(15, 23, 42, 0.22));
+}
+
+.ts-sidebar-custom-veh-icon :deep(svg) {
+  max-height: 34px;
+  width: auto;
+  display: block;
+}
+
+.ts-add-member-modal {
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  color: #0f172a;
+}
+
+.ts-add-member-modal .ts-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  background: #14213d;
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.ts-add-member-modal .ts-modal-close {
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ts-add-member-modal .ts-modal-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ts-member-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ts-veh-type-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f0f7ff;
+  border: 1px solid #bfdbfe;
+  margin-bottom: 8px;
+}
+
+.ts-veh-type-preview-icon {
+  width: 42px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 6px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.16));
+}
+
+.ts-veh-type-preview-icon :deep(svg) {
+  max-height: 38px;
+  width: auto;
+  display: block;
+}
+
+.ts-veh-type-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ts-veh-type-preview-meta small {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.ts-veh-type-preview-meta strong {
+  font-size: 13px;
+  color: #1e3a8a;
+}
+
+.ts-veh-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.ts-veh-type-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 4px;
+  border-radius: 7px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ts-veh-type-opt:hover {
+  border-color: #93c5fd;
+  background: #f8fafc;
+}
+
+.ts-veh-type-opt.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+.ts-veh-type-opt-icon {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.2));
+}
+
+.ts-veh-type-opt-icon :deep(svg) {
+  max-height: 34px;
+  width: auto;
+  display: block;
+}
+
+.ts-veh-type-opt-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #334155;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.ts-veh-type-opt.active .ts-veh-type-opt-label {
+  color: #1d4ed8;
+}
+
+.ts-device-name {
   color: var(--primary-color, #14213d);
   font-weight: 700;
 }
@@ -10251,6 +10725,27 @@ function exportCustomerVehiclesCsv() {
 .ts-device-lefticon .iconfont {
   font-size: 24px;
   color: #ffffff;
+}
+
+.ts-device-leftcol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-inline-end: 10px;
+}
+
+.ts-device-leftcol .ts-device-lefticon {
+  margin-inline-end: 0 !important;
+  margin-right: 0 !important;
+  margin-left: 0 !important;
+}
+
+.ts-device-speed-under {
+  margin-top: 4px;
+  text-align: center;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .ts-device-lefticon.has-map-icon {
@@ -10298,6 +10793,229 @@ function exportCustomerVehiclesCsv() {
   align-items: center;
   width: 100%;
   margin-bottom: 6px;
+}
+
+.ts-device-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.ts-vehicle-plate-badge,
+:deep(.ts-vehicle-plate-badge) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:deep(.ts-popup-title-wrap) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+:deep(.ts-popup-driver-val) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+:deep(.ts-popup-veh-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+:deep(.ts-popup-veh-icon svg) {
+  max-height: 18px;
+  width: auto;
+  display: block;
+}
+
+.ts-sidebar-custom-veh-icon {
+  width: 40px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 1.5px 2.5px rgba(15, 23, 42, 0.22));
+}
+
+.ts-sidebar-custom-veh-icon :deep(svg) {
+  max-height: 34px;
+  width: auto;
+  display: block;
+}
+
+.ts-add-member-modal {
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  color: #0f172a;
+}
+
+.ts-add-member-modal .ts-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  background: #14213d;
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.ts-add-member-modal .ts-modal-close {
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ts-add-member-modal .ts-modal-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ts-member-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ts-veh-type-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f0f7ff;
+  border: 1px solid #bfdbfe;
+  margin-bottom: 8px;
+}
+
+.ts-veh-type-preview-icon {
+  width: 42px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 6px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.16));
+}
+
+.ts-veh-type-preview-icon :deep(svg) {
+  max-height: 38px;
+  width: auto;
+  display: block;
+}
+
+.ts-veh-type-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ts-veh-type-preview-meta small {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.ts-veh-type-preview-meta strong {
+  font-size: 13px;
+  color: #1e3a8a;
+}
+
+.ts-veh-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.ts-veh-type-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 4px;
+  border-radius: 7px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ts-veh-type-opt:hover {
+  border-color: #93c5fd;
+  background: #f8fafc;
+}
+
+.ts-veh-type-opt.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+.ts-veh-type-opt-icon {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.2));
+}
+
+.ts-veh-type-opt-icon :deep(svg) {
+  max-height: 34px;
+  width: auto;
+  display: block;
+}
+
+.ts-veh-type-opt-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #334155;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.ts-veh-type-opt.active .ts-veh-type-opt-label {
+  color: #1d4ed8;
 }
 
 .ts-device-name {
