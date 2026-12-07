@@ -5,17 +5,11 @@
     :class="{ 'ts-fullscreen-map': isMapExpanded, 'ts-show-map-labels': sceneSettings.showMapDeviceLabels, 'is-rtl': isRtl }"
     @click="closeFloatingMenus"
   >
-    <!-- TOP HEADER BAR (Minimal: Fox Logo, Language Switcher, Notifications) -->
-    <header v-show="!isMapExpanded" class="ts-navbar-header" @click.stop>
-      <div class="ts-logo-box" :title="t('tip.logo')" @click="switchTopNav('Monitor'); selectAccount('all')">
-        <img class="ts-left-mouldings" :src="`${assetBase}tracksolid-ui/left-mouldings.png`" alt="" />
-        <img class="ts-right-mouldings" :src="`${assetBase}tracksolid-ui/right-mouldings.png`" alt="" />
-        <img class="ts-logo-pro ts-fox-logo" :src="`${assetBase}fox-logo.png`" alt="Fox Fleet" />
-      </div>
-
+    <!-- MINIMAL STANDALONE LANGUAGE BAR (Logo & Bell removed; hidden completely when embedded in parent dashboard) -->
+    <header v-show="!isMapExpanded && !isEmbeddedInParent" class="ts-navbar-header ts-navbar-minimal" @click.stop>
       <div class="ts-navbar-account-info">
-        <!-- Arabic / English Language Switcher (shown in standalone mode; hidden when embedded in parent website) -->
-        <div v-if="!isEmbeddedInParent" class="ts-lang-switcher" role="group" :aria-label="t('lang.label')">
+        <!-- Arabic / English Language Switcher (standalone mode only) -->
+        <div class="ts-lang-switcher" role="group" :aria-label="t('lang.label')">
           <button
             type="button"
             class="ts-lang-btn"
@@ -31,41 +25,6 @@
             @click="switchLanguage('ar')"
           >العربية</button>
         </div>
-
-        <!-- Notifications Bell Popover -->
-        <div class="ts-nav-anchor">
-          <div class="ts-nav-item" :title="t('top.statusNotifications')" @click.stop="toggleBellPopover">
-            <span class="iconfont icon-smallbell"></span>
-            <span v-if="derivedAlertItems.length > 0" class="ts-bell-dot"></span>
-          </div>
-          <div v-if="showBellPopover" class="ts-top-popover ts-bell-pop" @click.stop>
-            <div class="ts-alarm-option-tab">
-              <span class="ts-alarm-tab" :class="{ active: bellTab === 'events' }" @click="bellTab = 'events'">{{ t('top.events') }}</span>
-              <span class="ts-alarm-sep">|</span>
-              <span class="ts-alarm-tab" :class="{ active: bellTab === 'messages' }" @click="bellTab = 'messages'">{{ t('top.messages') }}</span>
-            </div>
-            <div v-if="bellTab === 'events'" class="ts-global-results">
-              <div
-                v-for="al in derivedAlertItems.slice(0, 5)"
-                :key="al.id"
-                class="ts-global-hit"
-                @click="jumpToVehicleFromAnywhere(al.vehicle); showBellPopover = false"
-              >
-                <div>
-                  <strong>{{ al.vehicle.name }} : {{ al.tag }}</strong>
-                  <small>{{ al.time }}</small>
-                </div>
-              </div>
-              <div v-if="derivedAlertItems.length === 0" class="ts-pop-empty">{{ t('top.noEvents') }}</div>
-            </div>
-            <div v-else class="ts-pop-empty" style="padding:18px 10px;">
-              {{ t('top.noSystemMessages') }}
-            </div>
-            <div class="ts-alarm-more-foot">
-              <button type="button" class="ts-link-btn" @click="openAlertsRailFromBell">{{ t('top.viewMore') }}</button>
-            </div>
-          </div>
-        </div>
       </div>
     </header>
 
@@ -77,24 +36,6 @@
       class="ts-monitor-body gps-map-app fleet-layout"
       :class="{ 'fleet-expanded': isMapExpanded }"
     >
-      <!-- FAR-LEFT VERTICAL NAVIGATION RAIL (Objects / Alerts / Tracks / Multi-track / Scene) -->
-      <nav v-show="!isMapExpanded" class="ts-left-rail" :aria-label="t('rail.aria')">
-        <button
-          v-for="item in tsLeftRailItems"
-          :key="item.key"
-          type="button"
-          class="ts-rail-item"
-          :class="{ active: activeLeftRail === item.key }"
-          :title="t('tip.rail.' + item.key)"
-          @click="handleLeftRailClick(item.key)"
-        >
-          <span class="ts-rail-icon-wrap">
-            <i class="iconfont" :class="item.icon"></i>
-          </span>
-          <span class="ts-rail-label">{{ item.label }}</span>
-        </button>
-      </nav>
-
       <!-- LEFT RAIL MODULE A: OBJECTS (Single Tall Drill-Down Panel: Accounts → Subgroups → Vehicles) -->
       <div
         v-show="!isMapExpanded && !isDevicePanelCollapsed && activeLeftRail === 'Objects'"
@@ -127,7 +68,7 @@
                   :title="t('breadcrumb.allAccounts')"
                   @click="goToAccountsLevel"
                 >
-                  {{ getAccountDisplayName('fox.co', 'fox.co') }}
+                  {{ activeMainAccountName }}
                 </button>
                 <span class="ts-crumb-sep" aria-hidden="true">{{ isRtl ? '‹' : '›' }}</span>
                 <span class="ts-crumb-item is-current">{{ t('breadcrumb.allSubgroups') }}</span>
@@ -136,10 +77,10 @@
                 <button
                   type="button"
                   class="ts-crumb-item is-parent"
-                  :title="t('breadcrumb.backToAccount', { account: getAccountDisplayName('fox.co', 'fox.co') })"
-                  @click="enterSubgroupsLevel"
+                  :title="t('breadcrumb.backToAccount', { account: activeMainAccountName })"
+                  @click="enterSubgroupsLevel()"
                 >
-                  {{ getAccountDisplayName('fox.co', 'fox.co') }}
+                  {{ activeMainAccountName }}
                 </button>
                 <span class="ts-crumb-sep" aria-hidden="true">{{ isRtl ? '‹' : '›' }}</span>
                 <span class="ts-crumb-item is-current" :title="currentSelectedSubgroupName">
@@ -184,7 +125,7 @@
                 type="button"
                 class="ts-drill-card is-main-account"
                 :data-main-account="mainAcc.id"
-                @click="enterSubgroupsLevel"
+                @click="enterSubgroupsLevel(mainAcc.id)"
               >
                 <span class="ts-acc-badge gold ts-drill-badge" aria-hidden="true">
                   <i class="iconfont icon-account"></i>
@@ -200,6 +141,16 @@
               </button>
 
               <p v-if="filteredMainAccounts.length === 0" class="ts-empty-state">{{ t('devices.emptyMatch') }}</p>
+
+              <button
+                type="button"
+                class="ts-drill-add-btn"
+                data-testid="add-account-btn"
+                @click="openAddAccountModal"
+              >
+                <span class="ts-drill-add-plus" aria-hidden="true">+</span>
+                <span>{{ isRtl ? 'إضافة حساب' : 'Add Account' }}</span>
+              </button>
             </div>
           </div>
 
@@ -253,6 +204,16 @@
               </button>
 
               <p v-if="orderedFilteredAccounts.length === 0" class="ts-empty-state">{{ t('devices.emptyMatch') }}</p>
+
+              <button
+                type="button"
+                class="ts-drill-add-btn"
+                data-testid="add-subgroup-btn"
+                @click="openAddSubgroupModal"
+              >
+                <span class="ts-drill-add-plus" aria-hidden="true">+</span>
+                <span>{{ isRtl ? 'إضافة مجموعة فرعية' : 'Add Subgroup' }}</span>
+              </button>
             </div>
           </div>
 
@@ -277,7 +238,16 @@
             </div>
           </div>
 
-          <div class="ts-add-group-row">
+          <div class="ts-add-group-row ts-member-action-row">
+            <button
+              type="button"
+              class="ts-add-member-btn"
+              data-testid="add-member-btn"
+              @click="openAddMemberModal"
+            >
+              <span aria-hidden="true">+</span>
+              <span>{{ isRtl ? 'إضافة عضو' : 'Add Member' }}</span>
+            </button>
             <button type="button" class="ts-add-group-btn" :title="t('tip.addGroup')" @click="openAddGroupModal">
               <i class="iconfont icon-adds"></i>
               <span>{{ t('devices.addGroup') }}</span>
@@ -500,16 +470,130 @@
                         { active: selectedFleetVehicle && selectedFleetVehicle.key === vehicle.key }
                       ]"
                     >
-                      <div class="ts-device-lefticon" :class="{ 'has-map-icon': !!getSidebarMapIconUrl(vehicle) }">
-                        <template v-if="getSidebarMapIconUrl(vehicle)">
-                          <img
-                            :src="getSidebarMapIconUrl(vehicle)"
-                            :alt="vehicle.name"
-                            class="ts-device-map-icon-img"
+                      <div class="ts-device-lefticon has-map-icon">
+                        <!-- 3D-Style Elevated Three-Quarter Miniature White Rigid Jumbo Box Truck -->
+                        <svg
+                          class="ts-jumbo-sidebar-svg"
+                          viewBox="0 0 64 56"
+                          width="44"
+                          height="38"
+                          xmlns="http://www.w3.org/2000/svg"
+                          role="img"
+                          :aria-label="vehicle.name"
+                        >
+                          <defs>
+                            <linearGradient :id="'jRoof-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')" x1="0%" y1="0%" x2="100%" y2="100%">
+                              <stop offset="0%" stop-color="#ffffff" />
+                              <stop offset="100%" stop-color="#e8eef5" />
+                            </linearGradient>
+                            <linearGradient :id="'jSide-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')" x1="0%" y1="0%" x2="0%" y2="100%">
+                              <stop offset="0%" stop-color="#f8fafc" />
+                              <stop offset="100%" stop-color="#dbe4ef" />
+                            </linearGradient>
+                            <linearGradient :id="'jCabFront-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')" x1="0%" y1="0%" x2="100%" y2="100%">
+                              <stop offset="0%" stop-color="#eef3f8" />
+                              <stop offset="100%" stop-color="#cbd5e1" />
+                            </linearGradient>
+                            <linearGradient :id="'jGlass-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')" x1="0%" y1="0%" x2="100%" y2="100%">
+                              <stop offset="0%" stop-color="#334155" />
+                              <stop offset="55%" stop-color="#0f172a" />
+                              <stop offset="100%" stop-color="#1e293b" />
+                            </linearGradient>
+                          </defs>
+                          <!-- Soft isometric ground shadow -->
+                          <polygon points="8,41 25,51 60,34 43,25" fill="#0f172a" opacity="0.16" />
+                          <!-- Dark chassis undercarriage -->
+                          <polygon points="14,39 26,46 56,31 44,25" fill="#334155" />
+                          <!-- Far-side front wheel hint -->
+                          <ellipse cx="14.5" cy="39.5" rx="3.4" ry="4.4" fill="#1e293b" />
+                          <!-- Cargo Box: 3D White Enclosed Rigid Body -->
+                          <!-- Cargo box right/side wall (visible three-quarter side) -->
+                          <polygon
+                            points="28,26 57,13 57,29 28,43"
+                            :fill="'url(#jSide-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
+                            stroke="#94a3b8"
+                            stroke-width="0.9"
+                            stroke-linejoin="round"
                           />
-                          <span class="ts-device-status-dot"></span>
-                        </template>
-                        <i v-else class="iconfont" :class="getDeviceIconClass(vehicle)"></i>
+                          <!-- Subtle cargo panel vertical ribs & lower trim -->
+                          <line x1="37.5" y1="22" x2="37.5" y2="38.2" stroke="#cbd5e1" stroke-width="0.75" />
+                          <line x1="47.2" y1="17.6" x2="47.2" y2="33.6" stroke="#cbd5e1" stroke-width="0.75" />
+                          <polygon points="28,40.4 57,26.5 57,29 28,43" fill="#cbd5e1" />
+                          <rect x="40.5" y="34.2" width="3.2" height="1.4" rx="0.6" transform="rotate(-25 40.5 34.2)" fill="#f59e0b" opacity="0.9" />
+                          <!-- Cargo box front face behind cab (subtle shadow transition) -->
+                          <polygon points="19,21 28,26 28,43 19,38" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.8" stroke-linejoin="round" />
+                          <!-- Cargo box top roof (brightest highlight + center depth seam) -->
+                          <polygon
+                            points="19,21 48,8 57,13 28,26"
+                            :fill="'url(#jRoof-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
+                            stroke="#94a3b8"
+                            stroke-width="0.9"
+                            stroke-linejoin="round"
+                          />
+                          <line x1="23.5" y1="23.5" x2="52.5" y2="10.5" stroke="#dbe4ef" stroke-width="0.9" />
+                          <!-- Front Cab (slightly narrower & lower than cargo box) -->
+                          <!-- Far-side mirror -->
+                          <rect x="7.5" y="25.5" width="2.2" height="3.2" rx="0.7" fill="#334155" />
+                          <!-- Cab front face -->
+                          <polygon
+                            points="9,29 19,34.8 19,44.5 9,38.8"
+                            :fill="'url(#jCabFront-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
+                            stroke="#94a3b8"
+                            stroke-width="0.85"
+                            stroke-linejoin="round"
+                          />
+                          <!-- Cab side wall (door) -->
+                          <polygon
+                            points="19,34.8 27.2,30.6 27.2,41.6 19,44.5"
+                            :fill="'url(#jSide-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
+                            stroke="#94a3b8"
+                            stroke-width="0.85"
+                            stroke-linejoin="round"
+                          />
+                          <!-- Cab roof -->
+                          <polygon
+                            points="11.5,24.2 21,29.5 27.2,26.2 18.2,21.2"
+                            :fill="'url(#jRoof-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
+                            stroke="#94a3b8"
+                            stroke-width="0.85"
+                            stroke-linejoin="round"
+                          />
+                          <!-- Dark glossy front windshield -->
+                          <polygon
+                            points="11.2,24.8 20.5,30.0 19.0,34.4 9.6,29.1"
+                            :fill="'url(#jGlass-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
+                            stroke="#0f172a"
+                            stroke-width="0.6"
+                            stroke-linejoin="round"
+                          />
+                          <!-- Windshield subtle diagonal light reflection -->
+                          <polygon points="12.2,26.0 15.2,27.7 13.7,31.2 10.8,29.5" fill="#e2e8f0" opacity="0.28" />
+                          <!-- Cab side window -->
+                          <polygon points="20.2,34.0 26.2,30.8 26.2,27.4 21.1,30.0" fill="#1e293b" />
+                          <polygon points="21.4,30.4 23.6,29.2 22.8,32.2 20.8,33.2" fill="#94a3b8" opacity="0.3" />
+                          <!-- Near-side mirror -->
+                          <line x1="19.6" y1="32.2" x2="21.8" y2="33.2" stroke="#334155" stroke-width="0.9" />
+                          <rect x="20.6" y="31.5" width="2.2" height="3.6" rx="0.7" fill="#1e293b" />
+                          <!-- Front grille, bumper & twin headlights -->
+                          <polygon points="10.4,35.6 17.6,39.7 17.6,41.6 10.4,37.5" fill="#334155" />
+                          <polygon points="8.6,37.2 19.2,43.3 19.2,45.2 8.6,39.1" fill="#475569" />
+                          <circle cx="10.6" cy="36.2" r="1.15" fill="#fef08a" stroke="#64748b" stroke-width="0.4" />
+                          <circle cx="17.2" cy="40.0" r="1.15" fill="#fef08a" stroke="#64748b" stroke-width="0.4" />
+                          <!-- Door handle -->
+                          <line x1="23.8" y1="35.6" x2="25.6" y2="34.7" stroke="#475569" stroke-width="1.1" stroke-linecap="round" />
+                          <!-- Visible 3D Wheels (Front & Rear on near side) -->
+                          <g>
+                            <ellipse cx="24.2" cy="43.5" rx="3.9" ry="5.0" fill="#1e293b" stroke="#0f172a" stroke-width="0.7" />
+                            <ellipse cx="24.5" cy="43.5" rx="1.9" ry="2.5" fill="#cbd5e1" />
+                            <circle cx="24.6" cy="43.5" r="0.8" fill="#475569" />
+                          </g>
+                          <g>
+                            <ellipse cx="47.2" cy="32.6" rx="4.0" ry="5.1" fill="#1e293b" stroke="#0f172a" stroke-width="0.7" />
+                            <ellipse cx="47.5" cy="32.6" rx="1.9" ry="2.5" fill="#cbd5e1" />
+                            <circle cx="47.6" cy="32.6" r="0.8" fill="#475569" />
+                          </g>
+                        </svg>
+                        <span class="ts-device-status-dot"></span>
                       </div>
 
                       <div class="ts-device-center">
@@ -580,26 +664,46 @@
                         <div class="ts-device-time">{{ getVehicleGpsTime(vehicle) }}</div>
                         <div class="ts-device-foot" @click.stop>
                           <div class="ts-mini-fuel-group">
-                            <!-- Compact Green Refueling / Fuel Increase Bell -->
+                            <!-- Fuel Increase / Refueling Indicator (Fuel Pump + Up Arrow + Label) -->
                             <button
                               type="button"
-                              class="ts-card-btn ts-mini-fuel-bell refuel"
+                              class="ts-card-btn ts-mini-fuel-bell ts-fuel-indicator refuel"
                               :class="{ 'is-ringing': !!getVehicleActiveFuelAlert(vehicle.imei, 'refuel') }"
+                              data-fuel-indicator="refuel"
                               :title="getVehicleFuelBellTitle(vehicle.imei, 'refuel')"
+                              :aria-label="getVehicleFuelBellTitle(vehicle.imei, 'refuel')"
                               @click="handleVehicleFuelBellClick(vehicle.imei, 'refuel')"
                             >
-                              <i class="iconfont icon-smallbell"></i>
+                              <svg class="ts-fuel-ind-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14" />
+                                <path d="M3 20h12" />
+                                <rect x="6.5" y="7" width="5" height="4" rx="0.6" fill="currentColor" stroke="none" opacity="0.28" />
+                                <path d="M14 9h1.5a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 0 3 0v-3.5" />
+                                <path d="M18.5 9V3.5" stroke-width="2.2" />
+                                <path d="M16 6l2.5-2.5L21 6" stroke-width="2.2" />
+                              </svg>
+                              <span class="ts-fuel-ind-label">{{ isRtl ? 'تزود' : 'Refuel' }}</span>
                             </button>
 
-                            <!-- Compact Red Fuel Decrease Bell -->
+                            <!-- Fuel Decrease / Leak Indicator (Fuel Pump + Down Arrow + Label) -->
                             <button
                               type="button"
-                              class="ts-card-btn ts-mini-fuel-bell drop"
+                              class="ts-card-btn ts-mini-fuel-bell ts-fuel-indicator drop"
                               :class="{ 'is-ringing': !!getVehicleActiveFuelAlert(vehicle.imei, 'drop') }"
+                              data-fuel-indicator="leak"
                               :title="getVehicleFuelBellTitle(vehicle.imei, 'drop')"
+                              :aria-label="getVehicleFuelBellTitle(vehicle.imei, 'drop')"
                               @click="handleVehicleFuelBellClick(vehicle.imei, 'drop')"
                             >
-                              <i class="iconfont icon-smallbell"></i>
+                              <svg class="ts-fuel-ind-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14" />
+                                <path d="M3 20h12" />
+                                <rect x="6.5" y="7" width="5" height="4" rx="0.6" fill="currentColor" stroke="none" opacity="0.28" />
+                                <path d="M14 9h1.5a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 0 3 0v-1.5" />
+                                <path d="M18.5 3.5V9" stroke-width="2.2" />
+                                <path d="M16 6.5L18.5 9 21 6.5" stroke-width="2.2" />
+                              </svg>
+                              <span class="ts-fuel-ind-label">{{ isRtl ? 'تسريب' : 'Leak' }}</span>
                             </button>
                           </div>
 
@@ -1006,6 +1110,33 @@
                 </label>
               </div>
             </div>
+
+            <button
+              type="button"
+              class="ts-export-gps-btn"
+              data-testid="export-gps-btn"
+              :title="isRtl ? 'تصدير سجل GPS للفترة المحددة' : 'Export GPS historical report'"
+              @click="openExportGpsModal"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Export GPS</span>
+            </button>
+
+            <div
+              v-if="dailyRouteError || (dailyRouteLoaded && dailyRoutePoints.length === 0)"
+              class="ts-daily-route-status"
+              :class="{ 'is-error': !!dailyRouteError }"
+              data-testid="daily-route-status"
+            >
+              <span>{{ dailyRouteError || (isRtl ? 'لا توجد نقاط مسار GPS مسجلة اليوم' : 'No GPS route points recorded today') }}</span>
+              <button type="button" class="ts-route-retry-btn" @click="loadDailyGpsRoute({ reason: 'manual' })">
+                {{ isRtl ? 'إعادة المحاولة' : 'Retry' }}
+              </button>
+            </div>
           </div>
 
           <!-- Top-Right Vertical Floating Map Control Rail (Restored functional controls with bilingual hover tooltips) -->
@@ -1053,6 +1184,26 @@
                 </button>
               </div>
             </div>
+            <button
+              type="button"
+              class="ts-map-ctrl-btn ts-map-tip"
+              :class="{ 'is-checked': activeLeftRail === 'Tracks' && !isDevicePanelCollapsed }"
+              :title="t('tip.rail.Tracks')"
+              :data-tooltip="t('tip.rail.Tracks')"
+              @click="toggleRightRailPanel('Tracks')"
+            >
+              <i class="iconfont icon-track"></i>
+            </button>
+            <button
+              type="button"
+              class="ts-map-ctrl-btn ts-map-tip"
+              :class="{ 'is-checked': activeLeftRail === 'Multi-track' && !isDevicePanelCollapsed }"
+              :title="t('tip.rail.Multi-track')"
+              :data-tooltip="t('tip.rail.Multi-track')"
+              @click="toggleRightRailPanel('Multi-track')"
+            >
+              <i class="iconfont icon-multitrack"></i>
+            </button>
             <button
               type="button"
               class="ts-map-ctrl-btn ts-map-tip"
@@ -2113,13 +2264,251 @@
       </div>
     </div>
 
+    <!-- Add Account Modal -->
+    <div v-if="showAddAccountModal" class="ts-modal-backdrop" @click.self="showAddAccountModal = false">
+      <div class="ts-modal-card" style="width:440px;" data-testid="add-account-modal">
+        <div class="ts-modal-header">
+          <strong>{{ isRtl ? 'إضافة حساب رئيسي جديد' : 'Add Main Account' }}</strong>
+          <button type="button" class="ts-modal-close" @click="showAddAccountModal = false">×</button>
+        </div>
+        <form class="ts-modal-body" @submit.prevent="submitAddAccount">
+          <div class="ts-local-storage-note">
+            {{ isRtl
+              ? 'ملاحظة: يتم الحفظ محليًا في هذا المتصفح (localStorage). الحفظ الدائم على السيرفر يتطلب واجهات قاعدة بيانات في الباك-إند.'
+              : 'Note: Saved locally in this browser (localStorage). Permanent server-side persistence requires backend database API endpoints.' }}
+          </div>
+          <div v-if="addAccountError" class="ts-form-error-banner" role="alert">{{ addAccountError }}</div>
+          <label class="ts-mini-field">
+            <span>{{ isRtl ? 'اسم الحساب *' : 'Account Name *' }}</span>
+            <input
+              v-model="newAccountForm.name"
+              type="text"
+              :placeholder="isRtl ? 'مثال: أسطول الدلتا' : 'e.g. Delta Fleet'"
+              required
+            />
+          </label>
+          <label class="ts-mini-field">
+            <span>{{ isRtl ? 'معرف الحساب (Code/ID) *' : 'Account ID / Code *' }}</span>
+            <input
+              v-model="newAccountForm.code"
+              type="text"
+              :placeholder="isRtl ? 'مثال: delta-fleet' : 'e.g. delta-fleet'"
+              required
+            />
+          </label>
+          <div class="ts-modal-footer" style="padding:12px 0 0;border-top:none;">
+            <span></span>
+            <div class="ts-dash-footer-right">
+              <button type="button" class="ts-btn-ghost" @click="showAddAccountModal = false">{{ isRtl ? 'إلغاء' : 'Cancel' }}</button>
+              <button type="submit" class="ts-btn-primary" data-testid="submit-add-account">{{ isRtl ? 'حفظ الحساب' : 'Save Account' }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Add Subgroup Modal -->
+    <div v-if="showAddSubgroupModal" class="ts-modal-backdrop" @click.self="showAddSubgroupModal = false">
+      <div class="ts-modal-card" style="width:440px;" data-testid="add-subgroup-modal">
+        <div class="ts-modal-header">
+          <strong>{{ isRtl ? 'إضافة مجموعة فرعية جديدة' : 'Add Subgroup' }}</strong>
+          <button type="button" class="ts-modal-close" @click="showAddSubgroupModal = false">×</button>
+        </div>
+        <form class="ts-modal-body" @submit.prevent="submitAddSubgroup">
+          <div class="ts-local-storage-note">
+            {{ isRtl
+              ? 'ملاحظة: يتم الحفظ محليًا في هذا المتصفح (localStorage). الحفظ الدائم على السيرفر يتطلب واجهات قاعدة بيانات في الباك-إند.'
+              : 'Note: Saved locally in this browser (localStorage). Permanent server-side persistence requires backend database API endpoints.' }}
+          </div>
+          <div v-if="addSubgroupError" class="ts-form-error-banner" role="alert">{{ addSubgroupError }}</div>
+          <label class="ts-mini-field">
+            <span>{{ isRtl ? 'الحساب الرئيسي' : 'Parent Account' }}</span>
+            <input :value="activeMainAccountName" type="text" disabled />
+          </label>
+          <label class="ts-mini-field">
+            <span>{{ isRtl ? 'اسم المجموعة الفرعية *' : 'Subgroup Name *' }}</span>
+            <input
+              v-model="newSubgroupForm.name"
+              type="text"
+              :placeholder="isRtl ? 'مثال: نقل ثقيل' : 'e.g. Heavy Trucks'"
+              required
+            />
+          </label>
+          <div class="ts-modal-footer" style="padding:12px 0 0;border-top:none;">
+            <span></span>
+            <div class="ts-dash-footer-right">
+              <button type="button" class="ts-btn-ghost" @click="showAddSubgroupModal = false">{{ isRtl ? 'إلغاء' : 'Cancel' }}</button>
+              <button type="submit" class="ts-btn-primary" data-testid="submit-add-subgroup">{{ isRtl ? 'حفظ المجموعة' : 'Save Subgroup' }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Add Member Modal -->
+    <div v-if="showAddMemberModal" class="ts-modal-backdrop" @click.self="showAddMemberModal = false">
+      <div class="ts-modal-card" style="width:460px;" data-testid="add-member-modal">
+        <div class="ts-modal-header">
+          <strong>{{ isRtl ? 'إضافة عضو / مركبة جديدة' : 'Add Member / Vehicle' }}</strong>
+          <button type="button" class="ts-modal-close" @click="showAddMemberModal = false">×</button>
+        </div>
+        <form class="ts-modal-body" @submit.prevent="submitAddMember">
+          <div class="ts-local-storage-note">
+            {{ isRtl
+              ? 'ملاحظة: يتم الحفظ محليًا في هذا المتصفح (localStorage). ربط جهاز جديد بشكل دائم يتطلب واجهات قاعدة بيانات في الباك-إند.'
+              : 'Note: Saved locally in this browser (localStorage). Permanent server-side persistence requires backend database API endpoints.' }}
+          </div>
+          <div v-if="addMemberError" class="ts-form-error-banner" role="alert">{{ addMemberError }}</div>
+          <label class="ts-mini-field">
+            <span>{{ isRtl ? 'المجموعة الفرعية' : 'Subgroup' }}</span>
+            <input :value="currentSelectedSubgroupName" type="text" disabled />
+          </label>
+          <label class="ts-mini-field">
+            <span>{{ isRtl ? 'اسم السائق / العضو *' : 'Member / Driver Name *' }}</span>
+            <input
+              v-model="newMemberForm.driverName"
+              type="text"
+              :placeholder="isRtl ? 'مثال: أحمد محمود' : 'e.g. Ahmed Mahmoud'"
+              required
+            />
+          </label>
+          <label class="ts-mini-field">
+            <span>{{ isRtl ? 'رقم المركبة / اللوحة *' : 'Vehicle Number / Plate *' }}</span>
+            <input
+              v-model="newMemberForm.plateNumber"
+              type="text"
+              :placeholder="isRtl ? 'مثال: 4821' : 'e.g. 4821'"
+              required
+            />
+          </label>
+          <label class="ts-mini-field">
+            <span>{{ isRtl ? 'رقم جهاز GPS (IMEI - 10 إلى 20 رقمًا) *' : 'GPS IMEI (10–20 digits) *' }}</span>
+            <input
+              v-model="newMemberForm.imei"
+              type="text"
+              inputmode="numeric"
+              :placeholder="isRtl ? 'مثال: 865116089999999' : 'e.g. 865116089999999'"
+              required
+            />
+          </label>
+          <div class="ts-modal-footer" style="padding:12px 0 0;border-top:none;">
+            <span></span>
+            <div class="ts-dash-footer-right">
+              <button type="button" class="ts-btn-ghost" @click="showAddMemberModal = false">{{ isRtl ? 'إلغاء' : 'Cancel' }}</button>
+              <button type="submit" class="ts-btn-primary" data-testid="submit-add-member">{{ isRtl ? 'حفظ العضو' : 'Save Member' }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Export GPS Historical Report Modal (GPS Tracker IMEI 863379051098618 ONLY) -->
+    <div v-if="exportGpsModalOpen" class="ts-modal-backdrop" @click.self="closeExportGpsModal">
+      <div class="ts-modal-card ts-export-gps-modal" data-testid="export-gps-modal" :dir="isRtl ? 'rtl' : 'ltr'">
+        <div class="ts-modal-header">
+          <strong>{{ isRtl ? 'تصدير تقرير GPS التاريخي' : 'Export GPS Report' }}</strong>
+          <button type="button" class="ts-panel-close" @click="closeExportGpsModal">×</button>
+        </div>
+        <div class="ts-modal-body ts-export-gps-body">
+          <div class="ts-export-gps-meta">
+            <div>
+              <span>{{ isRtl ? 'المركبة' : 'Vehicle' }}:</span>
+              <strong>{{ DAILY_ROUTE_VEHICLE_NAME }}</strong>
+            </div>
+            <div>
+              <span>{{ isRtl ? 'رقم IMEI لجهاز GPS' : 'GPS Tracker IMEI' }}:</span>
+              <strong dir="ltr">{{ DAILY_ROUTE_IMEI }}</strong>
+            </div>
+            <div>
+              <span>{{ isRtl ? 'المنطقة الزمنية' : 'Timezone' }}:</span>
+              <strong>{{ isRtl ? 'توقيت القاهرة المحلي (Africa/Cairo)' : 'Cairo Local Time (Africa/Cairo)' }}</strong>
+            </div>
+          </div>
+
+          <div class="ts-export-gps-grid">
+            <label class="ts-fleet-field">
+              <span>{{ isRtl ? 'تاريخ البداية' : 'Start Date' }}</span>
+              <input v-model="exportGpsForm.startDate" type="date" data-testid="export-gps-start-date" required />
+            </label>
+            <label class="ts-fleet-field">
+              <span>{{ isRtl ? 'وقت البداية (القاهرة)' : 'Start Time (Cairo)' }}</span>
+              <input v-model="exportGpsForm.startTime" type="time" data-testid="export-gps-start-time" required />
+            </label>
+            <label class="ts-fleet-field">
+              <span>{{ isRtl ? 'تاريخ النهاية' : 'End Date' }}</span>
+              <input v-model="exportGpsForm.endDate" type="date" data-testid="export-gps-end-date" required />
+            </label>
+            <label class="ts-fleet-field">
+              <span>{{ isRtl ? 'وقت النهاية (القاهرة)' : 'End Time (Cairo)' }}</span>
+              <input v-model="exportGpsForm.endTime" type="time" data-testid="export-gps-end-time" required />
+            </label>
+          </div>
+
+          <div v-if="exportGpsRangeMeta.valid" class="ts-export-gps-note">
+            <div>
+              {{ isRtl ? 'نطاق الاستعلام (UTC):' : 'API Query Range (UTC):' }}
+              <strong dir="ltr">{{ exportGpsRangeMeta.beginUtcStr }} → {{ exportGpsRangeMeta.endUtcStr }}</strong>
+            </div>
+            <div v-if="exportGpsRangeMeta.chunkCount > 1" class="ts-export-gps-chunk-warn">
+              {{
+                isRtl
+                  ? `الفترة تتجاوز 7 أيام — سيتم جلب البيانات على ${exportGpsRangeMeta.chunkCount} طلبات متتالية (7 أيام كحد أقصى لكل طلب) دون حذف أي سجلات.`
+                  : `Selected range exceeds TrackSolid's 7-day per-request limit — will fetch in ${exportGpsRangeMeta.chunkCount} sequential chunks without omitting records.`
+              }}
+            </div>
+          </div>
+          <div v-else-if="exportGpsRangeMeta.error" class="ts-export-gps-error">
+            {{ exportGpsRangeMeta.error }}
+          </div>
+
+          <div v-if="exportGpsError" class="ts-export-gps-error" data-testid="export-gps-error">
+            {{ exportGpsError }}
+          </div>
+
+          <div v-if="exportGpsStatus" class="ts-export-gps-status" data-testid="export-gps-status">
+            {{ exportGpsStatus }}
+          </div>
+
+          <div class="ts-export-gps-actions">
+            <button
+              type="button"
+              class="ts-btn-primary"
+              data-testid="export-gps-csv-btn"
+              :disabled="exportGpsLoading || !exportGpsRangeMeta.valid"
+              @click="runGpsExport('csv')"
+            >
+              {{ exportGpsLoading ? (isRtl ? 'جارٍ التصدير...' : 'Exporting...') : (isRtl ? 'تصدير CSV' : 'Export CSV') }}
+            </button>
+            <button
+              type="button"
+              class="ts-btn-primary ts-btn-excel"
+              data-testid="export-gps-excel-btn"
+              :disabled="exportGpsLoading || !exportGpsRangeMeta.valid"
+              @click="runGpsExport('excel')"
+            >
+              {{ isRtl ? 'تصدير Excel' : 'Export Excel' }}
+            </button>
+            <button
+              type="button"
+              class="ts-btn-ghost"
+              data-testid="export-gps-pdf-btn"
+              :disabled="exportGpsLoading || !exportGpsRangeMeta.valid"
+              @click="runGpsExport('pdf')"
+            >
+              {{ isRtl ? 'تصدير PDF' : 'Export PDF' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Subtle Copy / Save Toast Notification -->
     <div v-if="toastMessage" class="ts-toast">{{ toastMessage }}</div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import Chart from 'chart.js/auto';
 import L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
@@ -2209,26 +2598,41 @@ function extractRawFuelReading(raw) {
   return null;
 }
 
+// Explicit hardware device mapping: GPS Tracker IMEI -> Fuel Sensor IMEI (same physical vehicle)
+const GPS_TO_FUEL_SENSOR_IMEI = Object.freeze({
+  '863379051098618': '865116081389155', // نبيل عبد العال (جامبو)
+});
+
+function resolveFuelSensorImei(gpsImei) {
+  const key = String(gpsImei || '').trim();
+  return key ? (GPS_TO_FUEL_SENSOR_IMEI[key] || key) : '';
+}
+
 function getVehicleFuelInfo(raw, imei) {
-  const key = String(imei || raw?.imei || '');
-  const ours = key ? serverFuel.value[key] : null;
+  const key = String(imei || raw?.imei || '').trim();
+  const fuelKey = resolveFuelSensorImei(key);
+  const ours = (key && serverFuel.value[key]) || (fuelKey && serverFuel.value[fuelKey]) || null;
   const capRaw = ours?.capacityLiters ?? (key ? Number(vehicleTankCapacities.value[key]) : NaN);
-  const capacityLiters = Number.isFinite(capRaw) && capRaw > 0 ? capRaw : null;
-  const reading = ours && ours.liters !== null && ours.liters !== undefined
+  const capacityLiters = Number.isFinite(Number(capRaw)) && Number(capRaw) > 0 ? Number(capRaw) : null;
+  const reading = ours && ours.liters !== null && ours.liters !== undefined && Number.isFinite(Number(ours.liters))
     ? { kind: 'liters', value: Number(ours.liters) }
-    : extractRawFuelReading(raw);
+    : (ours && ours.percent !== null && ours.percent !== undefined && Number.isFinite(Number(ours.percent))
+      ? { kind: 'percent', value: Number(ours.percent) }
+      : extractRawFuelReading(raw));
 
   if (!reading) {
+    const isLoading = !ours && serverFuelStatus.value === 'loading';
     return {
       hasReading: false,
+      isLoading,
       percent: null,
       liters: null,
       capacityLiters,
       colorClass: 'unavailable',
-      statusLabel: t('fuel.statusUnavailable'),
-      litersDisplay: t('fuel.sensorUnavailable'),
-      summaryText: t('fuel.statusUnavailable'),
-      popupText: t('fuel.statusUnavailable'),
+      statusLabel: isLoading ? (isRtl.value ? 'جارٍ التحميل...' : 'Loading...') : t('fuel.statusUnavailable'),
+      litersDisplay: isLoading ? (isRtl.value ? 'جارٍ تحميل بيانات الوقود...' : 'Loading fuel data...') : t('fuel.sensorUnavailable'),
+      summaryText: isLoading ? (isRtl.value ? 'جارٍ التحميل...' : 'Loading...') : t('fuel.statusUnavailable'),
+      popupText: isLoading ? (isRtl.value ? 'جارٍ التحميل...' : 'Loading...') : t('fuel.statusUnavailable'),
     };
   }
 
@@ -2243,10 +2647,12 @@ function getVehicleFuelInfo(raw, imei) {
     liters = reading.value;
     if (capacityLiters !== null) {
       percent = Math.max(0, Math.min(100, (liters / capacityLiters) * 100));
+    } else if (ours && ours.percent !== null && ours.percent !== undefined && Number.isFinite(Number(ours.percent))) {
+      percent = Math.max(0, Math.min(100, Number(ours.percent)));
     }
   }
 
-  const hasDropAlert = activeDropAlerts.value.some(a => a.imei === key);
+  const hasDropAlert = activeDropAlerts.value.some(a => a.imei === key || a.imei === fuelKey);
   let colorClass = 'good';
   let statusLabel = t('fuel.statusGood');
   if ((percent !== null && percent < 20) || hasDropAlert) {
@@ -2264,6 +2670,7 @@ function getVehicleFuelInfo(raw, imei) {
 
   return {
     hasReading: true,
+    isLoading: false,
     percent,
     liters,
     capacityLiters,
@@ -2283,13 +2690,20 @@ function evaluateVehicleFuelTelemetry() {}
 // Fuel-monitored vehicles (by tracker IMEI): level, capacity and their recent alerts, from the website's
 // /api/fuel/gps-fuel (forwarded with its key to the Fuel Monitor server).
 const serverFuel = ref({});
+const serverFuelStatus = ref('loading');
 
 async function loadServerFuel() {
   try {
     const res = await fetch('/api/fuel/gps-fuel', { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) return;
+    if (!res.ok) {
+      if (Object.keys(serverFuel.value).length === 0) serverFuelStatus.value = 'error';
+      return;
+    }
     const list = await res.json();
-    if (!Array.isArray(list)) return;
+    if (!Array.isArray(list)) {
+      if (Object.keys(serverFuel.value).length === 0) serverFuelStatus.value = 'error';
+      return;
+    }
     const map = {};
     const known = new Set(persistentFuelAlerts.value.map(a => a.id));
     const incoming = [];
@@ -2313,13 +2727,18 @@ async function loadServerFuel() {
       }
     }
     serverFuel.value = map;
+    serverFuelStatus.value = 'ready';
+    vehicleListVersion.value++;
+    refreshOpenPopupsForLanguage();
     // only the server's alerts are kept (alerts the browser guessed before this change are dropped)
     const serverOnly = persistentFuelAlerts.value.filter(a => String(a.id).startsWith('ALT-'));
     if (incoming.length || serverOnly.length !== persistentFuelAlerts.value.length) {
       persistentFuelAlerts.value = [...incoming, ...serverOnly].slice(0, 100);
       persistFuelAlerts();
     }
-  } catch {}
+  } catch {
+    if (Object.keys(serverFuel.value).length === 0) serverFuelStatus.value = 'error';
+  }
 }
 
 let serverFuelTimer = null;
@@ -2368,6 +2787,7 @@ const selectedVehicleFuelInfo = computed(() => {
 function getRowFuelInfo(vehicle) {
   vehicleListVersion.value;
   vehicleTankCapacities.value;
+  serverFuel.value;
   persistentFuelAlerts.value;
   currentLang.value;
   const raw = vehicle?.marker?.options?.vehicleData || null;
@@ -2398,9 +2818,12 @@ function getTankLiquidMetrics(vehicle) {
 }
 
 function getVehicleActiveFuelAlert(imei, type) {
-  const key = String(imei || '');
+  const key = String(imei || '').trim();
   if (!key) return null;
-  return persistentFuelAlerts.value.find(a => a.imei === key && a.type === type && !a.acknowledged) || null;
+  const fuelKey = resolveFuelSensorImei(key);
+  return persistentFuelAlerts.value.find(
+    a => (a.imei === key || a.imei === fuelKey) && a.type === type && !a.acknowledged
+  ) || null;
 }
 
 function getVehicleFuelBellTitle(imei, type) {
@@ -2609,11 +3032,114 @@ const filteredAccounts = computed(() => {
   );
 });
 
+const FOX_FLEET_ACCOUNT_ID = 'fox-company-fleet';
+const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
+const JUMBO_ACTIVE_IMEI = '863379051098618';
+const JUMBO_INACTIVE_IMEI = '353701092524020';
+const JUMBO_DISPLAY_NAME = 'نبيل عبد العال (جامبو)';
+
+const CUSTOM_ACCOUNTS_KEY = 'awa_custom_accounts_v1';
+const CUSTOM_SUBGROUPS_KEY = 'awa_custom_subgroups_v1';
+const CUSTOM_MEMBERS_KEY = 'awa_custom_members_v1';
+
+function loadStoredJsonArray(key) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const parsed = JSON.parse(window.localStorage.getItem(key) || '[]');
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.filter(
+          item =>
+            item &&
+            item.id !== 'audit-test-fleet' &&
+            item.parentAccountId !== 'audit-test-fleet' &&
+            item.target !== 'audit-test-fleet:audit-group' &&
+            item.subgroupTarget !== 'audit-test-fleet:audit-group' &&
+            item.imei !== '869999999999999'
+        );
+        if (cleaned.length !== parsed.length) {
+          window.localStorage.setItem(key, JSON.stringify(cleaned));
+        }
+        return cleaned;
+      }
+    }
+  } catch {}
+  return [];
+}
+
+function saveStoredJsonArray(key, arr) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(key, JSON.stringify(arr));
+    }
+  } catch {}
+}
+
+const activeMainAccountId = ref(FOX_FLEET_ACCOUNT_ID);
+const customMainAccounts = ref(loadStoredJsonArray(CUSTOM_ACCOUNTS_KEY));
+const customSubgroups = ref(loadStoredJsonArray(CUSTOM_SUBGROUPS_KEY));
+const customMembers = ref(loadStoredJsonArray(CUSTOM_MEMBERS_KEY));
+
+function getJumboActiveMarker() {
+  return (
+    otherAccountMarkers.find(
+      m => String(m?.options?.vehicleImei || '').trim() === JUMBO_ACTIVE_IMEI
+    ) ||
+    realVehicleMarkers.find(
+      m => String(m?.options?.vehicleImei || '').trim() === JUMBO_ACTIVE_IMEI
+    ) ||
+    null
+  );
+}
+
+function getCustomMembersForSubgroup(target) {
+  return customMembers.value.filter(m => m.subgroupTarget === target);
+}
+
+function buildCustomMemberVehicleRow(member) {
+  const displayName = member.plateNumber
+    ? `${member.driverName} - ${member.plateNumber}`
+    : member.driverName;
+  return {
+    key: `custom:${member.subgroupTarget}:${member.imei}`,
+    imei: member.imei,
+    marker: null,
+    name: displayName,
+    originalName: displayName,
+    accountTarget: member.subgroupTarget,
+    accountName: currentSelectedSubgroupName.value || member.subgroupTarget,
+    isCustomLocal: true,
+  };
+}
+
 const sidebarVehicles = computed(() => {
   vehicleListVersion.value;
+
+  if (selectedAccount.value === FOX_FLEET_JUMBO_TARGET) {
+    const jumboMarker = getJumboActiveMarker();
+    const list = [];
+    if (jumboMarker && String(jumboMarker.options.vehicleImei || '').trim() !== JUMBO_INACTIVE_IMEI) {
+      list.push({
+        key: `${FOX_FLEET_JUMBO_TARGET}:${JUMBO_ACTIVE_IMEI}`,
+        imei: JUMBO_ACTIVE_IMEI,
+        marker: jumboMarker,
+        name: JUMBO_DISPLAY_NAME,
+        originalName: JUMBO_DISPLAY_NAME,
+        accountTarget: FOX_FLEET_JUMBO_TARGET,
+        accountName: 'Jumbo',
+      });
+    }
+    const extra = getCustomMembersForSubgroup(FOX_FLEET_JUMBO_TARGET).map(buildCustomMemberVehicleRow);
+    return [...list, ...extra];
+  }
+
+  const isCustomSub = customSubgroups.value.some(s => s.target === selectedAccount.value);
+  if (isCustomSub) {
+    return getCustomMembersForSubgroup(selectedAccount.value).map(buildCustomMemberVehicleRow);
+  }
+
   const markers = [...realVehicleMarkers, ...otherAccountMarkers];
 
-  return markers
+  const baseList = markers
     .filter(marker => {
       if (selectedAccount.value === 'all') return true;
       if (marker.options.vehicleAccount) {
@@ -2636,6 +3162,12 @@ const sidebarVehicles = computed(() => {
         accountName: accountInfo ? accountInfo.name : 'Bus100'
       };
     });
+
+  const extra = selectedAccount.value !== 'all'
+    ? getCustomMembersForSubgroup(selectedAccount.value).map(buildCustomMemberVehicleRow)
+    : [];
+
+  return [...baseList, ...extra];
 });
 
 const filteredVehicles = computed(() => {
@@ -2702,10 +3234,18 @@ function syncSidebarToVehicle(vehicle) {
   // 1. Ensure Monitor -> Objects -> Account List + Device List are open
   activeLeftRail.value = 'Objects';
   isDevicePanelCollapsed.value = false;
+  // 1. Open left panel on Objects -> Vehicles level for this vehicle's subgroup
+  activeTopNav.value = 'Monitor';
+  if (activeLeftRail.value === 'Tracks' && playbackActive.value) {
+    exitTrackPlayback(false);
+  }
+  activeLeftRail.value = 'Objects';
+  isDevicePanelCollapsed.value = false;
   isAccountPanelCollapsed.value = false;
   accountParentExpanded.value = true;
+  drillLevel.value = 'vehicles';
 
-  // 2. Ensure target account is visible & selected (without refetching APIs)
+  // 2. Ensure target subgroup is visible & selected (without refetching APIs)
   if (accountSearch.value.trim()) {
     const q = accountSearch.value.trim().toLowerCase();
     const disp = getAccountDisplayName(targetAcc, vehicle.accountName || targetAcc).toLowerCase();
@@ -2716,9 +3256,10 @@ function syncSidebarToVehicle(vehicle) {
   if (selectedAccount.value !== targetAcc) {
     selectedAccount.value = targetAcc;
     selectedAccountName.value = vehicle.accountName || targetAcc;
+    applyAccountFilter();
   }
 
-  // 3. Ensure vehicle is visible in Device List (clear blocking search/tab/collapsed group)
+  // 3. Ensure vehicle is visible in Device List (clear blocking search/tab/filters/collapsed groups)
   if (vehicleSearch.value.trim()) {
     const vq = vehicleSearch.value.trim().toLowerCase();
     const matchesSearch =
@@ -2728,26 +3269,30 @@ function syncSidebarToVehicle(vehicle) {
     if (!matchesSearch) vehicleSearch.value = '';
   }
   const gid = deviceGroupAssignments.value[vehicle.imei] || 'default';
-  if (collapsedGroupIds.value.includes(gid)) {
-    collapsedGroupIds.value = collapsedGroupIds.value.filter(id => id !== gid);
+  const idsToExpand = new Set([gid, 'default', `sub::${targetAcc}`]);
+  if (collapsedGroupIds.value.some(id => idsToExpand.has(id))) {
+    collapsedGroupIds.value = collapsedGroupIds.value.filter(id => !idsToExpand.has(id));
   }
   if (statusTab.value !== 'all' && !displayedVehicles.value.some(v => v.key === vehicle.key)) {
     statusTab.value = 'all';
   }
+  if (!displayedVehicles.value.some(v => v.key === vehicle.key)) {
+    advFilterState.value = 'all';
+    advFilterIcon.value = 'all';
+    advFilterVisibility.value = 'all';
+  }
 
-  // 4. After DOM updates, scroll owning account & exact selected vehicle into view
+  // 4. After DOM updates, scroll exact selected vehicle into view
   nextTick(() => {
     if (wasCollapsed && mapInstance) {
-      mapInstance.invalidateSize();
+      requestAnimationFrame(() => mapInstance?.invalidateSize({ animate: false }));
     }
-    const accEl = document.querySelector(`[data-account-target="${CSS.escape(targetAcc)}"]`);
-    if (accEl) {
-      accEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-    const vehEl = document.querySelector(`[data-vehicle-key="${CSS.escape(String(vehicle.key))}"]`);
-    if (vehEl) {
-      vehEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    requestAnimationFrame(() => {
+      const vehEl = document.querySelector(`[data-vehicle-key="${CSS.escape(String(vehicle.key))}"]`);
+      if (vehEl) {
+        vehEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
   });
 }
 
@@ -2846,131 +3391,162 @@ const accountTreeExpanded = ref(false);
 const accountParentExpanded = ref(true);
 
 const accountOptions = [
-  { target: 'HK-Bus100', name: 'Bus100' },
-  { target: 'private200', name: 'خوارج' },
-  { target: 'M3000', name: 'البطاطس' },
-  { target: 'Egy200', name: 'ايجيبت تريد' },
-  { target: 'Captainx', name: 'Captainx' },
-  { target: 'Fox40', name: 'Fox40' },
-  { target: 'cam.fox', name: 'تسويق' },
-  { target: 'Sales.egy', name: 'Sales.egy' },
-  { target: 'egypt2026', name: 'المصرين' },
-  { target: 'softwfox', name: 'softwfox' },
+  { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo' },
 ];
 
 function getAccountVehicleCount(target) {
   vehicleListVersion.value;
 
+  if (target === FOX_FLEET_JUMBO_TARGET) {
+    return (getJumboActiveMarker() ? 1 : 0) + getCustomMembersForSubgroup(target).length;
+  }
+
+  if (customSubgroups.value.some(s => s.target === target)) {
+    return getCustomMembersForSubgroup(target).length;
+  }
+
   if (target === 'HK-Bus100') {
-    return realVehicleMarkers.length;
+    return realVehicleMarkers.length + getCustomMembersForSubgroup(target).length;
   }
 
   return otherAccountMarkers.filter(
     marker => marker.options.vehicleAccount === target
-  ).length;
+  ).length + getCustomMembersForSubgroup(target).length;
 }
 function toggleFoxAccount() {
   accountParentExpanded.value = !accountParentExpanded.value;
   selectAccount('all');
 }
 
-// Original TrackSolid Pro marker image, matched strictly by IMEI (vehicles not in the
-// mapping keep the existing marker below). Heading index 1..8 follows the platform:
-// 1=N(338-22) 2=NE 3=E 4=SE 5=S 6=SW(default) 7=W 8=NW.
-function getTracksolidMarkerIcon(vehicle = {}) {
-  const imei = String(vehicle.imei || '');
-  const category = Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
-    ? tracksolidDeviceIcons[imei]
-    : null;
-  if (!category) return null;
+const TRUCK_STATUS_PALETTE = Object.freeze({
+  moving:  { fill: '#16a34a', border: '#14532d' },
+  idle:    { fill: '#f59e0b', border: '#b45309' },
+  stopped: { fill: '#64748b', border: '#334155' },
+  offline: { fill: '#94a3b8', border: '#475569' },
+  alert:   { fill: '#dc2626', border: '#991b1b' },
+});
 
-  const rawDir = vehicle.heading ?? vehicle.course ?? vehicle.bearing ?? vehicle.direction;
-  const deg = Number(rawDir);
-  let index = 6;
-  if (rawDir !== undefined && rawDir !== null && rawDir !== '' && Number.isFinite(deg)) {
-    const d = ((deg % 360) + 360) % 360;
-    if (d >= 338 || d <= 22) index = 1;
-    else if (d <= 67) index = 2;
-    else if (d <= 112) index = 3;
-    else if (d <= 157) index = 4;
-    else if (d <= 202) index = 5;
-    else if (d <= 247) index = 6;
-    else if (d <= 292) index = 7;
-    else index = 8;
+function resolveTruckMarkerStatus(vehicle = {}) {
+  const imei = String(vehicle.imei || '').trim();
+  const fuelKey = resolveFuelSensorImei(imei);
+  const rawStatus = String(
+    vehicle.status ?? vehicle.state ?? vehicle.movementStatus ?? ''
+  ).toLowerCase().trim();
+
+  const hasActiveAlert =
+    vehicle.hasAlert === true ||
+    rawStatus.includes('alert') ||
+    (imei && activeDropAlerts.value.some(a => a.imei === imei || a.imei === fuelKey));
+  if (hasActiveAlert) return 'alert';
+
+  const lat = Number(vehicle.lat);
+  const lng = Number(vehicle.lng);
+  if (Number.isFinite(lat) && Number.isFinite(lng) && lat === 0 && lng === 0) {
+    return 'offline';
+  }
+  if (rawStatus === '0' || rawStatus.includes('offline') || rawStatus.includes('inactive')) {
+    return 'offline';
   }
 
-  const size = 48;
-  const url = `${import.meta.env.BASE_URL}tracksolid-icons/${category}${index}.png`;
-  const rawLabel = String(vehicle.name || vehicle.deviceName || imei || '');
+  const hasSpeed =
+    vehicle.speed !== undefined &&
+    vehicle.speed !== null &&
+    vehicle.speed !== '' &&
+    Number.isFinite(Number(vehicle.speed));
+  const spd = hasSpeed ? Number(vehicle.speed) : null;
+  const accRaw = String(vehicle.accStatus ?? vehicle.ignition ?? '').toLowerCase().trim();
+  const accOn = accRaw === '1' || accRaw === 'on' || accRaw === 'true';
+  const accOff = accRaw === '0' || accRaw === 'off' || accRaw === 'false';
+
+  if ((spd !== null && spd > 0) || rawStatus.includes('mov') || rawStatus.includes('drive')) {
+    return 'moving';
+  }
+  if (accOn || rawStatus.includes('idle')) {
+    return 'idle';
+  }
+  if (
+    accOff ||
+    spd === 0 ||
+    rawStatus.includes('stop') ||
+    rawStatus.includes('park') ||
+    rawStatus === '1' ||
+    rawStatus === 'online'
+  ) {
+    return 'stopped';
+  }
+  return 'offline';
+}
+
+function computeTruckZoomScale(zoom) {
+  const z = Number(zoom);
+  if (!Number.isFinite(z)) return 1;
+  if (z <= 7) return 0.82;
+  if (z <= 10) return 0.94;
+  if (z <= 14) return 1.0;
+  if (z <= 16) return 1.16;
+  return 1.3;
+}
+
+function updateTruckMarkerZoomScale() {
+  if (!mapInstance) return;
+  const scale = computeTruckZoomScale(mapInstance.getZoom());
+  const container = mapInstance.getContainer();
+  if (container) {
+    container.style.setProperty('--ts-truck-scale', String(scale));
+  }
+}
+
+function createTruckIcon(vehicle = {}) {
+  const imei = String(vehicle.imei || '');
+  const statusKey = resolveTruckMarkerStatus(vehicle);
+  const cabColors = TRUCK_STATUS_PALETTE[statusKey] || TRUCK_STATUS_PALETTE.offline;
+
+  // TrackSolid heading/direction is compass azimuth clockwise from North (0=N, 90=E, 180=S, 270=W).
+  // The SVG rigid box truck is drawn facing North (windshield at top), so heading applies with 0° offset.
+  const rawHeadingVal = vehicle.heading ?? vehicle.course ?? vehicle.bearing ?? vehicle.direction;
+  const parsedHeading = Number(rawHeadingVal);
+  const heading =
+    rawHeadingVal !== undefined && rawHeadingVal !== null && rawHeadingVal !== '' && Number.isFinite(parsedHeading)
+      ? ((parsedHeading % 360) + 360) % 360
+      : 0;
+
+  const iconWidth = 18;
+  const iconHeight = 40;
+  const rawLabel = String((imei && savedFleetNames[imei]) || vehicle.name || vehicle.deviceName || imei || '');
   const safeLabel = rawLabel
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-  return L.divIcon({
-    className: 'fleet-truck-marker',
-    html: `<img src="${url}" width="${size}" height="${size}" alt="" style="display:block;" /><span class="ts-marker-label">${safeLabel}</span>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    popupAnchor: [0, -size / 2]
-  });
-}
-
-function createTruckIcon(vehicle = {}) {
-  const tracksolidIcon = getTracksolidMarkerIcon(vehicle);
-  if (tracksolidIcon) return tracksolidIcon;
-
-  const rawStatus = String(
-    vehicle.status ??
-    vehicle.state ??
-    vehicle.movementStatus ??
-    (vehicle.isMoving === true ? 'moving' : vehicle.isMoving === false ? 'stopped' : 'offline')
-  ).toLowerCase().trim();
-
-  const isMoving = rawStatus.includes('mov') || rawStatus.includes('drive') || rawStatus.includes('run') || rawStatus.includes('active');
-  const isIdle = rawStatus.includes('idle') || rawStatus.includes('stop') || rawStatus.includes('park') || rawStatus.includes('wait');
-
-  const accentColor = isMoving
-    ? '#10b981'
-    : isIdle
-      ? '#f59e0b'
-      : '#64748b';
-
-  const bodyFill = '#f8fafc';
-  const bodyStroke = '#0f172a';
-  const cabFill = '#1e293b';
-  const glassFill = '#38bdf8';
-
-  const rawHeading = Number(
-    vehicle.heading ??
-    vehicle.course ??
-    vehicle.bearing ??
-    vehicle.direction ??
-    0
-  );
-  const heading = Number.isFinite(rawHeading) ? rawHeading : 0;
-
-  const iconWidth = 24;
-  const iconHeight = 36;
 
   const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="${iconWidth}" height="${iconHeight}" viewBox="0 0 24 36" aria-hidden="true" style="display:block;overflow:visible;">
-      <defs>
-        <filter id="truckShadow" x="-30%" y="-25%" width="160%" height="160%">
-          <feDropShadow dx="0" dy="1.5" stdDeviation="1.2" flood-color="#0f172a" flood-opacity="0.28" />
-        </filter>
-      </defs>
-      <g transform="rotate(${heading} 12 18)" filter="url(#truckShadow)">
-        <rect x="6.5" y="27.5" width="11" height="2" rx="1" fill="${accentColor}" />
-        <rect x="4.5" y="10.5" width="15" height="17.5" rx="2.5" fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="1.4" />
-        <line x1="12" y1="12.5" x2="12" y2="26" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 2" />
-        <rect x="5" y="3" width="14" height="8.5" rx="2.8" fill="${cabFill}" stroke="${bodyStroke}" stroke-width="1.4" />
-        <rect x="6.6" y="4.5" width="10.8" height="2.6" rx="1.1" fill="${glassFill}" opacity="0.88" />
-        <line x1="3.2" y1="7.2" x2="5" y2="7.2" stroke="${bodyStroke}" stroke-width="1.5" stroke-linecap="round" />
-        <line x1="19" y1="7.2" x2="20.8" y2="7.2" stroke="${bodyStroke}" stroke-width="1.5" stroke-linecap="round" />
-        <rect x="7" y="2.2" width="10" height="1.5" rx="0.75" fill="${accentColor}" />
-      </g>
-    </svg>
+    <div class="ts-truck-zoom-wrap" data-truck-status="${statusKey}" data-truck-heading="${Math.round(heading)}">
+      <svg xmlns="http://www.w3.org/2000/svg" width="${iconWidth}" height="${iconHeight}" viewBox="0 0 18 40" aria-hidden="true" class="ts-rigid-truck-svg">
+        <g transform="rotate(${heading} 9 20)">
+          <!-- Four dark wheels along left and right sides -->
+          <rect x="0.9" y="5.8" width="1.7" height="5.0" rx="0.7" fill="#1e293b" />
+          <rect x="15.4" y="5.8" width="1.7" height="5.0" rx="0.7" fill="#1e293b" />
+          <rect x="0.2" y="28.6" width="1.7" height="6.0" rx="0.7" fill="#1e293b" />
+          <rect x="16.1" y="28.6" width="1.7" height="6.0" rx="0.7" fill="#1e293b" />
+          <!-- Side mirrors beside front cab -->
+          <rect x="0.3" y="4.3" width="2.3" height="1.2" rx="0.5" fill="#334155" />
+          <rect x="15.4" y="4.3" width="2.3" height="1.2" rx="0.5" fill="#334155" />
+          <!-- Short front cab (slightly narrower than cargo box), colored by live vehicle status -->
+          <rect x="2.6" y="1.4" width="12.8" height="10.2" rx="2.5" fill="${cabColors.fill}" stroke="${cabColors.border}" stroke-width="1.15" />
+          <!-- Dark windshield clearly marking the front of the vehicle -->
+          <rect x="4.0" y="2.6" width="10.0" height="3.2" rx="1.0" fill="#0f172a" />
+          <rect x="4.9" y="3.1" width="8.2" height="0.85" rx="0.4" fill="#64748b" opacity="0.55" />
+          <!-- Subtle cab-to-box connector seam -->
+          <rect x="3.4" y="11.2" width="11.2" height="0.9" fill="#334155" opacity="0.55" />
+          <!-- Long, wide white rigid cargo box with thin gray outline & center roof line -->
+          <rect x="1.6" y="11.9" width="14.8" height="26.7" rx="1.6" fill="#ffffff" stroke="#94a3b8" stroke-width="1.05" />
+          <line x1="9" y1="13.4" x2="9" y2="37.2" stroke="#e2e8f0" stroke-width="1.0" />
+          <line x1="2.4" y1="20.6" x2="15.6" y2="20.6" stroke="#f1f5f9" stroke-width="0.7" />
+          <line x1="2.4" y1="29.4" x2="15.6" y2="29.4" stroke="#f1f5f9" stroke-width="0.7" />
+        </g>
+      </svg>
+    </div>
+    <span class="ts-marker-label">${safeLabel}</span>
   `.trim();
 
   return L.divIcon({
@@ -2985,9 +3561,15 @@ function applyAccountFilter() {
   if (!mapInstance) return;
   if (playbackActive.value) return;
 
+  const isJumboMode =
+    selectedAccount.value === FOX_FLEET_JUMBO_TARGET ||
+    (selectedAccount.value === 'all' && activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID);
+
   realVehicleMarkers.forEach(marker => {
-    const accountVisible = selectedAccount.value === 'all' ||
-      selectedAccount.value === 'HK-Bus100';
+    const accountVisible = !isJumboMode && (
+      selectedAccount.value === 'all' ||
+      selectedAccount.value === 'HK-Bus100'
+    );
     const vehicleId = `${marker.options.vehicleAccount || 'HK-Bus100'}:${marker.options.vehicleImei || ''}`;
     const visible = accountVisible && !fleetHiddenVehicles.value.includes(vehicleId) && hasValidGpsFix(marker);
 
@@ -2996,9 +3578,11 @@ function applyAccountFilter() {
   });
 
   otherAccountMarkers.forEach(marker => {
-    const accountVisible = selectedAccount.value === 'all' ||
-      marker.options.vehicleAccount === selectedAccount.value;
-    const vehicleId = `${marker.options.vehicleAccount || 'HK-Bus100'}:${marker.options.vehicleImei || marker.options.vehicleKey || ''}`;
+    const imei = String(marker.options.vehicleImei || '').trim();
+    const accountVisible = isJumboMode
+      ? imei === JUMBO_ACTIVE_IMEI
+      : (selectedAccount.value === 'all' || marker.options.vehicleAccount === selectedAccount.value);
+    const vehicleId = `${marker.options.vehicleAccount || 'HK-Bus100'}:${imei || marker.options.vehicleKey || ''}`;
     const visible = accountVisible && !fleetHiddenVehicles.value.includes(vehicleId) && hasValidGpsFix(marker);
 
     if (visible && !mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
@@ -3008,9 +3592,15 @@ function applyAccountFilter() {
 
 async function selectAccount(target) {
   const account = accountOptions.find(item => item.target === target);
+  const customSub = customSubgroups.value.find(item => item.target === target);
 
   selectedAccount.value = target;
-  selectedAccountName.value = target === 'all' ? 'كل الحسابات' : account.name;
+  selectedAccountName.value =
+    target === 'all'
+      ? 'كل الحسابات'
+      : target === FOX_FLEET_JUMBO_TARGET
+        ? 'Jumbo'
+        : (account?.name || customSub?.name || target);
   accountTreeExpanded.value = false;
   showDashboardSettings.value = false;
   if (
@@ -3074,6 +3664,68 @@ function resolvePopupAddress(addr) {
   return String(addr);
 }
 
+function formatFuelLitersValue(val, unit) {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return '--';
+  const num = Number(val);
+  const formatted = Math.abs(num - Math.round(num)) < 0.05 ? String(Math.round(num)) : num.toFixed(1);
+  return `${formatted} ${unit}`;
+}
+
+function buildPopupFuelTankHtml(fuelInfo) {
+  const rtl = isRtl.value;
+  const unit = rtl ? 'لتر' : 'L';
+  const hasData = !!(fuelInfo && fuelInfo.hasReading);
+  const fillPct = hasData && fuelInfo.percent !== null ? Math.max(0, Math.min(100, fuelInfo.percent)) : 0;
+  const displayPct = hasData && fuelInfo.percent !== null ? `${Math.round(fillPct)}%` : '--%';
+  const currentVolLabel = rtl ? 'الكمية الحالية' : 'Current Volume';
+  const totalCapLabel = rtl ? 'السعة الكلية' : 'Total Capacity';
+  const currentVolVal = hasData ? formatFuelLitersValue(fuelInfo.liters, unit) : (fuelInfo?.isLoading ? (rtl ? 'جارٍ التحميل...' : 'Loading...') : (rtl ? 'غير متاح' : 'Unavailable'));
+  const totalCapVal = fuelInfo && fuelInfo.capacityLiters !== null ? formatFuelLitersValue(fuelInfo.capacityLiters, unit) : '--';
+  const paletteMap = {
+    good: { fill: '#22c55e', top: '#86efac', border: '#16a34a', text: '#15803d', bg: '#f0fdf4' },
+    decreasing: { fill: '#f59e0b', top: '#fde68a', border: '#d97706', text: '#b45309', bg: '#fffbeb' },
+    critical: { fill: '#ef4444', top: '#fca5a5', border: '#dc2626', text: '#b91c1c', bg: '#fef2f2' },
+    unavailable: { fill: '#cbd5e1', top: '#e2e8f0', border: '#94a3b8', text: '#64748b', bg: '#f8fafc' },
+  };
+  const pal = paletteMap[fuelInfo?.colorClass] || paletteMap.unavailable;
+  const innerHeight = 42;
+  const liquidH = Number(((fillPct / 100) * innerHeight).toFixed(2));
+  const liquidY = Number((52 - liquidH).toFixed(2));
+  const liquidSvg = fillPct > 0
+    ? `<rect x="7" y="${liquidY}" width="32" height="${liquidH}" rx="3" fill="${pal.fill}" />
+       <rect x="7" y="${liquidY}" width="32" height="${Math.min(3, liquidH)}" rx="1.5" fill="${pal.top}" opacity="0.85" />`
+    : '';
+
+  return `
+    <div class="ts-popup-fuel-card" style="background:${pal.bg};border-color:${pal.border}33;">
+      <div class="ts-popup-tank-graphic" aria-label="${displayPct}">
+        <svg viewBox="0 0 46 58" width="44" height="54" xmlns="http://www.w3.org/2000/svg">
+          <rect x="16" y="2" width="14" height="5" rx="2" fill="${pal.border}" />
+          <rect x="5" y="7" width="36" height="48" rx="6" fill="#ffffff" stroke="${pal.border}" stroke-width="2" />
+          ${liquidSvg}
+          <line x1="33" y1="20" x2="39" y2="20" stroke="#94a3b8" stroke-width="1" opacity="0.7" />
+          <line x1="31" y1="31" x2="39" y2="31" stroke="#94a3b8" stroke-width="1" opacity="0.7" />
+          <line x1="33" y1="42" x2="39" y2="42" stroke="#94a3b8" stroke-width="1" opacity="0.7" />
+        </svg>
+      </div>
+      <div class="ts-popup-fuel-metrics">
+        <div class="ts-popup-fuel-top">
+          <span class="ts-popup-fuel-pct" style="color:${pal.text};" dir="ltr">${displayPct}</span>
+          <span class="ts-popup-pill fuel-${fuelInfo?.colorClass || 'unavailable'}">${fuelInfo?.statusLabel || t('fuel.statusUnavailable')}</span>
+        </div>
+        <div class="ts-popup-fuel-line">
+          <span>${currentVolLabel}:</span>
+          <strong dir="ltr">${currentVolVal}</strong>
+        </div>
+        <div class="ts-popup-fuel-line">
+          <span>${totalCapLabel}:</span>
+          <strong dir="ltr">${totalCapVal}</strong>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function buildOtherAccountPopup(vehicle, addressOverride = null) {
   const account = String(vehicle.accountName || vehicle.account || '');
   const driverName = String(savedFleetNames[vehicle.imei] || vehicle.deviceName || vehicle.imei || t('popup.unavailable'));
@@ -3083,6 +3735,7 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
   const dirAttr = isRtl.value ? 'rtl' : 'ltr';
   const statusInfo = getPopupVehicleStatusInfo(vehicle);
   const fuelInfo = getVehicleFuelInfo(vehicle, vehicle.imei);
+  const fuelTankHtml = buildPopupFuelTankHtml(fuelInfo);
 
   return `
     <div class="ts-leaflet-popup" dir="${dirAttr}">
@@ -3090,11 +3743,11 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
         <strong>${driverName}</strong>
         <span class="ts-popup-acc-tag">${account}</span>
       </div>
+      ${fuelTankHtml}
       <div class="ts-popup-rows">
         <div><span>${t('popup.account')}</span> <strong>${account}</strong></div>
         <div><span>${t('popup.driverVehicle')}</span> <strong>${driverName}</strong></div>
         <div><span>${t('popup.vehicleStatus')}</span> <strong class="ts-popup-pill ${statusInfo.cls}">${statusInfo.label}</strong></div>
-        <div><span>${t('popup.tankLevel')}</span> <strong class="ts-popup-pill fuel-${fuelInfo.colorClass}">${fuelInfo.popupText}</strong></div>
         <div><span>${t('popup.currentSpeed')}</span> <strong dir="ltr">${speedText}</strong></div>
         <div><span>${t('popup.address')}</span> <strong dir="auto">${address}</strong></div>
         <div><span>${t('popup.lastGpsUpdate')}</span> <strong dir="ltr">${gpsTime}</strong></div>
@@ -3297,17 +3950,16 @@ async function refreshOtherAccountVehicle(marker) {
   }
 }
 
+let lastSingleVehicleFetchAt = 0;
+
 function startOtherAccountVehicleRefresh(marker) {
   stopOtherAccountVehicleRefresh();
-
   otherAccountSelectedVehicleMarker = marker;
-
-  // Refresh immediately, then only while this vehicle popup remains open.
-  refreshOtherAccountVehicle(marker);
-
-  otherAccountSelectedVehicleTimer = setInterval(() => {
-    refreshOtherAccountVehicle(marker);
-  }, 30 * 1000);
+  // Rely on the single visibility-aware live polling loop to prevent duplicate concurrent requests;
+  // only trigger an immediate refresh if at least 25s have elapsed since the last TrackSolid fetch.
+  if (!document.hidden && Date.now() - lastSingleVehicleFetchAt >= 25 * 1000) {
+    loadOtherAccountVehicles();
+  }
 }
 
 function clearOtherAccountMarkers() {
@@ -3328,7 +3980,9 @@ async function loadOtherAccountVehicles() {
   otherAccountRefreshBusy = true;
 
   try {
-    const response = await fetch(gpsApiUrl('/api/tracksolid/other-account-locations'));
+    const response = await fetch(
+      gpsApiUrl('/api/tracksolid/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI))
+    );
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -3336,28 +3990,49 @@ async function loadOtherAccountVehicles() {
     }
 
     const data = await response.json();
-    const vehicles = Array.isArray(data.result) ? data.result : [];
+    lastSingleVehicleFetchAt = Date.now();
+    const rawList = Array.isArray(data.result) ? data.result : [];
+    const vehicles = rawList
+      .filter(v => {
+        const imei = String(v?.imei || '').trim();
+        return imei === JUMBO_ACTIVE_IMEI && imei !== JUMBO_INACTIVE_IMEI;
+      })
+      .map(v => ({
+        ...v,
+        imei: JUMBO_ACTIVE_IMEI,
+        account: FOX_FLEET_JUMBO_TARGET,
+        accountName: 'Jumbo',
+        deviceName: JUMBO_DISPLAY_NAME,
+      }));
+
     const currentKeys = new Set();
 
     vehicles.forEach(vehicle => {
       const lat = Number(vehicle.lat);
       const lng = Number(vehicle.lng);
-      const imei = String(vehicle.imei || '');
+      const imei = JUMBO_ACTIVE_IMEI;
 
-      if (!/^\d{10,20}$/.test(imei) || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
-      const account = String(vehicle.account || '');
+      const account = FOX_FLEET_JUMBO_TARGET;
       const key = account + ':' + imei;
       currentKeys.add(key);
       recordSessionTrackPoint(key, lat, lng, vehicle.gpsTime);
-      evaluateVehicleFuelTelemetry(vehicle, imei, String(vehicle.accountName || account));
+      evaluateVehicleFuelTelemetry(vehicle, imei, 'Jumbo');
 
-      let marker = otherAccountMarkers.find(item => item.options.vehicleKey === key);
+      let marker = otherAccountMarkers.find(item => item.options.vehicleImei === imei);
 
       if (marker) {
         marker.setLatLng([lat, lng]);
+        marker.options.vehicleKey = key;
+        marker.options.vehicleAccount = account;
         marker.options.vehicleData = vehicle;
         marker.setIcon(createTruckIcon(vehicle));
+        if (marker.isPopupOpen && marker.isPopupOpen()) {
+          marker.setPopupContent(
+            buildOtherAccountPopup(vehicle, marker.options.vehicleAddress || null)
+          );
+        }
       } else {
         marker = L.marker([lat, lng], {
           icon: createTruckIcon(vehicle),
@@ -3388,6 +4063,20 @@ async function loadOtherAccountVehicles() {
 
         otherAccountMarkers.push(marker);
       }
+
+      // Sync single-vehicle inventory map cleanly
+      allDevicesInventoryMap.value = {
+        [imei]: {
+          imei,
+          deviceName: JUMBO_DISPLAY_NAME,
+          mcType: vehicle.mcType || 'GT06N',
+          account: FOX_FLEET_JUMBO_TARGET,
+          accountName: 'Jumbo',
+          deviceGroup: 'Jumbo',
+          status: 'NORMAL',
+        },
+      };
+      inventoryFetchedOnce = true;
     });
 
     otherAccountMarkers = otherAccountMarkers.filter(marker => {
@@ -3404,11 +4093,8 @@ async function loadOtherAccountVehicles() {
     });
 
     applyAccountFilter();
-
-    console.log('Other TrackSolid accounts updated:', vehicles.length, 'Markers:', otherAccountMarkers.length, 'Visible:', otherAccountMarkers.filter(marker => mapInstance.hasLayer(marker)).length,
-      'Failed accounts:', (data.failedAccounts || []).length);
   } catch (error) {
-    console.error('Other TrackSolid accounts error:', error.message);
+    console.error('TrackSolid single-vehicle live update error:', error.message);
   } finally {
     vehicleListVersion.value++;
     otherAccountRefreshBusy = false;
@@ -3644,126 +4330,8 @@ function stopSelectedVehicleRefresh(marker = null) {
   selectedVehicleMarker = null;
 }
 async function loadBus100Vehicles() {
-  if (vehicleRefreshInProgress || !mapInstance) return;
-
-  vehicleRefreshInProgress = true;
-
-  try {
-    const response = await fetch(gpsApiUrl('/api/tracksolid/bus100-locations'));
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.error || `Request failed: ${response.status}`
-      );
-    }
-
-    const data = await response.json();
-    const vehicles = Array.isArray(data.result) ? data.result : [];
-
-    const currentVehicles = new Set();
-
-    vehicles.forEach((vehicle) => {
-      const lat = Number(vehicle.lat);
-      const lng = Number(vehicle.lng);
-      const imei = String(vehicle.imei || vehicle.deviceName || '');
-
-      if (!imei || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-        return;
-      }
-
-      currentVehicles.add(imei);
-      recordSessionTrackPoint(imei, lat, lng, vehicle.gpsTime);
-      evaluateVehicleFuelTelemetry(vehicle, imei, 'Bus100');
-
-      let marker = realVehicleMarkers.find(
-        item => item.options.vehicleImei === imei
-      );
-
-      const driverName = vehicle.deviceName || 'غير معروف';
-      const speed = Number(vehicle.speed);
-      const speedText = Number.isFinite(speed) ? `${speed} كم/س` : 'غير متاحة';
-   const gpsTime = addTwoHoursToGpsTime(vehicle.gpsTime || 'غير متاح');
-
-const vehicleData = {
-  ...vehicle,
-  driverName,
-  speedText,
-  lat,
-  lng,
-  gpsTime,
-};
-
-const address = vehicle.locDesc || 'اضغط لعرض العنوان';
-
-const popupContent = buildVehiclePopup(vehicleData, address);
-
-if (marker) {
-  marker.setLatLng([lat, lng]);
-  marker.options.vehicleData = vehicleData;
-  marker.setIcon(createTruckIcon({ ...vehicleData, imei, direction: vehicle.direction }));
-
-  const currentKey = `${lat.toFixed(5)},${lng.toFixed(5)}`;
-
-  if (marker.options.addressKey !== currentKey) {
-    delete marker.options.vehicleAddress;
-    delete marker.options.addressKey;
-  }
-
-  const currentAddress =
-    marker.options.vehicleAddress || 'اضغط لعرض العنوان';
-
-  marker.setPopupContent(
-    buildVehiclePopup(vehicleData, currentAddress)
-  );
-
-} else {
-  marker = L.marker([lat, lng], {
-    icon: createTruckIcon({ ...vehicleData, imei, direction: vehicle.direction }),
-    vehicleImei: imei,
-    vehicleAccount: 'HK-Bus100',
-    vehicleData,
-  })
-    .bindPopup(popupContent);
-  if (!isZeroCoords(lat, lng)) {
-    marker.addTo(mapInstance);
-  }
-marker.on('click', () => {
-  focusVehicleByMarker(marker);
-});
-
-marker.on('mouseover', () => {
-  startSelectedVehicleRefresh(marker);
-});
-
-marker.on('mouseout', () => {
-  stopSelectedVehicleRefresh(marker);
-});
-
-marker.on('popupopen', () => {
-  loadVehicleAddress(marker);
-});
-  realVehicleMarkers.push(marker);
-}
-    });
-
-    realVehicleMarkers = realVehicleMarkers.filter((marker) => {
-      if (!currentVehicles.has(marker.options.vehicleImei)) {
-        mapInstance.removeLayer(marker);
-        return false;
-      }
-
-      return true;
-    });
-
-    applyAccountFilter();
-    console.log(`Bus100 vehicles updated: ${vehicles.length}`);
-  } catch (error) {
-    console.error('Bus100 vehicles error:', error.message);
-  } finally {
-    vehicleListVersion.value++;
-    vehicleRefreshInProgress = false;
-  }
+  // Dashboard is scoped exclusively to Fox Company Fleet -> Jumbo -> Uncle Nabil (863379051098618).
+  return;
 }
 
 async function toggleRealVehicles() {
@@ -3820,13 +4388,619 @@ const barDataLabelsPlugin = {
   }
 };
 
+// --- Daily GPS Route (IMEI 863379051098618) & Export GPS Report (GPS Data ONLY) ---
+const DAILY_ROUTE_IMEI = '863379051098618';
+const DAILY_ROUTE_VEHICLE_NAME = 'نبيل عبد العال (جامبو)';
+const CAIRO_TIMEZONE = 'Africa/Cairo';
+const TRACKSOLID_MAX_CHUNK_MS = (7 * 24 * 60 * 60 - 60) * 1000; // Strictly within 7-day API limit per request
+const TRACKSOLID_MAX_EXPORT_CHUNKS = 12; // Up to ~84 days via sequential 7-day chunks
+
+const dailyRoutePoints = ref([]);
+const dailyRouteLoading = ref(false);
+const dailyRouteLoaded = ref(false);
+const dailyRouteError = ref('');
+const dailyRouteLastUpdatedCairo = ref('');
+let dailyRouteLayerGroup = null;
+let dailyRouteMidnightTimer = null;
+let lastDailyRouteDateKey = '';
+
+const exportGpsModalOpen = ref(false);
+const exportGpsLoading = ref(false);
+const exportGpsError = ref('');
+const exportGpsStatus = ref('');
+const exportGpsForm = reactive({
+  startDate: '',
+  startTime: '00:00',
+  endDate: '',
+  endTime: '23:59',
+});
+
+const cairoPartsFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: CAIRO_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+function getCairoParts(date = new Date()) {
+  const parts = cairoPartsFormatter.formatToParts(date);
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  const hour = map.hour === '24' ? '00' : (map.hour || '00');
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(hour),
+    minute: Number(map.minute || 0),
+    second: Number(map.second || 0),
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    timeStr: `${hour}:${map.minute || '00'}`,
+    dateTimeStr: `${map.year}-${map.month}-${map.day} ${hour}:${map.minute || '00'}:${map.second || '00'}`,
+  };
+}
+
+function formatUtcForTrackSolid(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+}
+
+function parseTrackSolidUtcMs(gpsTime) {
+  if (!gpsTime) return NaN;
+  const s = String(gpsTime).trim();
+  const iso = s.includes('T') ? (s.endsWith('Z') ? s : `${s}Z`) : `${s.replace(' ', 'T')}Z`;
+  return Date.parse(iso);
+}
+
+function formatTrackSolidUtcToCairo(gpsTime) {
+  const ms = parseTrackSolidUtcMs(gpsTime);
+  if (Number.isNaN(ms)) return String(gpsTime || '');
+  return getCairoParts(new Date(ms)).dateTimeStr;
+}
+
+// Convert a wall-clock Cairo local date/time (Africa/Cairo, DST-aware) to an exact UTC Date
+function cairoLocalToUtcDate(dateStr, timeStr = '00:00:00') {
+  const dMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  const tMatch = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(timeStr || '').trim());
+  if (!dMatch || !tMatch) return null;
+  const y = Number(dMatch[1]);
+  const m = Number(dMatch[2]);
+  const d = Number(dMatch[3]);
+  const hh = Number(tMatch[1]);
+  const mm = Number(tMatch[2]);
+  const ss = Number(tMatch[3] || 0);
+  const desiredUtcWallMs = Date.UTC(y, m - 1, d, hh, mm, ss);
+  // Start with UTC+2 guess and refine twice against Intl Africa/Cairo to handle DST (UTC+2 / UTC+3)
+  let guessMs = desiredUtcWallMs - 2 * 3600 * 1000;
+  for (let i = 0; i < 3; i++) {
+    const actual = getCairoParts(new Date(guessMs));
+    const actualWallMs = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second);
+    const diff = desiredUtcWallMs - actualWallMs;
+    if (diff === 0) break;
+    guessMs += diff;
+  }
+  return new Date(guessMs);
+}
+
+function computeNextCairoMidnightMs(now = new Date()) {
+  const p = getCairoParts(now);
+  const tomorrowUtc = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
+  const pad = n => String(n).padStart(2, '0');
+  const nextDateStr = `${tomorrowUtc.getUTCFullYear()}-${pad(tomorrowUtc.getUTCMonth() + 1)}-${pad(tomorrowUtc.getUTCDate())}`;
+  const nextMidnightUtc = cairoLocalToUtcDate(nextDateStr, '00:00:00');
+  if (!nextMidnightUtc) return 3600 * 1000;
+  return Math.max(1000, nextMidnightUtc.getTime() - now.getTime());
+}
+
+function buildTrackSolidChunks(startUtcDate, endUtcDate) {
+  const chunks = [];
+  let cursor = startUtcDate.getTime();
+  const endMs = endUtcDate.getTime();
+  while (cursor < endMs) {
+    const nextEnd = Math.min(endMs, cursor + TRACKSOLID_MAX_CHUNK_MS);
+    chunks.push({
+      beginTime: formatUtcForTrackSolid(new Date(cursor)),
+      endTime: formatUtcForTrackSolid(new Date(nextEnd)),
+    });
+    if (nextEnd >= endMs) break;
+    cursor = nextEnd;
+  }
+  return chunks;
+}
+
+async function fetchTrackSolidHistoryRange(imei, startUtcDate, endUtcDate, onProgress = null) {
+  const chunks = buildTrackSolidChunks(startUtcDate, endUtcDate);
+  if (chunks.length === 0) return { points: [], chunks: [] };
+  if (chunks.length > TRACKSOLID_MAX_EXPORT_CHUNKS) {
+    throw new Error(
+      isRtl.value
+        ? `الحد الأقصى للتصدير هو ${TRACKSOLID_MAX_EXPORT_CHUNKS * 7} يوماً (7 أيام لكل طلب). يرجى تقليل الفترة المحددة.`
+        : `Maximum export span is ${TRACKSOLID_MAX_EXPORT_CHUNKS * 7} days (${TRACKSOLID_MAX_EXPORT_CHUNKS} chunks of 7 days). Please narrow your date range.`
+    );
+  }
+
+  const allPoints = [];
+  const seenKeys = new Set();
+
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i];
+    if (typeof onProgress === 'function') {
+      onProgress(i + 1, chunks.length);
+    }
+    const qs = new URLSearchParams({
+      imei: String(imei),
+      beginTime: chunk.beginTime,
+      endTime: chunk.endTime,
+    });
+    const res = await fetch(`/api/tracksolid/device-track?${qs.toString()}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const retryInfo = payload.retryAfterSeconds ? ` (retry in ${payload.retryAfterSeconds}s)` : '';
+      throw new Error((payload.error || `HTTP ${res.status}`) + retryInfo);
+    }
+    const rawList = Array.isArray(payload.result)
+      ? payload.result
+      : (Array.isArray(payload.data) ? payload.data : []);
+    for (const pt of rawList) {
+      const lat = Number(pt.lat);
+      const lng = Number(pt.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) continue;
+      const utcMs = parseTrackSolidUtcMs(pt.gpsTime);
+      const dedupKey = `${pt.gpsTime || ''}|${lat.toFixed(6)}|${lng.toFixed(6)}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+      allPoints.push({
+        gpsTimeUtc: String(pt.gpsTime || ''),
+        gpsTimeCairo: formatTrackSolidUtcToCairo(pt.gpsTime),
+        utcMs: Number.isNaN(utcMs) ? 0 : utcMs,
+        lat,
+        lng,
+        gpsSpeed: pt.gpsSpeed !== undefined && pt.gpsSpeed !== null ? Number(pt.gpsSpeed) : null,
+        direction: pt.direction !== undefined && pt.direction !== null ? Number(pt.direction) : null,
+        ignition: pt.ignition ?? '',
+        accStatus: pt.accStatus ?? '',
+        posType: pt.posType ?? '',
+        satellite: pt.satellite ?? '',
+        gpsMode: pt.gpsMode ?? '',
+        confidence: pt.confidence ?? '',
+      });
+    }
+  }
+
+  // Strictly chronological ascending order
+  allPoints.sort((a, b) => a.utcMs - b.utcMs);
+  return { points: allPoints, chunks };
+}
+
+function renderDailyGpsRouteOnMap(points) {
+  if (!mapInstance) return;
+  if (dailyRouteLayerGroup) {
+    try {
+      dailyRouteLayerGroup.clearLayers();
+      if (mapInstance.hasLayer(dailyRouteLayerGroup)) {
+        mapInstance.removeLayer(dailyRouteLayerGroup);
+      }
+    } catch {}
+  }
+  if (!Array.isArray(points) || points.length === 0) return;
+
+  dailyRouteLayerGroup = L.layerGroup();
+  const latLngs = points.map(p => [p.lat, p.lng]);
+
+  if (latLngs.length >= 2) {
+    // Crisp white casing underneath for legibility on both OSM and Satellite imagery
+    L.polyline(latLngs, {
+      color: '#ffffff',
+      weight: 6.5,
+      opacity: 0.72,
+      lineJoin: 'round',
+      lineCap: 'round',
+      interactive: false,
+    }).addTo(dailyRouteLayerGroup);
+
+    const routeLine = L.polyline(latLngs, {
+      color: '#4a6fa5',
+      weight: 4,
+      opacity: 0.92,
+      lineJoin: 'round',
+      lineCap: 'round',
+    });
+    const firstPt = points[0];
+    const lastPt = points[points.length - 1];
+    routeLine.bindTooltip(
+      `${DAILY_ROUTE_VEHICLE_NAME} · ${points.length} GPS pts (${firstPt.gpsTimeCairo} → ${lastPt.gpsTimeCairo})`,
+      { sticky: true, direction: 'top' }
+    );
+    routeLine.addTo(dailyRouteLayerGroup);
+  }
+
+  // Subtle start marker showing the first recorded GPS point of the day
+  const startPt = points[0];
+  const startMarker = L.circleMarker([startPt.lat, startPt.lng], {
+    radius: 5,
+    fillColor: '#4a6fa5',
+    color: '#ffffff',
+    weight: 2,
+    fillOpacity: 1,
+  });
+  startMarker.bindTooltip(
+    `${isRtl.value ? 'بداية المسار اليومي' : 'Daily Route Start'}: ${startPt.gpsTimeCairo} (${isRtl.value ? 'القاهرة' : 'Cairo'})`,
+    { direction: 'top' }
+  );
+  startMarker.addTo(dailyRouteLayerGroup);
+
+  dailyRouteLayerGroup.addTo(mapInstance);
+}
+
+async function loadDailyGpsRoute({ reason = 'init' } = {}) {
+  if (dailyRouteLoading.value) return;
+  dailyRouteLoading.value = true;
+  dailyRouteError.value = '';
+  try {
+    const now = new Date();
+    const cairoNow = getCairoParts(now);
+    const startUtc = cairoLocalToUtcDate(cairoNow.dateStr, '00:00:00');
+    const endUtc = now.getTime() > startUtc.getTime() + 5000 ? now : new Date(startUtc.getTime() + 60000);
+    const { points } = await fetchTrackSolidHistoryRange(DAILY_ROUTE_IMEI, startUtc, endUtc);
+    dailyRoutePoints.value = points;
+    dailyRouteLoaded.value = true;
+    dailyRouteLastUpdatedCairo.value = cairoNow.dateTimeStr;
+    lastDailyRouteDateKey = cairoNow.dateStr;
+    renderDailyGpsRouteOnMap(points);
+  } catch (err) {
+    dailyRouteLoaded.value = true;
+    dailyRouteError.value = isRtl.value
+      ? `تعذر تحميل مسار GPS اليومي: ${err.message}`
+      : `Daily GPS route unavailable: ${err.message}`;
+  } finally {
+    dailyRouteLoading.value = false;
+  }
+}
+
+function scheduleDailyRouteCairoMidnightRefresh() {
+  if (dailyRouteMidnightTimer) {
+    clearTimeout(dailyRouteMidnightTimer);
+    dailyRouteMidnightTimer = null;
+  }
+  const waitMs = computeNextCairoMidnightMs(new Date());
+  dailyRouteMidnightTimer = setTimeout(async () => {
+    await loadDailyGpsRoute({ reason: 'midnight' });
+    scheduleDailyRouteCairoMidnightRefresh();
+  }, waitMs);
+}
+
+const exportGpsRangeMeta = computed(() => {
+  if (!exportGpsForm.startDate || !exportGpsForm.startTime || !exportGpsForm.endDate || !exportGpsForm.endTime) {
+    return { valid: false, error: '' };
+  }
+  const startUtc = cairoLocalToUtcDate(exportGpsForm.startDate, `${exportGpsForm.startTime}:00`);
+  const endUtc = cairoLocalToUtcDate(exportGpsForm.endDate, `${exportGpsForm.endTime}:59`);
+  if (!startUtc || !endUtc) {
+    return { valid: false, error: isRtl.value ? 'يرجى إدخال تاريخ ووقت صالحين' : 'Please enter valid start and end date/time values.' };
+  }
+  if (endUtc.getTime() <= startUtc.getTime()) {
+    return { valid: false, error: isRtl.value ? 'يجب أن يكون وقت النهاية بعد وقت البداية' : 'End Date/Time must be after Start Date/Time.' };
+  }
+  const chunks = buildTrackSolidChunks(startUtc, endUtc);
+  if (chunks.length > TRACKSOLID_MAX_EXPORT_CHUNKS) {
+    return {
+      valid: false,
+      error: isRtl.value
+        ? `الحد الأقصى للفترة هو ${TRACKSOLID_MAX_EXPORT_CHUNKS * 7} يوماً.`
+        : `Maximum export range is ${TRACKSOLID_MAX_EXPORT_CHUNKS * 7} days (${TRACKSOLID_MAX_EXPORT_CHUNKS} × 7-day requests).`,
+    };
+  }
+  return {
+    valid: true,
+    startUtc,
+    endUtc,
+    beginUtcStr: formatUtcForTrackSolid(startUtc),
+    endUtcStr: formatUtcForTrackSolid(endUtc),
+    chunkCount: chunks.length,
+  };
+});
+
+function openExportGpsModal() {
+  const cairoNow = getCairoParts(new Date());
+  if (!exportGpsForm.startDate) exportGpsForm.startDate = cairoNow.dateStr;
+  if (!exportGpsForm.endDate) exportGpsForm.endDate = cairoNow.dateStr;
+  exportGpsForm.startTime = exportGpsForm.startTime || '00:00';
+  exportGpsForm.endTime = cairoNow.timeStr;
+  exportGpsError.value = '';
+  exportGpsStatus.value = '';
+  mapStyleDropdownOpen.value = false;
+  exportGpsModalOpen.value = true;
+}
+
+function closeExportGpsModal() {
+  if (exportGpsLoading.value) return;
+  exportGpsModalOpen.value = false;
+}
+
+function triggerFileDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function csvEscape(v) {
+  const s = v === null || v === undefined ? '' : String(v);
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function xmlEscape(v) {
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildGpsExportRows(points) {
+  return points.map((p, idx) => [
+    idx + 1,
+    p.gpsTimeCairo,
+    p.gpsTimeUtc,
+    p.lat.toFixed(6),
+    p.lng.toFixed(6),
+    p.gpsSpeed !== null ? p.gpsSpeed : '',
+    p.direction !== null ? p.direction : '',
+    p.ignition,
+    p.accStatus,
+    p.posType,
+    p.satellite,
+    p.gpsMode,
+    p.confidence,
+  ]);
+}
+
+const GPS_EXPORT_COLUMNS = [
+  '#',
+  'Cairo Time (Africa/Cairo)',
+  'UTC Time (Original gpsTime)',
+  'Latitude',
+  'Longitude',
+  'Speed (km/h)',
+  'Direction (deg)',
+  'Ignition',
+  'ACC Status',
+  'Position Type',
+  'Satellites',
+  'GPS Mode',
+  'Confidence',
+];
+
+function downloadGpsCsv(points, meta) {
+  const headerLines = [
+    ['Report', 'GPS Historical Route Report (TrackSolid)'].map(csvEscape).join(','),
+    ['Vehicle', DAILY_ROUTE_VEHICLE_NAME].map(csvEscape).join(','),
+    ['GPS Tracker IMEI', DAILY_ROUTE_IMEI].map(csvEscape).join(','),
+    ['Selected Range (Africa/Cairo)', `${meta.startCairo} to ${meta.endCairo}`].map(csvEscape).join(','),
+    ['Query Range (UTC)', `${meta.beginUtc} to ${meta.endUtc}`].map(csvEscape).join(','),
+    ['Total GPS Records', String(points.length)].map(csvEscape).join(','),
+    '',
+    GPS_EXPORT_COLUMNS.map(csvEscape).join(','),
+  ];
+  const dataLines = buildGpsExportRows(points).map(row => row.map(csvEscape).join(','));
+  const csvContent = '\uFEFF' + [...headerLines, ...dataLines].join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  triggerFileDownload(blob, `GPS-Report-${DAILY_ROUTE_IMEI}-${meta.fileSlug}.csv`);
+}
+
+function downloadGpsExcel(points, meta) {
+  const rows = buildGpsExportRows(points);
+  const xmlRow = cells =>
+    `<Row>${cells.map(c => `<Cell><Data ss:Type="${typeof c === 'number' ? 'Number' : 'String'}">${xmlEscape(c)}</Data></Cell>`).join('')}</Row>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  <Worksheet ss:Name="GPS Report">
+    <Table>
+      ${xmlRow(['Report', 'GPS Historical Route Report (TrackSolid)'])}
+      ${xmlRow(['Vehicle', DAILY_ROUTE_VEHICLE_NAME])}
+      ${xmlRow(['GPS Tracker IMEI', DAILY_ROUTE_IMEI])}
+      ${xmlRow(['Selected Range (Africa/Cairo)', `${meta.startCairo} to ${meta.endCairo}`])}
+      ${xmlRow(['Query Range (UTC)', `${meta.beginUtc} to ${meta.endUtc}`])}
+      ${xmlRow(['Total GPS Records', points.length])}
+      ${xmlRow([])}
+      ${xmlRow(GPS_EXPORT_COLUMNS)}
+      ${rows.map(xmlRow).join('\n      ')}
+    </Table>
+  </Worksheet>
+</Workbook>`;
+  const blob = new Blob(['\uFEFF' + xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+  triggerFileDownload(blob, `GPS-Report-${DAILY_ROUTE_IMEI}-${meta.fileSlug}.xls`);
+}
+
+function buildRoutePreviewSvg(points) {
+  if (!points || points.length < 2) return '';
+  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+  for (const p of points) {
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lng < minLng) minLng = p.lng;
+    if (p.lng > maxLng) maxLng = p.lng;
+  }
+  const latSpan = Math.max(0.0005, maxLat - minLat);
+  const lngSpan = Math.max(0.0005, maxLng - minLng);
+  const w = 640, h = 180, pad = 18;
+  const ptsStr = points
+    .map(p => {
+      const x = pad + ((p.lng - minLng) / lngSpan) * (w - pad * 2);
+      const y = h - pad - ((p.lat - minLat) / latSpan) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  const first = points[0];
+  const last = points[points.length - 1];
+  const sx = (pad + ((first.lng - minLng) / lngSpan) * (w - pad * 2)).toFixed(1);
+  const sy = (h - pad - ((first.lat - minLat) / latSpan) * (h - pad * 2)).toFixed(1);
+  const ex = (pad + ((last.lng - minLng) / lngSpan) * (w - pad * 2)).toFixed(1);
+  const ey = (h - pad - ((last.lat - minLat) / latSpan) * (h - pad * 2)).toFixed(1);
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="180" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;margin:10px 0 14px;">
+    <polyline fill="none" stroke="#4a6fa5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${ptsStr}" />
+    <circle cx="${sx}" cy="${sy}" r="4.5" fill="#16a34a" stroke="#fff" stroke-width="1.5" />
+    <circle cx="${ex}" cy="${ey}" r="4.5" fill="#dc2626" stroke="#fff" stroke-width="1.5" />
+  </svg>`;
+}
+
+function openGpsPdfPrintReport(points, meta) {
+  const rowsHtml = buildGpsExportRows(points)
+    .map(row => `<tr>${row.map(c => `<td>${xmlEscape(c)}</td>`).join('')}</tr>`)
+    .join('');
+  const routeSvg = buildRoutePreviewSvg(points);
+  const html = `<!doctype html><html><head><meta charset="utf-8" /><title>GPS Report ${DAILY_ROUTE_IMEI}</title>
+    <style>
+      body{font-family:system-ui,-apple-system,sans-serif;color:#0f172a;padding:20px;font-size:11px;}
+      h1{font-size:17px;margin:0 0 8px;color:#14213d;}
+      .meta{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;margin-bottom:12px;}
+      table{width:100%;border-collapse:collapse;font-size:10px;}
+      th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left;white-space:nowrap;}
+      th{background:#14213d;color:#fff;}
+      tr:nth-child(even){background:#f8fafc;}
+      @media print{button{display:none;}}
+    </style></head><body>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h1>GPS Historical Route Report</h1>
+      <button onclick="window.print()" style="padding:6px 12px;background:#2563eb;color:#fff;border:0;border-radius:4px;cursor:pointer;">Print / Save as PDF</button>
+    </div>
+    <div class="meta">
+      <div><strong>Vehicle:</strong> ${xmlEscape(DAILY_ROUTE_VEHICLE_NAME)}</div>
+      <div><strong>GPS Tracker IMEI:</strong> ${DAILY_ROUTE_IMEI}</div>
+      <div><strong>Selected Period (Africa/Cairo):</strong> ${xmlEscape(meta.startCairo)} → ${xmlEscape(meta.endCairo)}</div>
+      <div><strong>Query Period (UTC):</strong> ${xmlEscape(meta.beginUtc)} → ${xmlEscape(meta.endUtc)}</div>
+      <div><strong>Total GPS Records:</strong> ${points.length}</div>
+      <div><strong>Source:</strong> TrackSolid Historical Route API</div>
+    </div>
+    ${routeSvg}
+    <table><thead><tr>${GPS_EXPORT_COLUMNS.map(c => `<th>${xmlEscape(c)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>
+    </body></html>`;
+  const win = window.open('', '_blank', 'width=1024,height=760');
+  if (!win) {
+    throw new Error(isRtl.value ? 'تم حظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة لتصدير PDF.' : 'Popup blocked. Please allow popups to open the printable PDF report.');
+  }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
+
+async function runGpsExport(format) {
+  const range = exportGpsRangeMeta.value;
+  if (!range.valid) {
+    exportGpsError.value = range.error || 'Invalid date/time range.';
+    return;
+  }
+  exportGpsLoading.value = true;
+  exportGpsError.value = '';
+  exportGpsStatus.value = isRtl.value ? 'جارٍ جلب سجلات GPS من TrackSolid...' : 'Fetching historical GPS records from TrackSolid...';
+  try {
+    const { points, chunks } = await fetchTrackSolidHistoryRange(
+      DAILY_ROUTE_IMEI,
+      range.startUtc,
+      range.endUtc,
+      (idx, total) => {
+        if (total > 1) {
+          exportGpsStatus.value = isRtl.value
+            ? `جارٍ جلب الجزء ${idx} من ${total}...`
+            : `Fetching chunk ${idx} of ${total} (7-day API chunks)...`;
+        }
+      }
+    );
+
+    if (points.length === 0) {
+      exportGpsStatus.value = '';
+      exportGpsError.value = isRtl.value
+        ? 'لم يتم العثور على أي سجلات GPS فعلية لهذه الفترة.'
+        : 'No actual GPS records were returned by TrackSolid for the selected period.';
+      return;
+    }
+
+    const startCairo = `${exportGpsForm.startDate} ${exportGpsForm.startTime}:00`;
+    const endCairo = `${exportGpsForm.endDate} ${exportGpsForm.endTime}:59`;
+    const fileSlug = `${exportGpsForm.startDate}_${exportGpsForm.startTime.replace(':', '')}-to-${exportGpsForm.endDate}_${exportGpsForm.endTime.replace(':', '')}`;
+    const meta = { startCairo, endCairo, beginUtc: range.beginUtcStr, endUtc: range.endUtcStr, fileSlug };
+
+    if (format === 'csv') {
+      downloadGpsCsv(points, meta);
+    } else if (format === 'excel') {
+      downloadGpsExcel(points, meta);
+    } else if (format === 'pdf') {
+      openGpsPdfPrintReport(points, meta);
+    }
+
+    exportGpsStatus.value = isRtl.value
+      ? `تم تصدير ${points.length} سجل GPS فعلي (${chunks.length} طلب) بنجاح.`
+      : `Exported ${points.length} actual GPS records (${chunks.length} API request${chunks.length > 1 ? 's' : ''}) successfully.`;
+    showToast(exportGpsStatus.value);
+  } catch (err) {
+    exportGpsStatus.value = '';
+    exportGpsError.value = err.message || 'Export failed.';
+  } finally {
+    exportGpsLoading.value = false;
+  }
+}
+
+function handleLiveVisibilityChange() {
+  if (typeof document === 'undefined' || document.hidden) return;
+  if (refreshIntervalSec.value > 0 && Date.now() - lastSingleVehicleFetchAt >= 25 * 1000) {
+    refreshCountdown.value = refreshIntervalSec.value;
+    loadOtherAccountVehicles();
+  }
+  // If browser tab slept past 12:00 AM midnight Cairo time, start the new calendar day's route immediately
+  const cairoNow = getCairoParts(new Date());
+  if (lastDailyRouteDateKey && cairoNow.dateStr !== lastDailyRouteDateKey) {
+    loadDailyGpsRoute({ reason: 'midnight' });
+    scheduleDailyRouteCairoMidnightRefresh();
+  }
+}
+
 onMounted(() => {
   initMap();
   selectAccount('all');
   ensureInventoryLoaded();
+  loadDailyGpsRoute({ reason: 'init' });
+  scheduleDailyRouteCairoMidnightRefresh();
+  document.addEventListener('visibilitychange', handleLiveVisibilityChange);
   refreshCountdownTimer = setInterval(() => {
-    refreshCountdown.value = refreshCountdown.value > 1 ? refreshCountdown.value - 1 : (refreshIntervalSec.value || 30);
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (refreshIntervalSec.value <= 0) return;
+    if (refreshCountdown.value > 1) {
+      refreshCountdown.value = refreshCountdown.value - 1;
+    } else {
+      refreshCountdown.value = refreshIntervalSec.value;
+      loadOtherAccountVehicles();
+    }
   }, 1000);
+});
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', handleLiveVisibilityChange);
+  if (dailyRouteMidnightTimer) {
+    clearTimeout(dailyRouteMidnightTimer);
+    dailyRouteMidnightTimer = null;
+  }
+  if (dailyRouteLayerGroup && mapInstance) {
+    try {
+      dailyRouteLayerGroup.clearLayers();
+      mapInstance.removeLayer(dailyRouteLayerGroup);
+    } catch {}
+  }
 });
 
 watch(activeBillTab, () => {
@@ -4220,6 +5394,8 @@ function initMap() {
     .catch(error => console.error('Governorates:', error));
 
   mapInstance.on('zoomend', updateGovernorateLabels);
+  mapInstance.on('zoomend', updateTruckMarkerZoomScale);
+  updateTruckMarkerZoomScale();
 
   tsMapLayers = {
     street: onlineStreetLayer,
@@ -4241,11 +5417,12 @@ function initMap() {
     'Arabic Governorate Names': governorateLabels
   }, { position: 'topright' }).addTo(mapInstance);
 
-  // Move to Cairo at a supported zoom when satellite imagery is selected
+  // Preserve exact map center & zoom when switching base layers (never recenter or re-zoom)
   mapInstance.on('baselayerchange', function (event) {
-    if (event.layer === earthViewLayer) {
-      mapInstance.setView([30.0444, 31.2357], 12);
-    }
+    const savedCenter = mapInstance.getCenter();
+    const savedZoom = mapInstance.getZoom();
+    activeBaseMap.value = event.layer === earthViewLayer ? 'satellite' : 'street';
+    mapInstance.setView(savedCenter, savedZoom, { animate: false });
   });
 
 }
@@ -4279,17 +5456,73 @@ const isDevicePanelCollapsed = ref(false);
 const drillLevel = ref('accounts');
 const mainAccountSearch = ref('');
 
+const activeMainAccountName = computed(() => {
+  if (activeMainAccountId.value === 'fox.co') {
+    return getAccountDisplayName('fox.co', 'fox.co');
+  }
+  if (activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID) {
+    return 'Fox Company Fleet';
+  }
+  const customAcc = customMainAccounts.value.find(a => a.id === activeMainAccountId.value);
+  return customAcc ? customAcc.name : activeMainAccountId.value;
+});
+
+function getSubgroupsForMainAccount(mainAccId) {
+  const customSubs = customSubgroups.value
+    .filter(s => s.parentAccountId === mainAccId)
+    .map(s => ({ target: s.target, name: s.name, isCustom: true }));
+  if (mainAccId === 'fox.co') {
+    return [...accountOptions, ...customSubs];
+  }
+  if (mainAccId === FOX_FLEET_ACCOUNT_ID) {
+    return [
+      { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo', isBuiltInJumbo: true },
+      ...customSubs,
+    ];
+  }
+  return customSubs;
+}
+
+function getMainAccountVehicleCount(mainAccId) {
+  vehicleListVersion.value;
+  if (mainAccId === 'fox.co') {
+    const customUnderFox = customSubgroups.value
+      .filter(s => s.parentAccountId === 'fox.co')
+      .reduce((sum, s) => sum + getCustomMembersForSubgroup(s.target).length, 0);
+    const customUnderOriginalSubs = accountOptions.reduce(
+      (sum, a) => sum + getCustomMembersForSubgroup(a.target).length,
+      0
+    );
+    return foxRootLoadedCount.value + customUnderFox + customUnderOriginalSubs;
+  }
+  if (mainAccId === FOX_FLEET_ACCOUNT_ID) {
+    return getSubgroupsForMainAccount(FOX_FLEET_ACCOUNT_ID).reduce(
+      (sum, s) => sum + getAccountVehicleCount(s.target),
+      0
+    );
+  }
+  return getSubgroupsForMainAccount(mainAccId).reduce(
+    (sum, s) => sum + getAccountVehicleCount(s.target),
+    0
+  );
+}
+
 const filteredMainAccounts = computed(() => {
   vehicleListVersion.value;
   const q = mainAccountSearch.value.trim().toLowerCase();
-  const rootName = getAccountDisplayName('fox.co', 'fox.co');
   const list = [
     {
-      id: 'fox.co',
-      name: rootName,
-      subgroupCount: accountOptions.length,
-      vehicleCount: foxRootLoadedCount.value,
+      id: FOX_FLEET_ACCOUNT_ID,
+      name: 'Fox Company Fleet',
+      subgroupCount: getSubgroupsForMainAccount(FOX_FLEET_ACCOUNT_ID).length,
+      vehicleCount: getMainAccountVehicleCount(FOX_FLEET_ACCOUNT_ID),
     },
+    ...customMainAccounts.value.map(acc => ({
+      id: acc.id,
+      name: acc.name,
+      subgroupCount: getSubgroupsForMainAccount(acc.id).length,
+      vehicleCount: getMainAccountVehicleCount(acc.id),
+    })),
   ];
   if (!q) return list;
   return list.filter(a => a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q));
@@ -4297,10 +5530,14 @@ const filteredMainAccounts = computed(() => {
 
 function goToAccountsLevel() {
   drillLevel.value = 'accounts';
+  activeMainAccountId.value = FOX_FLEET_ACCOUNT_ID;
   selectAccount('all');
 }
 
-function enterSubgroupsLevel() {
+function enterSubgroupsLevel(mainAccId = null) {
+  if (typeof mainAccId === 'string' && mainAccId.trim()) {
+    activeMainAccountId.value = mainAccId.trim();
+  }
   drillLevel.value = 'subgroups';
   selectAccount('all');
 }
@@ -4308,6 +5545,208 @@ function enterSubgroupsLevel() {
 function enterVehiclesLevel(target) {
   drillLevel.value = 'vehicles';
   selectAccount(target);
+}
+
+// --- Functional Add Account / Add Subgroup / Add Member Modals & Validation ---
+const showAddAccountModal = ref(false);
+const addAccountError = ref('');
+const newAccountForm = reactive({ name: '', code: '' });
+
+const showAddSubgroupModal = ref(false);
+const addSubgroupError = ref('');
+const newSubgroupForm = reactive({ name: '' });
+
+const showAddMemberModal = ref(false);
+const addMemberError = ref('');
+const newMemberForm = reactive({ driverName: '', plateNumber: '', imei: '' });
+
+function openAddAccountModal() {
+  addAccountError.value = '';
+  newAccountForm.name = '';
+  newAccountForm.code = '';
+  showAddAccountModal.value = true;
+}
+
+function submitAddAccount() {
+  addAccountError.value = '';
+  const name = newAccountForm.name.trim();
+  const rawCode = newAccountForm.code.trim();
+  const code = rawCode.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+
+  if (name.length < 2) {
+    addAccountError.value = isRtl.value
+      ? 'يرجى إدخال اسم حساب صالح (حرفان على الأقل).'
+      : 'Please enter a valid account name (at least 2 characters).';
+    return;
+  }
+  if (code.length < 2) {
+    addAccountError.value = isRtl.value
+      ? 'يرجى إدخال معرف حساب صالح (حروف إنجليزية أو أرقام).'
+      : 'Please enter a valid Account ID / Code (letters or numbers).';
+    return;
+  }
+
+  const existingIds = new Set([
+    'fox.co',
+    FOX_FLEET_ACCOUNT_ID,
+    ...accountOptions.map(a => a.target.toLowerCase()),
+    ...customMainAccounts.value.map(a => a.id.toLowerCase()),
+  ]);
+  const existingNames = new Set([
+    'fox.co',
+    getAccountDisplayName('fox.co', 'fox.co').toLowerCase(),
+    'fox company fleet',
+    ...customMainAccounts.value.map(a => a.name.toLowerCase()),
+  ]);
+
+  if (existingIds.has(code) || existingNames.has(name.toLowerCase())) {
+    addAccountError.value = isRtl.value
+      ? 'يوجد حساب بهذا الاسم أو المعرف بالفعل. يرجى اختيار اسم مختلف.'
+      : 'An account with this name or ID already exists. Duplicate accounts are not allowed.';
+    return;
+  }
+
+  customMainAccounts.value = [
+    ...customMainAccounts.value,
+    { id: code, name, createdAt: new Date().toISOString() },
+  ];
+  saveStoredJsonArray(CUSTOM_ACCOUNTS_KEY, customMainAccounts.value);
+  showAddAccountModal.value = false;
+  showToast(
+    isRtl.value
+      ? `تم إضافة الحساب "${name}" محليًا (localStorage).`
+      : `Account "${name}" added locally (browser localStorage).`
+  );
+}
+
+function openAddSubgroupModal() {
+  addSubgroupError.value = '';
+  newSubgroupForm.name = '';
+  showAddSubgroupModal.value = true;
+}
+
+function submitAddSubgroup() {
+  addSubgroupError.value = '';
+  const name = newSubgroupForm.name.trim();
+  if (name.length < 2) {
+    addSubgroupError.value = isRtl.value
+      ? 'يرجى إدخال اسم مجموعة فرعية صالح (حرفان على الأقل).'
+      : 'Please enter a valid subgroup name (at least 2 characters).';
+    return;
+  }
+
+  const parentId = activeMainAccountId.value || 'fox.co';
+  const currentSubs = getSubgroupsForMainAccount(parentId);
+  const nameLower = name.toLowerCase();
+  const slug = nameLower.replace(/[^a-z0-9\u0600-\u06FF._-]+/g, '-').replace(/^-+|-+$/g, '') || String(Date.now());
+  const target = `${parentId}:${slug}`;
+
+  const isDup = currentSubs.some(
+    s =>
+      s.name.toLowerCase() === nameLower ||
+      getAccountDisplayName(s.target, s.name).toLowerCase() === nameLower ||
+      s.target.toLowerCase() === target.toLowerCase()
+  );
+  if (isDup) {
+    addSubgroupError.value = isRtl.value
+      ? 'توجد مجموعة فرعية بهذا الاسم بالفعل داخل هذا الحساب.'
+      : 'A subgroup with this name already exists in this account.';
+    return;
+  }
+
+  customSubgroups.value = [
+    ...customSubgroups.value,
+    { target, name, parentAccountId: parentId, createdAt: new Date().toISOString() },
+  ];
+  saveStoredJsonArray(CUSTOM_SUBGROUPS_KEY, customSubgroups.value);
+  showAddSubgroupModal.value = false;
+  showToast(
+    isRtl.value
+      ? `تم إضافة المجموعة الفرعية "${name}" محليًا (localStorage).`
+      : `Subgroup "${name}" added locally (browser localStorage).`
+  );
+}
+
+function openAddMemberModal() {
+  addMemberError.value = '';
+  newMemberForm.driverName = '';
+  newMemberForm.plateNumber = '';
+  newMemberForm.imei = '';
+  showAddMemberModal.value = true;
+}
+
+function submitAddMember() {
+  addMemberError.value = '';
+  const driverName = newMemberForm.driverName.trim();
+  const plateNumber = newMemberForm.plateNumber.trim();
+  const imei = newMemberForm.imei.trim();
+
+  if (driverName.length < 2) {
+    addMemberError.value = isRtl.value
+      ? 'يرجى إدخال اسم السائق / العضو (حرفان على الأقل).'
+      : 'Please enter a valid member / driver name (at least 2 characters).';
+    return;
+  }
+  if (!plateNumber) {
+    addMemberError.value = isRtl.value
+      ? 'يرجى إدخال رقم المركبة / اللوحة.'
+      : 'Please enter the vehicle number / plate.';
+    return;
+  }
+  if (!/^\d{10,20}$/.test(imei)) {
+    addMemberError.value = isRtl.value
+      ? 'يجب أن يتكون رقم IMEI من 10 إلى 20 رقمًا فقط.'
+      : 'GPS IMEI must be 10 to 20 numeric digits.';
+    return;
+  }
+  if (imei === JUMBO_INACTIVE_IMEI) {
+    addMemberError.value = isRtl.value
+      ? 'هذا الرقم (353701092524020) يعود لجهاز غير نشط ولا يمكن إضافته.'
+      : 'IMEI 353701092524020 is an inactive device and cannot be added.';
+    return;
+  }
+
+  const allExistingImeis = new Set([
+    ...realVehicleMarkers.map(m => String(m?.options?.vehicleImei || '').trim()),
+    ...otherAccountMarkers.map(m => String(m?.options?.vehicleImei || '').trim()),
+    ...customMembers.value.map(m => String(m.imei || '').trim()),
+  ]);
+  if (allExistingImeis.has(imei)) {
+    addMemberError.value = isRtl.value
+      ? `رقم IMEI (${imei}) مسجل بالفعل لمركبة أخرى. لا يُسمح بالتكرار.`
+      : `IMEI ${imei} is already registered to an existing vehicle. Duplicate IMEIs are not allowed.`;
+    return;
+  }
+
+  const target = selectedAccount.value;
+  const dupMember = getCustomMembersForSubgroup(target).some(
+    m => m.driverName.toLowerCase() === driverName.toLowerCase() && m.plateNumber.toLowerCase() === plateNumber.toLowerCase()
+  );
+  if (dupMember) {
+    addMemberError.value = isRtl.value
+      ? 'هذا العضو ورقم المركبة مسجلان بالفعل في هذه المجموعة.'
+      : 'This member and vehicle number already exist in this subgroup.';
+    return;
+  }
+
+  customMembers.value = [
+    ...customMembers.value,
+    {
+      subgroupTarget: target,
+      driverName,
+      plateNumber,
+      imei,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  saveStoredJsonArray(CUSTOM_MEMBERS_KEY, customMembers.value);
+  vehicleListVersion.value++;
+  showAddMemberModal.value = false;
+  showToast(
+    isRtl.value
+      ? `تم إضافة العضو "${driverName} - ${plateNumber}" محليًا (localStorage).`
+      : `Member "${driverName} - ${plateNumber}" added locally (browser localStorage).`
+  );
 }
 
 function goBackDrillLevel() {
@@ -4325,7 +5764,7 @@ const DEVICE_PANEL_MAX_VIEWPORT_RATIO = 0.72;
 const DEVICE_PANEL_STORAGE_KEY = 'awa_gps_single_panel_width';
 
 const MIN_MAP_RESERVED_WIDTH = 200;
-const CHROME_RESERVED_WIDTH = 94;
+const CHROME_RESERVED_WIDTH = 30;
 
 function loadRawSessionWidth(key) {
   try {
@@ -4700,21 +6139,18 @@ async function ensureInventoryLoaded() {
   if (inventoryFetchedOnce || inventoryLoading.value) return;
   inventoryLoading.value = true;
   try {
-    const res = await fetch(gpsApiUrl('/api/tracksolid/all-devices'));
-    if (res.ok) {
-      const json = await res.json();
-      const list = json?.result?.devices;
-      if (Array.isArray(list)) {
-        const next = { ...allDevicesInventoryMap.value };
-        list.forEach(d => {
-          if (d.imei) next[String(d.imei)] = d;
-        });
-        allDevicesInventoryMap.value = next;
-        inventoryFetchedOnce = true;
-      }
-    }
-  } catch (e) {
-    console.warn('Inventory fetch warning:', e.message);
+    allDevicesInventoryMap.value = {
+      [JUMBO_ACTIVE_IMEI]: {
+        imei: JUMBO_ACTIVE_IMEI,
+        deviceName: JUMBO_DISPLAY_NAME,
+        mcType: 'GT06N',
+        account: FOX_FLEET_JUMBO_TARGET,
+        accountName: 'Jumbo',
+        deviceGroup: 'Jumbo',
+        status: 'NORMAL',
+      },
+    };
+    inventoryFetchedOnce = true;
   } finally {
     inventoryLoading.value = false;
   }
@@ -4761,6 +6197,14 @@ function handleLeftRailClick(key) {
   isDevicePanelCollapsed.value = false;
   if (key === 'Alerts') ensureInventoryLoaded();
   nextTick(() => setTimeout(() => mapInstance?.invalidateSize(), 150));
+}
+
+function toggleRightRailPanel(key) {
+  if (activeLeftRail.value === key && !isDevicePanelCollapsed.value) {
+    handleLeftRailClick('Objects');
+    return;
+  }
+  handleLeftRailClick(key);
 }
 
 // Local Account Display Overrides (Safe Browser Storage Only)
@@ -5327,7 +6771,8 @@ const tsAccountDisplayOrder = [
 
 const orderedFilteredAccounts = computed(() => {
   const q = accountSearch.value.trim().toLowerCase();
-  return accountOptions
+  const baseSubgroups = getSubgroupsForMainAccount(activeMainAccountId.value);
+  return baseSubgroups
     .filter(acc => {
       if (!q) return true;
       const disp = getAccountDisplayName(acc.target, acc.name).toLowerCase();
@@ -5353,6 +6798,9 @@ const foxRootStatsLabel = computed(() => {
 
 const currentSelectedSubgroupName = computed(() => {
   if (selectedAccount.value === 'all') return t('breadcrumb.allSubgroups');
+  if (selectedAccount.value === FOX_FLEET_JUMBO_TARGET) return 'Jumbo';
+  const customSub = customSubgroups.value.find(item => item.target === selectedAccount.value);
+  if (customSub) return customSub.name;
   const acc = accountOptions.find(item => item.target === selectedAccount.value);
   return getAccountDisplayName(selectedAccount.value, acc ? acc.name : selectedAccountName.value);
 });
@@ -6531,15 +7979,15 @@ function exportInventoryCsv() {
 
 const accPageQuery = ref('');
 const filteredSubaccountRows = computed(() => {
-  const rootRow = { account: 'fox.co', name: 'fox.co', userId: '267789', type: 8, language: 'ar', phone: '', email: '' };
-  const apiList = subaccountsApiCache.value || accountOptions.map(o => ({
+  const rootRow = { account: FOX_FLEET_ACCOUNT_ID, name: 'Fox Company Fleet', userId: 'fox-fleet', type: 8, language: 'ar', phone: '', email: '' };
+  const subList = getSubgroupsForMainAccount(FOX_FLEET_ACCOUNT_ID).map(o => ({
     account: o.target,
     name: o.name,
     userId: '-',
-    type: o.target === 'cam.fox' ? 8 : 9,
+    type: 9,
     language: 'ar',
   }));
-  const all = [rootRow, ...apiList];
+  const all = [rootRow, ...subList];
   const q = accPageQuery.value.trim().toLowerCase();
   return all.filter(a => {
     if (accTreeFocus.value !== 'fox.co' && a.account !== accTreeFocus.value) return false;
@@ -6718,14 +8166,30 @@ const egyptCityCoords = {
 
 function setBaseMapLayer(mode) {
   if (!mapInstance || !tsMapLayers) return;
-  activeBaseMap.value = mode;
+  const targetMode = mode === 'satellite' ? 'satellite' : 'street';
+  const savedCenter = mapInstance.getCenter();
+  const savedZoom = mapInstance.getZoom();
+  const openPopupMarker =
+    [...realVehicleMarkers, ...otherAccountMarkers].find(m => m && m.isPopupOpen && m.isPopupOpen()) || null;
+
+  activeBaseMap.value = targetMode;
   mapStyleDropdownOpen.value = false;
-  if (mode === 'satellite') {
-    if (mapInstance.hasLayer(tsMapLayers.street)) mapInstance.removeLayer(tsMapLayers.street);
+
+  if (targetMode === 'satellite') {
     if (!mapInstance.hasLayer(tsMapLayers.satellite)) mapInstance.addLayer(tsMapLayers.satellite);
+    if (mapInstance.hasLayer(tsMapLayers.street)) mapInstance.removeLayer(tsMapLayers.street);
   } else {
-    if (mapInstance.hasLayer(tsMapLayers.satellite)) mapInstance.removeLayer(tsMapLayers.satellite);
     if (!mapInstance.hasLayer(tsMapLayers.street)) mapInstance.addLayer(tsMapLayers.street);
+    if (mapInstance.hasLayer(tsMapLayers.satellite)) mapInstance.removeLayer(tsMapLayers.satellite);
+  }
+
+  // Restore exact geographical center & zoom immediately without animation
+  mapInstance.setView(savedCenter, savedZoom, { animate: false });
+
+  // Preserve open vehicle popup without triggering auto-pan/recenter
+  if (openPopupMarker && mapInstance.hasLayer(openPopupMarker) && !openPopupMarker.isPopupOpen()) {
+    openPopupMarker.openPopup();
+    mapInstance.setView(savedCenter, savedZoom, { animate: false });
   }
 }
 
@@ -7912,6 +9376,28 @@ function exportCustomerVehiclesCsv() {
   background: transparent;
   border: 0;
 }
+:deep(.ts-truck-zoom-wrap) {
+  width: 18px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(var(--ts-truck-scale, 1));
+  transform-origin: center center;
+  transition: transform 0.16s ease;
+  filter: drop-shadow(0 2px 3.5px rgba(15, 23, 42, 0.42));
+}
+:deep(.ts-rigid-truck-svg) {
+  display: block;
+  overflow: visible;
+}
+.ts-jumbo-sidebar-svg {
+  width: 44px;
+  height: 38px;
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.14));
+}
 .fleet-truck-marker-inner {
   width: 42px;
   height: 42px;
@@ -9005,6 +10491,195 @@ function exportCustomerVehiclesCsv() {
   justify-content: space-between;
   gap: 10px;
   cursor: pointer;
+}
+
+.ts-export-gps-btn {
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(24, 39, 75, 0.12);
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ts-export-gps-btn:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.ts-daily-route-status {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 8px rgba(24, 39, 75, 0.12);
+  color: #475569;
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ts-daily-route-status.is-error {
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.ts-route-retry-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ts-export-gps-modal {
+  width: min(500px, 92vw);
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  color: #0f172a;
+}
+
+.ts-export-gps-modal .ts-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  background: #14213d;
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.ts-export-gps-modal .ts-panel-close {
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ts-export-gps-modal .ts-fleet-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.ts-export-gps-modal .ts-fleet-field input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+}
+
+.ts-export-gps-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+}
+
+.ts-export-gps-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #475569;
+}
+
+.ts-export-gps-meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ts-export-gps-meta strong {
+  color: #0f172a;
+}
+
+.ts-export-gps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ts-export-gps-note {
+  font-size: 11.5px;
+  color: #334155;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ts-export-gps-chunk-warn {
+  color: #9a3412;
+  font-weight: 600;
+}
+
+.ts-export-gps-error {
+  font-size: 12px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.ts-export-gps-status {
+  font-size: 12px;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-weight: 600;
+}
+
+.ts-export-gps-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.ts-btn-excel {
+  background: #15803d !important;
+  border-color: #15803d !important;
 }
 
 .ts-map-layer-dropdown {
@@ -10871,6 +12546,54 @@ function exportCustomerVehiclesCsv() {
 :deep(.ts-popup-pill.fuel-critical) { background: #fee2e2; color: #b91c1c; }
 :deep(.ts-popup-pill.fuel-unavailable) { background: #f1f5f9; color: #64748b; }
 
+/* Compact Graphical Fuel Tank Visualization inside Vehicle Marker Popup */
+:deep(.ts-popup-fuel-card) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e2e8f0;
+}
+:deep(.ts-popup-tank-graphic) {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+:deep(.ts-popup-fuel-metrics) {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+:deep(.ts-popup-fuel-top) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+:deep(.ts-popup-fuel-pct) {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+:deep(.ts-popup-fuel-line) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #475569;
+  line-height: 1.35;
+}
+:deep(.ts-popup-fuel-line strong) {
+  color: #0f172a;
+  font-weight: 700;
+}
+
 /* Reference-Inspired Prominent Vertical Colored Fuel Tank Gauge */
 .ts-fuel-gauge-card {
   background: #f8fafc;
@@ -11127,13 +12850,78 @@ function exportCustomerVehiclesCsv() {
   60% { transform: rotate(-12deg) scale(1.08); }
   75% { transform: rotate(6deg) scale(1.04); }
 }
+.ts-navbar-header.ts-navbar-minimal {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  background: #14213d;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@keyframes tsFuelPulseGreen {
+  0%, 100% { opacity: 1; transform: scale(1); filter: drop-shadow(0 0 2px rgba(22, 163, 74, 0.35)); }
+  50% { opacity: 0.45; transform: scale(1.12); filter: drop-shadow(0 0 6px rgba(22, 163, 74, 0.85)); }
+}
+@keyframes tsFuelPulseRed {
+  0%, 100% { opacity: 1; transform: scale(1); filter: drop-shadow(0 0 2px rgba(220, 38, 38, 0.35)); }
+  50% { opacity: 0.45; transform: scale(1.12); filter: drop-shadow(0 0 6px rgba(220, 38, 38, 0.85)); }
+}
+.ts-mini-fuel-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ts-mini-fuel-bell.ts-fuel-indicator {
+  width: auto !important;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ts-fuel-ind-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
 .ts-mini-fuel-bell.refuel.is-ringing {
   color: #16a34a !important;
-  animation: foxBellShake 1.1s ease-in-out infinite;
+  background: rgba(22, 163, 74, 0.1) !important;
+}
+.ts-mini-fuel-bell.refuel.is-ringing .ts-fuel-ind-svg {
+  color: #16a34a;
+  animation: tsFuelPulseGreen 1.35s ease-in-out infinite;
 }
 .ts-mini-fuel-bell.drop.is-ringing {
   color: #dc2626 !important;
-  animation: foxBellShake 0.9s ease-in-out infinite;
+  background: rgba(220, 38, 38, 0.1) !important;
+}
+.ts-mini-fuel-bell.drop.is-ringing .ts-fuel-ind-svg {
+  color: #dc2626;
+  animation: tsFuelPulseRed 1.15s ease-in-out infinite;
+}
+.ts-fuel-indicator {
+  position: relative;
+}
+.ts-fuel-indicator.refuel:hover {
+  color: #16a34a !important;
+  background: rgba(22, 163, 74, 0.1) !important;
+}
+.ts-fuel-indicator.drop:hover {
+  color: #dc2626 !important;
+  background: rgba(220, 38, 38, 0.1) !important;
+}
+.ts-fuel-ind-svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 /* Draggable Vertical Resize Handle for Account List */
@@ -11563,6 +13351,111 @@ function exportCustomerVehiclesCsv() {
 .ts-device-cont.active {
   background: #edf4ff;
   border-inline-start-color: #2563eb;
+}
+
+/* Fuel Refuel (Up) / Leak (Down) Indicators Beside Vehicle Names */
+.ts-device-top {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.ts-fuel-arrow-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.ts-fuel-arrow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.ts-fuel-arrow-pill.is-refuel {
+  background: #ecfdf5;
+  color: #15803d;
+  border-color: #86efac;
+}
+.ts-fuel-arrow-pill.is-leak {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+/* + Add Account / + Add Subgroup / + Add Member Controls */
+.ts-drill-add-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1.5px dashed #3b82f6;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+.ts-drill-add-btn:hover {
+  background: #dbeafe;
+  border-color: #2563eb;
+}
+.ts-drill-add-plus {
+  font-size: 16px;
+  line-height: 1;
+}
+.ts-member-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ts-add-member-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.ts-add-member-btn:hover {
+  background: #1d4ed8;
+}
+.ts-form-error-banner {
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ts-local-storage-note {
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 </style>
 
