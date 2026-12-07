@@ -18,6 +18,11 @@ function cairoToday(): Date {
   return new Date(y, m - 1, d);
 }
 
+/** Today's date in Cairo, YYYY-MM-DD, at the moment it is called (changes at midnight). */
+export function cairoTodayIso(): string {
+  return iso(cairoToday());
+}
+
 const TODAY_DATE = LIVE_DATA ? cairoToday() : new Date(2025, 4, 31);
 const YESTERDAY_DATE = new Date(TODAY_DATE.getFullYear(), TODAY_DATE.getMonth(), TODAY_DATE.getDate() - (LIVE_DATA ? 1 : 0));
 
