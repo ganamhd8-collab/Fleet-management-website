@@ -24,6 +24,7 @@ import {
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { Badge, Button, ErrorState, Select, toast } from '@/components/ui';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
+import { LIVE_DATA, cairoTodayIso } from '@/lib/liveDefaults';
 import {
   translateFleetGroup,
   translateKpiSubtitle,
@@ -99,6 +100,26 @@ export function LiveMonitoringView() {
   const { lang, t } = useTranslation();
 
   const [selectedDateTime, setSelectedDateTime] = useState<string>('');
+
+  // Live data: the summary cards show TODAY only (Cairo, from 12:00 AM). At midnight a new day starts by
+  // itself; the numbers are refreshed every 5 minutes.
+  const [liveDay, setLiveDay] = useState<string>(() => cairoTodayIso());
+  const [liveTick, setLiveTick] = useState(0);
+  useEffect(() => {
+    if (!LIVE_DATA) return;
+    let minutes = 0;
+    const timer = setInterval(() => {
+      minutes += 1;
+      const day = cairoTodayIso();
+      setLiveDay((prev) => (prev === day ? prev : day));
+      if (minutes % 5 === 0) setLiveTick((n) => n + 1);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const liveFilters = useMemo(
+    () => (LIVE_DATA ? { ...filters, dateRange: { start: liveDay, end: liveDay } } : filters),
+    [filters, liveDay]
+  );
   const [exporting, setExporting] = useState(false);
   const [exportedRecently, setExportedRecently] = useState(false);
 
@@ -157,8 +178,8 @@ export function LiveMonitoringView() {
     refetch: refetchKpis,
   } = useSimulatedFetch(async () => {
     const [kpis, movingFuel, liveStatus] = await Promise.all([
-      api.getKPIs(filters),
-      api.getMovingFuelData(filters),
+      api.getKPIs(liveFilters),
+      api.getMovingFuelData(liveFilters),
       api.getLiveMonitoring(),
     ]);
     return {
@@ -168,7 +189,7 @@ export function LiveMonitoringView() {
       efficiencyRatio: movingFuel.efficiencyRatio,
       totalActiveVehicles: liveStatus.totalActiveVehicles,
     };
-  }, [selectedDateTime, filters.vehicleGroup]);
+  }, [selectedDateTime, filters.vehicleGroup, liveDay, liveTick]);
 
   const activeVehiclesCount = useMemo(() => {
     if (kpiData?.totalActiveVehicles) return kpiData.totalActiveVehicles;
@@ -185,12 +206,17 @@ export function LiveMonitoringView() {
     const entriesKpi = kpiData.kpis.find((item) => item.id === 'total-fuel-entries');
     const mileageKpi = kpiData.kpis.find((item) => item.id === 'average-mileage');
 
-    const totalRefuelCostEgp = costKpi?.value ?? 2865430;
+    const refuelLitersKpi = kpiData.kpis.find((item) => item.id === 'total-refueled-liters');
+    const refuelCostKpi = kpiData.kpis.find((item) => item.id === 'total-refuel-cost');
     const totalConsumptionLiters = consumptionKpi?.value ?? 91246;
-    const totalRefueledLiters = Math.round(totalConsumptionLiters * 1.039);
-    const fuelConsumptionCostEgp = Math.round(
-      totalRefuelCostEgp * (totalConsumptionLiters / Math.max(1, totalRefueledLiters))
-    );
+    // live: refuels and their cost as measured; samples: as the design estimated them
+    const totalRefueledLiters = refuelLitersKpi?.value ?? Math.round(totalConsumptionLiters * 1.039);
+    const totalRefuelCostEgp = refuelCostKpi?.value ?? costKpi?.value ?? 2865430;
+    const fuelConsumptionCostEgp = refuelCostKpi
+      ? (costKpi?.value ?? 0)
+      : Math.round(totalRefuelCostEgp * (totalConsumptionLiters / Math.max(1, totalRefueledLiters)));
+    const distanceKpi = kpiData.kpis.find((item) => item.id === 'total-distance');
+    const hoursKpi = kpiData.kpis.find((item) => item.id === 'operating-hours');
     const consumptionRateKmPerL = mileageKpi?.value ?? kpiData.efficiencyRatio;
 
     return [
@@ -211,9 +237,9 @@ export function LiveMonitoringView() {
             titleAr: 'إجمالي تكلفة التزود',
             value: totalRefuelCostEgp,
             formattedValue: formatEgp(totalRefuelCostEgp),
-            changePercent: costKpi?.changePercent ?? 3.2,
-            changeDirection: costKpi?.changeDirection ?? 'up',
-            comparedTo: costKpi?.comparedTo ?? 'vs last month',
+            changePercent: (refuelCostKpi ?? costKpi)?.changePercent ?? 3.2,
+            changeDirection: (refuelCostKpi ?? costKpi)?.changeDirection ?? 'up',
+            comparedTo: (refuelCostKpi ?? costKpi)?.comparedTo ?? 'vs last month',
             positiveIsGood: false,
             icon: <Banknote className="h-4 w-4" />,
           },
@@ -223,9 +249,9 @@ export function LiveMonitoringView() {
             titleAr: 'إجمالي كمية التزود',
             value: totalRefueledLiters,
             formattedValue: formatLiters(totalRefueledLiters),
-            changePercent: entriesKpi?.changePercent ?? 5.6,
-            changeDirection: entriesKpi?.changeDirection ?? 'up',
-            comparedTo: entriesKpi?.comparedTo ?? 'vs last month',
+            changePercent: (refuelLitersKpi ?? entriesKpi)?.changePercent ?? 5.6,
+            changeDirection: (refuelLitersKpi ?? entriesKpi)?.changeDirection ?? 'up',
+            comparedTo: (refuelLitersKpi ?? entriesKpi)?.comparedTo ?? 'vs last month',
             positiveIsGood: true,
             icon: <Droplets className="h-4 w-4" />,
           },
@@ -297,9 +323,9 @@ export function LiveMonitoringView() {
             titleAr: 'إجمالي المسافة',
             value: kpiData.totalDistance,
             formattedValue: formatKm(kpiData.totalDistance),
-            changePercent: 6.1,
-            changeDirection: 'up',
-            comparedTo: 'vs last month',
+            changePercent: distanceKpi?.changePercent ?? 6.1,
+            changeDirection: distanceKpi?.changeDirection ?? 'up',
+            comparedTo: distanceKpi?.comparedTo ?? 'vs last month',
             positiveIsGood: true,
             icon: <Route className="h-4 w-4" />,
           },
@@ -309,9 +335,9 @@ export function LiveMonitoringView() {
             titleAr: 'ساعات التشغيل',
             value: kpiData.totalOperatingHours,
             formattedValue: formatHours(kpiData.totalOperatingHours),
-            changePercent: 4.2,
-            changeDirection: 'up',
-            comparedTo: 'vs last month',
+            changePercent: hoursKpi?.changePercent ?? 4.2,
+            changeDirection: hoursKpi?.changeDirection ?? 'up',
+            comparedTo: hoursKpi?.comparedTo ?? 'vs last month',
             positiveIsGood: true,
             icon: <Timer className="h-4 w-4" />,
           },
