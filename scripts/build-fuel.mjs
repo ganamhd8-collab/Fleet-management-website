@@ -57,6 +57,11 @@ try {
       ...process.env,
       FUEL_STATIC_EXPORT: "true",
       NEXT_PUBLIC_BASE_PATH: fuelBasePath,
+      // Live data from the Fuel Monitor server (through /api/fuel/*), except on GitHub Pages, which has no
+      // server to forward the calls: there the dashboard keeps its sample data.
+      NEXT_PUBLIC_USE_MOCK:
+        process.env.NEXT_PUBLIC_USE_MOCK ?? (process.env.GITHUB_PAGES === "true" ? "true" : "false"),
+      NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? `${hostBasePath}/api/fuel`,
     },
   });
 

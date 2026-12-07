@@ -52,9 +52,9 @@ import { formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import type { RefuelEventRow, RefuelResolutionStatus, TimeSeriesDataPoint } from '@/types';
+import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
 
 const PAGE_SIZE = 10;
-const DEFAULT_DATE_RANGE = { start: '2025-05-01', end: '2025-05-31' };
 
 const VEHICLE_GROUP_VALUES = [
   'all',

@@ -2211,9 +2211,12 @@ function extractRawFuelReading(raw) {
 
 function getVehicleFuelInfo(raw, imei) {
   const key = String(imei || raw?.imei || '');
-  const capRaw = key ? Number(vehicleTankCapacities.value[key]) : NaN;
+  const ours = key ? serverFuel.value[key] : null;
+  const capRaw = ours?.capacityLiters ?? (key ? Number(vehicleTankCapacities.value[key]) : NaN);
   const capacityLiters = Number.isFinite(capRaw) && capRaw > 0 ? capRaw : null;
-  const reading = extractRawFuelReading(raw);
+  const reading = ours && ours.liters !== null && ours.liters !== undefined
+    ? { kind: 'liters', value: Number(ours.liters) }
+    : extractRawFuelReading(raw);
 
   if (!reading) {
     return {
@@ -2272,45 +2275,61 @@ function getVehicleFuelInfo(raw, imei) {
   };
 }
 
-function evaluateVehicleFuelTelemetry(vehicle, imei, accountName) {
-  const key = String(imei || '');
-  if (!key) return;
-  const reading = extractRawFuelReading(vehicle);
-  if (!reading) return;
-  const prev = lastVehicleFuelReadings.get(key);
-  lastVehicleFuelReadings.set(key, reading);
-  if (!prev || prev.kind !== reading.kind) return;
+// Fuel alerts come from the Fuel Monitor server only (its refuels and PROVEN losses, the same ones the customer
+// app gets). The map no longer guesses alerts from level jumps between two refreshes: a jump of a frozen or
+// sloshing sensor is not a theft, and guessing them here brought back exactly those false alarms.
+function evaluateVehicleFuelTelemetry() {}
 
-  const delta = reading.value - prev.value;
-  const threshold = reading.kind === 'percent' ? 3 : 5;
-  if (Math.abs(delta) < threshold) return;
+// Fuel-monitored vehicles (by tracker IMEI): level, capacity and their recent alerts, from the website's
+// /api/fuel/gps-fuel (forwarded with its key to the Fuel Monitor server).
+const serverFuel = ref({});
 
-  const type = delta > 0 ? 'refuel' : 'drop';
-  const suffix = reading.kind === 'percent' ? '%' : ` ${t('fuel.litersUnit')}`;
-  const vehicleName = String(savedFleetNames[key] || vehicle.deviceName || vehicle.driverName || key);
-  const ts = addTwoHoursToGpsTime(String(vehicle.gpsTime || new Date().toISOString().replace('T', ' ').slice(0, 19)));
-
-  const alreadyPending = persistentFuelAlerts.value.some(
-    a => a.imei === key && a.type === type && !a.acknowledged && a.currText === `${reading.value.toFixed(1)}${suffix}`
-  );
-  if (alreadyPending) return;
-
-  persistentFuelAlerts.value = [
-    {
-      id: `${type}-${key}-${Date.now()}`,
-      type,
-      imei: key,
-      vehicleName,
-      accountName: accountName || 'Fox',
-      prevText: `${prev.value.toFixed(1)}${suffix}`,
-      currText: `${reading.value.toFixed(1)}${suffix}`,
-      time: ts,
-      acknowledged: false,
-    },
-    ...persistentFuelAlerts.value,
-  ];
-  persistFuelAlerts();
+async function loadServerFuel() {
+  try {
+    const res = await fetch('/api/fuel/gps-fuel', { credentials: 'same-origin', cache: 'no-store' });
+    if (!res.ok) return;
+    const list = await res.json();
+    if (!Array.isArray(list)) return;
+    const map = {};
+    const known = new Set(persistentFuelAlerts.value.map(a => a.id));
+    const incoming = [];
+    for (const v of list) {
+      const key = String(v.imei || '');
+      if (!key) continue;
+      map[key] = v;
+      for (const a of v.alerts || []) {
+        if (known.has(a.id)) continue;
+        incoming.push({
+          id: a.id,
+          type: a.type === 'refuel' ? 'refuel' : 'drop',
+          imei: key,
+          vehicleName: String(savedFleetNames[key] || v.vehicleNo || key),
+          accountName: 'Fox',
+          prevText: '',
+          currText: `${Number(a.liters || 0).toFixed(1)} ${t('fuel.litersUnit')}`,
+          time: String(a.timestamp || '').replace('T', ' '),
+          acknowledged: !!a.acknowledged,
+        });
+      }
+    }
+    serverFuel.value = map;
+    // only the server's alerts are kept (alerts the browser guessed before this change are dropped)
+    const serverOnly = persistentFuelAlerts.value.filter(a => String(a.id).startsWith('ALT-'));
+    if (incoming.length || serverOnly.length !== persistentFuelAlerts.value.length) {
+      persistentFuelAlerts.value = [...incoming, ...serverOnly].slice(0, 100);
+      persistFuelAlerts();
+    }
+  } catch {}
 }
+
+let serverFuelTimer = null;
+onMounted(() => {
+  loadServerFuel();
+  serverFuelTimer = setInterval(loadServerFuel, 60000);
+});
+onUnmounted(() => {
+  if (serverFuelTimer) clearInterval(serverFuelTimer);
+});
 
 function getPopupVehicleStatusInfo(raw) {
   const lat = Number(raw?.lat);
@@ -2336,6 +2355,7 @@ function getPopupVehicleStatusInfo(raw) {
 const selectedVehicleFuelInfo = computed(() => {
   vehicleListVersion.value;
   vehicleTankCapacities.value;
+  serverFuel.value;
   persistentFuelAlerts.value;
   currentLang.value;
   if (!selectedFleetVehicle.value) {

@@ -40,9 +40,9 @@ import type { DailyReportRow } from '@/types';
 import { ReportPageLayout } from './ReportPageLayout';
 import { ReportSummaryStrip } from './ReportSummaryStrip';
 import { ReportFiguresGrid, type ReportFiguresSeries } from './ReportFiguresGrid';
+import { FUEL_PRICE_EGP_PER_LITER, LAST_FULL_DAY } from '@/lib/liveDefaults';
 
 const PAGE_SIZE = 15;
-const FUEL_PRICE_EGP_PER_LITER = 15.5;
 
 interface DailyReportRowWithCost extends DailyReportRow {
   totalFuelConsumedCostEgp: number;
@@ -285,19 +285,19 @@ export function DailyReportView() {
   const isAr = lang === 'ar';
 
   // ---- Independent filter state: Summary Cards ----
-  const [cardDay, setCardDay] = useState('2025-05-31');
+  const [cardDay, setCardDay] = useState(LAST_FULL_DAY);
   const [cardGroup, setCardGroup] = useState('all');
   const [cardVehicle, setCardVehicle] = useState('all');
   const [cardSearch, setCardSearch] = useState('');
 
   // ---- Independent filter state: Figures ----
-  const [figureDay, setFigureDay] = useState('2025-05-31');
+  const [figureDay, setFigureDay] = useState(LAST_FULL_DAY);
   const [figureGroup, setFigureGroup] = useState('all');
   const [figureVehicle, setFigureVehicle] = useState('all');
   const [figureSearch, setFigureSearch] = useState('');
 
   // ---- Independent filter state: Table ----
-  const [selectedDay, setSelectedDay] = useState('2025-05-31');
+  const [selectedDay, setSelectedDay] = useState(LAST_FULL_DAY);
   const [selectedGroup, setSelectedGroup] = useState('all');
   const [selectedVehicle, setSelectedVehicle] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');

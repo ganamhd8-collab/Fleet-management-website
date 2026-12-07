@@ -13,6 +13,7 @@ import { FleetFilterBar } from './FleetFilterBar';
 import { FuelSummaryDonut } from './FuelSummaryDonut';
 import { KPIGrid } from './KPIGrid';
 import { VehicleSummaryTable } from './VehicleSummaryTable';
+import { TODAY } from '@/lib/liveDefaults';
 
 function escapeCsvCell(value: string | number): string {
   const str = String(value);
@@ -104,7 +105,7 @@ export function DashboardView() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `dashboard-report-${filters.dateRange.end || '2025-05-31'}.csv`;
+      link.download = `dashboard-report-${filters.dateRange.end || TODAY}.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

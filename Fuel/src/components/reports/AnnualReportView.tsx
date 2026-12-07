@@ -40,6 +40,7 @@ import type { DailyReportRow } from '@/types';
 import { ReportPageLayout } from './ReportPageLayout';
 import { ReportSummaryStrip } from './ReportSummaryStrip';
 import { ReportFiguresGrid, type ReportFiguresSeries } from './ReportFiguresGrid';
+import { FUEL_PRICE_EGP_PER_LITER, CURRENT_YEAR } from '@/lib/liveDefaults';
 
 const MONTH_LABELS = [
   'Jan',
@@ -57,7 +58,6 @@ const MONTH_LABELS = [
 ] as const;
 
 const PAGE_SIZE = 10;
-const FUEL_PRICE_EGP_PER_LITER = 15.5;
 
 interface DailyReportRowWithCost extends DailyReportRow {
   totalFuelConsumedCostEgp: number;
@@ -303,19 +303,19 @@ export function AnnualReportView() {
   const isAr = lang === 'ar';
 
   // ---- Independent filter state: Summary Cards ----
-  const [cardYear, setCardYear] = useState('2025');
+  const [cardYear, setCardYear] = useState(CURRENT_YEAR);
   const [cardGroup, setCardGroup] = useState('all');
   const [cardVehicle, setCardVehicle] = useState('all');
   const [cardSearch, setCardSearch] = useState('');
 
   // ---- Independent filter state: Figures ----
-  const [figureYear, setFigureYear] = useState('2025');
+  const [figureYear, setFigureYear] = useState(CURRENT_YEAR);
   const [figureGroup, setFigureGroup] = useState('all');
   const [figureVehicle, setFigureVehicle] = useState('all');
   const [figureSearch, setFigureSearch] = useState('');
 
   // ---- Independent filter state: Table ----
-  const [selectedYear, setSelectedYear] = useState('2025');
+  const [selectedYear, setSelectedYear] = useState(CURRENT_YEAR);
   const [selectedGroup, setSelectedGroup] = useState('all');
   const [selectedVehicle, setSelectedVehicle] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -342,9 +342,7 @@ export function AnnualReportView() {
 
   const yearOptions = useMemo<SelectOption[]>(
     () => [
-      { value: '2025', label: '2025' },
-      { value: '2024', label: '2024' },
-      { value: '2023', label: '2023' },
+      ...[0, 1, 2].map((k) => String(Number(CURRENT_YEAR) - k)).map((y) => ({ value: y, label: y })),
       { value: 'all', label: isAr ? 'جميع السنوات' : 'All Years' },
     ],
     [isAr]
