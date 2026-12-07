@@ -70,6 +70,7 @@ function forwardGpsApi(request: NextRequest): NextResponse {
  * calls above: the key never reaches the browser, only signed-in users are forwarded, read-only.
  */
 const FUEL_API_PREFIX = "/api/fuel/";
+const DEFAULT_FUEL_API_URL = "https://fleetfuel-trial.duckdns.org";
 
 function forwardFuelApi(request: NextRequest): NextResponse {
   const json = (status: number, error: string) =>
@@ -78,8 +79,10 @@ function forwardFuelApi(request: NextRequest): NextResponse {
   if (!hasActiveSessionCookie(request)) return json(401, "Unauthorized");
   if (request.method !== "GET") return json(405, "Method not allowed");
 
-  const base = process.env.FUEL_API_URL?.trim();
-  const key = process.env.FUEL_API_KEY?.trim();
+  // The Fuel Monitor server shares the GPS server's key (both run on the same server), so the website needs no
+  // extra secret; FUEL_API_URL / FUEL_API_KEY override these when set.
+  const base = process.env.FUEL_API_URL?.trim() || DEFAULT_FUEL_API_URL;
+  const key = process.env.FUEL_API_KEY?.trim() || process.env.GPS_API_KEY?.trim();
   if (!base || !key) return json(503, "Fuel service is not configured");
 
   let target: URL;
