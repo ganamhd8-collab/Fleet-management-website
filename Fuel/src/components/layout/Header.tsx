@@ -8,6 +8,7 @@ import { useTranslation } from '@/components/providers/LanguageProvider';
 import { ROUTES } from '@/lib/constants';
 import { getNavLabelByPath } from '@/lib/i18n';
 import { useAppStore } from '@/store/useAppStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import { cn } from '@/lib/utils';
 
 const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
@@ -16,7 +17,20 @@ export function Header() {
   const pathname = usePathname() ?? '/';
   const mobileSidebarOpen = useAppStore((s) => s.mobileSidebarOpen);
   const toggleMobileSidebar = useAppStore((s) => s.toggleMobileSidebar);
-  const unreadAlertsCount = useAppStore((s) => s.sectionNotifications.alerts);
+  const alerts = useAppStore((s) => s.alerts);
+  const showNotificationBadges = useSettingsStore((s) => s.showNotificationBadges);
+  const showLeakAlerts = useSettingsStore((s) => s.showLeakAlerts);
+  const showRefuelAlerts = useSettingsStore((s) => s.showRefuelAlerts);
+  const showLowFuelAlerts = useSettingsStore((s) => s.showLowFuelAlerts);
+  const unreadAlertsCount = showNotificationBadges
+    ? alerts.filter((a) => {
+        if (a.status !== 'unacknowledged') return false;
+        if (a.type === 'sudden_decrease' && !showLeakAlerts) return false;
+        if (a.type === 'refuel' && !showRefuelAlerts) return false;
+        if (a.type === 'low_level' && !showLowFuelAlerts) return false;
+        return true;
+      }).length
+    : 0;
   const { lang, setLanguage, t } = useTranslation();
   const isAr = lang === 'ar';
 

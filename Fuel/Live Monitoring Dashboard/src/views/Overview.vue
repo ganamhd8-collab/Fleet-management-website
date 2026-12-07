@@ -248,10 +248,6 @@
               <span aria-hidden="true">+</span>
               <span>{{ isRtl ? 'إضافة عضو' : 'Add Member' }}</span>
             </button>
-            <button type="button" class="ts-add-group-btn" :title="t('tip.addGroup')" @click="openAddGroupModal">
-              <i class="iconfont icon-adds"></i>
-              <span>{{ t('devices.addGroup') }}</span>
-            </button>
           </div>
 
           <!-- Status Counters & Tools Row -->

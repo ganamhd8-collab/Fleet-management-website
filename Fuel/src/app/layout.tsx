@@ -3,6 +3,7 @@ import { Anton, Cairo, JetBrains_Mono, Rubik } from 'next/font/google';
 import { Header, MainContent, Sidebar } from '@/components/layout';
 import { LanguageProvider } from '@/components/providers/LanguageProvider';
 import { LiveDataLoader } from '@/components/providers/LiveDataLoader';
+import { SettingsProvider } from '@/components/providers/SettingsProvider';
 import { ToastContainer } from '@/components/ui';
 import './globals.css';
 
@@ -54,7 +55,8 @@ export default function RootLayout({
     >
       <body className="h-screen overflow-hidden bg-offwhite text-ink font-sans antialiased">
         <LanguageProvider>
-          <LiveDataLoader />
+          <SettingsProvider>
+            <LiveDataLoader />
           <a
             href="#main-content"
             className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-ocean-strong focus:px-4 focus:py-2 text-sm font-semibold text-white shadow-lift"
@@ -69,7 +71,8 @@ export default function RootLayout({
               <MainContent>{children}</MainContent>
             </div>
           </div>
-          <ToastContainer />
+            <ToastContainer />
+          </SettingsProvider>
         </LanguageProvider>
       </body>
     </html>

@@ -3,7 +3,9 @@
 import { useCallback, useState } from 'react';
 import { toast } from '@/components/ui/Toast';
 import { DICTIONARY } from '@/lib/i18n';
+import { TODAY } from '@/lib/liveDefaults';
 import { useAppStore } from '@/store/useAppStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 
 export interface ExportColumn<T> {
   key: keyof T;
@@ -66,9 +68,12 @@ export function useExport<T extends object>(
           .join(',')
       );
 
-      // Include UTF-8 BOM so Excel displays currency symbols (₹) properly
-      const csvContent = `\uFEFF${[headerRow, ...dataRows].join('\n')}`;
-      const normalizedName = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+      const { csvIncludeBom, includeDateInFilename } = useSettingsStore.getState();
+      const body = [headerRow, ...dataRows].join('\n');
+      const csvContent = csvIncludeBom ? `\uFEFF${body}` : body;
+      const base = filename.replace(/\.csv$/i, '');
+      const datedBase = includeDateInFilename && !base.includes(TODAY) ? `${base}-${TODAY}` : base;
+      const normalizedName = `${datedBase}.csv`;
       triggerDownload(csvContent, normalizedName, 'text/csv;charset=utf-8;');
 
       setExporting(false);
@@ -84,9 +89,11 @@ export function useExport<T extends object>(
     setExporting(true);
 
     setTimeout(() => {
+      const { includeDateInFilename } = useSettingsStore.getState();
       const jsonContent = JSON.stringify(data, null, 2);
       const baseName = filename.replace(/\.(csv|json)$/i, '');
-      triggerDownload(jsonContent, `${baseName}.json`, 'application/json;charset=utf-8;');
+      const datedBase = includeDateInFilename && !baseName.includes(TODAY) ? `${baseName}-${TODAY}` : baseName;
+      triggerDownload(jsonContent, `${datedBase}.json`, 'application/json;charset=utf-8;');
 
       setExporting(false);
       setExportedFormat('json');
