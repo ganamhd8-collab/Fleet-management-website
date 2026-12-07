@@ -2515,6 +2515,7 @@ import { MarkerClusterGroup } from 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import tracksolidDeviceIcons from '../assets/tracksolid-device-icons.json';
+import { buildEgyptianVehicleSvg } from '../utils/egyptianVehicleIcons.js';
 import 'leaflet/dist/leaflet.css';
 import { currentLang, isRtl, setLanguage, t, getDashSectionTitle, getDashFieldLabel, localizeApiError } from '../i18n.js';
 
@@ -3497,12 +3498,12 @@ function updateTruckMarkerZoomScale() {
 }
 
 function createTruckIcon(vehicle = {}) {
-  const imei = String(vehicle.imei || '');
+  const imei = String(vehicle.imei || '').trim();
   const statusKey = resolveTruckMarkerStatus(vehicle);
   const cabColors = TRUCK_STATUS_PALETTE[statusKey] || TRUCK_STATUS_PALETTE.offline;
 
   // TrackSolid heading/direction is compass azimuth clockwise from North (0=N, 90=E, 180=S, 270=W).
-  // The SVG rigid box truck is drawn facing North (windshield at top), so heading applies with 0° offset.
+  // Every top-down SVG vehicle is drawn facing North (windshield at top), so heading applies with 0° offset.
   const rawHeadingVal = vehicle.heading ?? vehicle.course ?? vehicle.bearing ?? vehicle.direction;
   const parsedHeading = Number(rawHeadingVal);
   const heading =
@@ -3510,8 +3511,6 @@ function createTruckIcon(vehicle = {}) {
       ? ((parsedHeading % 360) + 360) % 360
       : 0;
 
-  const iconWidth = 18;
-  const iconHeight = 40;
   const rawLabel = String((imei && savedFleetNames[imei]) || vehicle.name || vehicle.deviceName || imei || '');
   const safeLabel = rawLabel
     .replace(/&/g, '&amp;')
@@ -3519,8 +3518,37 @@ function createTruckIcon(vehicle = {}) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+  // Preserve Uncle Nabil's approved white rigid Jumbo box truck (IMEI 863379051098618) 100% unchanged!
+  const isUncleNabilJumbo = imei === '863379051098618' || !imei;
+
+  if (!isUncleNabilJumbo) {
+    const rawCat =
+      (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei) ? tracksolidDeviceIcons[imei] : null) ||
+      vehicle.iconCategory ||
+      vehicle.vehicleIcon ||
+      vehicle.icon ||
+      'automobile';
+    const built = buildEgyptianVehicleSvg({ category: rawCat, statusKey, heading });
+    const html = `
+      <div class="ts-truck-zoom-wrap" style="width:${built.width}px;height:${built.height}px;" data-truck-category="${built.category}" data-truck-status="${statusKey}" data-truck-heading="${Math.round(heading)}">
+        ${built.svg}
+      </div>
+      <span class="ts-marker-label">${safeLabel}</span>
+    `.trim();
+    return L.divIcon({
+      className: 'fleet-truck-marker',
+      html,
+      iconSize: [built.width, built.height],
+      iconAnchor: [Math.round(built.width / 2), Math.round(built.height / 2)],
+      popupAnchor: [0, -Math.round(built.height / 2) - 2],
+    });
+  }
+
+  const iconWidth = 18;
+  const iconHeight = 40;
+
   const svg = `
-    <div class="ts-truck-zoom-wrap" data-truck-status="${statusKey}" data-truck-heading="${Math.round(heading)}">
+    <div class="ts-truck-zoom-wrap" data-truck-category="jumbo" data-truck-status="${statusKey}" data-truck-heading="${Math.round(heading)}">
       <svg xmlns="http://www.w3.org/2000/svg" width="${iconWidth}" height="${iconHeight}" viewBox="0 0 18 40" aria-hidden="true" class="ts-rigid-truck-svg">
         <g transform="rotate(${heading} 9 20)">
           <!-- Four dark wheels along left and right sides -->
