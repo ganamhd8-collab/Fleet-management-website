@@ -49,3 +49,98 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ============================================================================
+ * Fuel Dashboard Dark Mode (html.fuel-dark) — High-Contrast Slate/Navy Theme
+ * Preserves brand accents, chart legibility, and embedded GPS map iframe.
+ * ========================================================================== */
+html.fuel-dark {
+  color-scheme: dark;
+}
+
+html.fuel-dark body,
+html.fuel-dark .bg-offwhite {
+  background-color: #0b1220 !important;
+  color: #e2e8f0 !important;
+}
+
+html.fuel-dark .bg-white,
+html.fuel-dark .bg-white\/95,
+html.fuel-dark .bg-white\/90 {
+  background-color: #131c31 !important;
+  color: #e2e8f0 !important;
+}
+
+html.fuel-dark .bg-mist,
+html.fuel-dark .bg-gray-50,
+html.fuel-dark .bg-gray-100 {
+  background-color: #1b2640 !important;
+}
+
+html.fuel-dark .bg-primary-50 {
+  background-color: rgba(42, 126, 189, 0.2) !important;
+}
+
+html.fuel-dark .text-ink,
+html.fuel-dark .text-navy,
+html.fuel-dark .text-gray-900,
+html.fuel-dark .text-gray-800 {
+  color: #f1f5f9 !important;
+}
+
+html.fuel-dark .text-ink-muted,
+html.fuel-dark .text-gray-700,
+html.fuel-dark .text-gray-600,
+html.fuel-dark .text-gray-500,
+html.fuel-dark .text-slate {
+  color: #94a3b8 !important;
+}
+
+html.fuel-dark .border-line,
+html.fuel-dark .border-gray-200,
+html.fuel-dark .border-gray-100,
+html.fuel-dark .border-gray-300 {
+  border-color: #263452 !important;
+}
+
+html.fuel-dark .divide-line > :not([hidden]) ~ :not([hidden]),
+html.fuel-dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #263452 !important;
+}
+
+html.fuel-dark input,
+html.fuel-dark select,
+html.fuel-dark textarea {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
+}
+
+html.fuel-dark table thead tr,
+html.fuel-dark table th {
+  background-color: #18233c !important;
+  color: #cbd5e1 !important;
+}
+
+html.fuel-dark table tbody tr:hover {
+  background-color: #1d2a47 !important;
+}
+
+html.fuel-dark ::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+
+html.fuel-dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+/* Compact Density Mode (html.fuel-compact) */
+html.fuel-compact main {
+  padding: 1rem !important;
+}
+
+html.fuel-compact table td,
+html.fuel-compact table th {
+  padding-top: 0.45rem !important;
+  padding-bottom: 0.45rem !important;
+}
