@@ -149,6 +149,31 @@ async function getDeviceLocation(imei) {
     imeis: String(imei),
   });
 }
+
+async function getDeviceTrack(imei, beginTime, endTime) {
+  if (!imei || !/^\d{10,20}$/.test(String(imei))) {
+    throw new Error('A valid device IMEI is required');
+  }
+  if (!beginTime || !endTime) {
+    throw new Error('beginTime and endTime are required');
+  }
+
+  const tokenResponse = await getToken();
+  const accessToken = tokenResponse.result?.accessToken;
+
+  if (!accessToken) {
+    throw new Error('TrackSolid access token is missing');
+  }
+
+  return post('jimi.device.track.list', {
+    access_token: accessToken,
+    imei: String(imei),
+    begin_time: String(beginTime),
+    end_time: String(endTime),
+    map_type: 'GOOGLE',
+  });
+}
+
 module.exports = {
   post,
   getToken,
@@ -156,5 +181,6 @@ module.exports = {
   listDevices,
   listDeviceLocations,
   getDeviceLocation,
+  getDeviceTrack,
 };
 

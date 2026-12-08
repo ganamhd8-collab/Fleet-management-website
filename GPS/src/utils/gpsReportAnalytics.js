@@ -236,7 +236,9 @@ export function analyzeTrackData(rawPoints, options = {}) {
       // Cap single segment gap at 30 minutes for moving/stopped duration attribution
       const effectiveSec = Math.min(dtSec, 1800);
       const segDist = haversineKm(prev.lat, prev.lng, pt.lat, pt.lng);
-      const isMovingSeg = pt.speed >= movingThresholdKmh || prev.speed >= movingThresholdKmh || segDist >= 0.03;
+      // Only attribute distance & driving time when at least one endpoint is genuinely moving (>= 2 km/h)
+      // so stationary GPS drift over multi-hour parked gaps never inflates mileage or driving duration.
+      const isMovingSeg = pt.speed >= movingThresholdKmh || prev.speed >= movingThresholdKmh;
 
       if (isMovingSeg) {
         totalDistanceKm += segDist;

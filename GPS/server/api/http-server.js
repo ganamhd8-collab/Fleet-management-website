@@ -710,6 +710,91 @@ app.get('/api/tracksolid/test-device-location', authenticate, async (req, res) =
     });
   }
 });
+// Isolated Historical Track Playback cache (5 min TTL, max 50 queries, separate 1006 cooldown)
+const DEVICE_TRACK_CACHE_TTL = 5 * 60 * 1000;
+const DEVICE_TRACK_COOLDOWN = 15 * 60 * 1000;
+const DEVICE_TRACK_MAX_DAYS = 7;
+const deviceTrackCache = new Map();
+const deviceTrackRequests = new Map();
+let deviceTrackCooldownUntil = 0;
+
+app.get('/api/tracksolid/device-track', authenticate, async (req, res) => {
+  const imei = typeof req.query.imei === 'string' ? req.query.imei.trim() : '';
+  const beginTime = typeof req.query.beginTime === 'string' ? req.query.beginTime.trim() : '';
+  const endTime = typeof req.query.endTime === 'string' ? req.query.endTime.trim() : '';
+  const dtPattern = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+  if (!/^\d{10,20}$/.test(imei)) {
+    return res.status(400).json({ error: 'A valid IMEI is required' });
+  }
+  if (!dtPattern.test(beginTime) || !dtPattern.test(endTime)) {
+    return res.status(400).json({ error: 'beginTime and endTime must use YYYY-MM-DD HH:mm:ss (UTC)' });
+  }
+
+  const startMs = Date.parse(beginTime.replace(' ', 'T') + 'Z');
+  const endMs = Date.parse(endTime.replace(' ', 'T') + 'Z');
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    return res.status(400).json({ error: 'endTime must be after beginTime' });
+  }
+  if (endMs - startMs > DEVICE_TRACK_MAX_DAYS * 24 * 60 * 60 * 1000 + 60 * 1000) {
+    return res.status(400).json({ error: `Maximum track query range is ${DEVICE_TRACK_MAX_DAYS} days` });
+  }
+
+  const now = Date.now();
+  if (now < deviceTrackCooldownUntil) {
+    return res.status(429).json({
+      error: 'TrackSolid historical track cooldown is active',
+      retryAfterSeconds: Math.ceil((deviceTrackCooldownUntil - now) / 1000),
+    });
+  }
+
+  const cacheKey = `${imei}|${beginTime}|${endTime}`;
+  const cached = deviceTrackCache.get(cacheKey);
+  if (cached && now - cached.time < DEVICE_TRACK_CACHE_TTL) {
+    return res.json({ ...cached.result, cached: true });
+  }
+
+  let request = deviceTrackRequests.get(cacheKey);
+  if (!request) {
+    request = tracksolid.getDeviceTrack(imei, beginTime, endTime)
+      .then(result => {
+        if (deviceTrackCache.size >= 50) {
+          const oldestKey = deviceTrackCache.keys().next().value;
+          if (oldestKey) deviceTrackCache.delete(oldestKey);
+        }
+        deviceTrackCache.set(cacheKey, { result, time: Date.now() });
+        return result;
+      })
+      .catch(err => {
+        if (String(err.message || '').includes('1006')) {
+          deviceTrackCooldownUntil = Date.now() + DEVICE_TRACK_COOLDOWN;
+        }
+        throw err;
+      })
+      .finally(() => {
+        deviceTrackRequests.delete(cacheKey);
+      });
+    deviceTrackRequests.set(cacheKey, request);
+  }
+
+  try {
+    const result = await request;
+    return res.json({ ...result, cached: false });
+  } catch (err) {
+    console.error('TrackSolid historical track error:', imei, err.message);
+    if (String(err.message || '').includes('1006')) {
+      return res.status(429).json({
+        error: 'TrackSolid rate limit reached for historical track query',
+        retryAfterSeconds: Math.ceil(DEVICE_TRACK_COOLDOWN / 1000),
+      });
+    }
+    return res.status(502).json({
+      error: 'Could not retrieve historical GPS track',
+      details: err.message,
+    });
+  }
+});
+
 function start() {
   return new Promise((resolve, reject) => {
     const httpServer = app.listen(
