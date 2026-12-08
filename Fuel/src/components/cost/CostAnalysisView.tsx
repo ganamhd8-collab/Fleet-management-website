@@ -45,7 +45,8 @@ import {
 } from '@/lib/i18n';
 import { cn, formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
-import type { TimeSeriesDataPoint, VehicleCostEfficiencyRow } from '@/types';
+import type { CostDayFigure, TimeSeriesDataPoint, VehicleCostEfficiencyRow } from '@/types';
+import { LIVE_DATA } from '@/lib/liveDefaults';
 
 const PAGE_SIZE = 10;
 
@@ -60,6 +61,50 @@ const VEHICLE_GROUP_VALUES = [
 interface CostVehicleRow extends VehicleCostEfficiencyRow {
   totalRefuelingCostEgp: number;
   totalFuelConsumedCostEgp: number;
+  refueledLiters: number;
+  daily?: CostDayFigure[];
+}
+
+/** Live data: the server sends each vehicle's real figures for the chosen days (no scaling). */
+function liveRows(vehicles: VehicleCostEfficiencyRow[]): CostVehicleRow[] {
+  return vehicles.map((v) => ({
+    ...v,
+    refueledLiters: v.refueledLiters ?? 0,
+    totalRefuelingCostEgp: v.totalRefuelingCostEgp ?? 0,
+    totalFuelConsumedCostEgp: v.totalFuelConsumedCostEgp ?? v.totalFuelCostEgp,
+  }));
+}
+
+/** The real day-by-day figures of the chosen vehicles, one point per day (per month past 62 days). */
+function buildLiveTrendSeries(scopedVehicles: CostVehicleRow[], unitPriceEgp: number) {
+  const buckets = new Map<string, { km: number; used: number; refuel: number; loss: number; hrs: number }>();
+  const days = new Set<string>();
+  scopedVehicles.forEach((v) => (v.daily ?? []).forEach((d) => days.add(d.date)));
+  const monthly = days.size > 62;
+  scopedVehicles.forEach((v) =>
+    (v.daily ?? []).forEach((d) => {
+      const key = monthly ? d.date.slice(0, 7) + '-01' : d.date;
+      const b = buckets.get(key) ?? { km: 0, used: 0, refuel: 0, loss: 0, hrs: 0 };
+      b.km += d.km || 0;
+      b.used += d.usedL || 0;
+      b.refuel += d.refuelL || 0;
+      b.loss += d.lossL || 0;
+      b.hrs += d.engineH || 0;
+      buckets.set(key, b);
+    })
+  );
+  const keys = Array.from(buckets.keys()).sort();
+  const egp = (l: number) => Math.round(l * unitPriceEgp);
+  const pick = (f: (b: { km: number; used: number; refuel: number; loss: number; hrs: number }) => number) =>
+    keys.map((k) => ({ date: k, value: f(buckets.get(k)!) }));
+  return {
+    totalRefuelingCost: pick((b) => egp(b.refuel)),
+    totalFuelConsumedCost: pick((b) => egp(b.used)),
+    // (a day with under 1 km or 0.1 engine hours has no meaningful rate: shown as 0)
+    costPerKm: pick((b) => (b.km >= 1 ? Number((egp(b.used) / b.km).toFixed(2)) : 0)),
+    leakLoss: pick((b) => egp(b.loss)),
+    costPerOperatingHour: pick((b) => (b.hrs >= 0.1 ? Number((egp(b.used) / b.hrs).toFixed(2)) : 0)),
+  };
 }
 
 function getPeriodScale(start: string, end: string): number {
@@ -93,6 +138,7 @@ function scaleVehiclesForPeriod(
       totalFuelCostEgp,
       totalRefuelingCostEgp,
       totalFuelConsumedCostEgp,
+      refueledLiters: totalRefueledLiters,
       plannedBudgetEgp: Math.round(v.plannedBudgetEgp * scale),
       costPerKmEgp: distanceKm > 0 ? Number((totalFuelCostEgp / distanceKm).toFixed(2)) : 0,
       costPerOperatingHourEgp:
@@ -386,13 +432,39 @@ export function CostAnalysisView() {
     const { start, end } = getDefaultTodayPeriod();
     setCardStartDateTime(start);
     setCardEndDateTime(end);
-    setFigureStartDateTime(start);
+    if (LIVE_DATA) {
+      const d = new Date();
+      d.setDate(d.getDate() - 6);
+      setFigureStartDateTime(`${format(d, 'yyyy-MM-dd')}T00:00`);
+    } else {
+      setFigureStartDateTime(start);
+    }
     setFigureEndDateTime(end);
     setTableStartDateTime(start);
     setTableEndDateTime(end);
   }, []);
 
-  const { data, loading, error, refetch } = useSimulatedFetch(() => api.getCostAnalysis(), []);
+  // each section asks the server for its own days (live data); the sample data is fetched once and scaled
+  const cardFetch = useSimulatedFetch(
+    () => api.getCostAnalysis({ start: cardStartDateTime, end: cardEndDateTime }),
+    [cardStartDateTime, cardEndDateTime]
+  );
+  const figureFetch = useSimulatedFetch(
+    () => api.getCostAnalysis({ start: figureStartDateTime, end: figureEndDateTime }),
+    [figureStartDateTime, figureEndDateTime]
+  );
+  const tableFetch = useSimulatedFetch(
+    () => api.getCostAnalysis({ start: tableStartDateTime, end: tableEndDateTime }),
+    [tableStartDateTime, tableEndDateTime]
+  );
+  const data = cardFetch.data;
+  const loading = cardFetch.loading;
+  const error = cardFetch.error ?? figureFetch.error ?? tableFetch.error;
+  const refetch = () => {
+    cardFetch.refetch();
+    figureFetch.refetch();
+    tableFetch.refetch();
+  };
 
   const vehicleGroupOptions = useMemo(
     () =>
@@ -445,8 +517,9 @@ export function CostAnalysisView() {
     [isAr, lang]
   );
 
-  const rawVehicles = useMemo(() => data?.vehicles ?? [], [data]);
   const unitPriceEgp = data?.fuelUnitPriceEgp ?? 15.5;
+  const rowsFor = (d: typeof data, scale: number): CostVehicleRow[] =>
+    LIVE_DATA ? liveRows(d?.vehicles ?? []) : scaleVehiclesForPeriod(d?.vehicles ?? [], scale, unitPriceEgp);
 
   // ---- Summary Cards Derived Data ----
   const cardScale = useMemo(
@@ -454,8 +527,9 @@ export function CostAnalysisView() {
     [cardStartDateTime, cardEndDateTime]
   );
   const cardScaledVehicles = useMemo(
-    () => scaleVehiclesForPeriod(rawVehicles, cardScale, unitPriceEgp),
-    [rawVehicles, cardScale, unitPriceEgp]
+    () => rowsFor(data, cardScale),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, cardScale, unitPriceEgp]
   );
   const cardVehicleOptions = useMemo(
     () =>
@@ -483,11 +557,13 @@ export function CostAnalysisView() {
     const vehiclesWithLeaks = cardScopedVehicles.filter((v) => v.leakLossCostEgp > 0).length;
 
     const totalFuelConsumedCostEgp = Math.round(totalLiters * unitPriceEgp);
-    const totalRefueledLiters = Number((totalLiters * 1.045 + totalLeakedLiters).toFixed(1));
+    const totalRefueledLiters = Number(
+      cardScopedVehicles.reduce((sum, v) => sum + v.refueledLiters, 0).toFixed(1)
+    );
     const totalRefuelingCostEgp = Math.round(totalRefueledLiters * unitPriceEgp);
     const consumedSharePercent =
       totalRefuelingCostEgp > 0
-        ? Math.min(100, Math.round((totalFuelConsumedCostEgp / totalRefuelingCostEgp) * 100))
+        ? Math.round((totalFuelConsumedCostEgp / totalRefuelingCostEgp) * 100)
         : 0;
 
     const costPerKmEgp = totalDistanceKm > 0 ? totalFuelCostEgp / totalDistanceKm : 0;
@@ -517,8 +593,9 @@ export function CostAnalysisView() {
     [figureStartDateTime, figureEndDateTime]
   );
   const figureScaledVehicles = useMemo(
-    () => scaleVehiclesForPeriod(rawVehicles, figureScale, unitPriceEgp),
-    [rawVehicles, figureScale, unitPriceEgp]
+    () => rowsFor(figureFetch.data, figureScale),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [figureFetch.data, figureScale, unitPriceEgp]
   );
   const figureVehicleOptions = useMemo(
     () =>
@@ -549,13 +626,15 @@ export function CostAnalysisView() {
 
   const costTrendSeries = useMemo(
     () =>
-      buildCostTrendSeries(
+      LIVE_DATA
+        ? buildLiveTrendSeries(figureScopedVehicles, unitPriceEgp)
+        : buildCostTrendSeries(
         figureStartDateTime,
         figureEndDateTime,
         figureScopedVehicles,
         `${figureGroup}:${figureVehicle}`
       ),
-    [figureStartDateTime, figureEndDateTime, figureScopedVehicles, figureGroup, figureVehicle]
+    [figureStartDateTime, figureEndDateTime, figureScopedVehicles, figureGroup, figureVehicle, unitPriceEgp]
   );
 
   // ---- Table Derived Data ----
@@ -564,8 +643,9 @@ export function CostAnalysisView() {
     [tableStartDateTime, tableEndDateTime]
   );
   const tableScaledVehicles = useMemo(
-    () => scaleVehiclesForPeriod(rawVehicles, tableScale, unitPriceEgp),
-    [rawVehicles, tableScale, unitPriceEgp]
+    () => rowsFor(tableFetch.data, tableScale),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tableFetch.data, tableScale, unitPriceEgp]
   );
   const tableVehicleOptions = useMemo(
     () =>
@@ -670,8 +750,8 @@ export function CostAnalysisView() {
   const hasActiveTableFilters =
     tableGroup !== 'all' || tableVehicle !== 'all' || searchQuery.trim() !== '';
 
-  const targetCostPerKm = data?.targetCostPerKmEgp ?? 2.35;
-  const targetCostPerHour = data?.targetCostPerHourEgp ?? 54.0;
+  const targetCostPerKm = data?.targetCostPerKmEgp ?? 0;
+  const targetCostPerHour = data?.targetCostPerHourEgp ?? 0;
   const currencyUnit = isAr ? 'ج.م' : 'EGP';
   const perKmUnit = isAr ? '/كم' : '/km';
   const perHrUnit = isAr ? '/ساعة' : '/hr';
@@ -924,7 +1004,7 @@ export function CostAnalysisView() {
                 </span>
                 <span>·</span>
                 <span>
-                  {isAr ? 'إجمالي تعبئة المحطات الموثّقة' : 'Verified station fill-ups'}
+                  {isAr ? 'تعبئات رصدها حساس الوقود' : 'Refuels detected by the fuel sensor'}
                 </span>
               </div>
             </div>
@@ -983,14 +1063,14 @@ export function CostAnalysisView() {
                   )}
                   {isAboveTargetCostPerKm
                     ? isAr
-                      ? 'أعلى من المستهدف'
-                      : 'Above target'
+                      ? 'أعلى من متوسط العام'
+                      : 'Above year average'
                     : isAr
-                      ? 'ضمن المستهدف'
-                      : 'Within target'}
+                      ? 'ضمن متوسط العام'
+                      : 'Within year average'}
                 </span>
                 <span className="text-xs text-ink-muted">
-                  {isAr ? 'المستهدف:' : 'Target:'} {currencyUnit} {targetCostPerKm.toFixed(2)}
+                  {isAr ? 'متوسط العام:' : 'Year average:'} {currencyUnit} {targetCostPerKm.toFixed(2)}
                   {perKmUnit}
                 </span>
               </div>
@@ -1055,11 +1135,11 @@ export function CostAnalysisView() {
                   )}
                   {isAboveTargetCostPerHour
                     ? isAr
-                      ? 'أعلى من المستهدف'
-                      : 'Above target'
+                      ? 'أعلى من متوسط العام'
+                      : 'Above year average'
                     : isAr
-                      ? 'ضمن المستهدف'
-                      : 'Within target'}
+                      ? 'ضمن متوسط العام'
+                      : 'Within year average'}
                 </span>
                 <span className="text-xs text-ink-muted">
                   {formatNumber(kpis.totalOperatingHours, 1)} {t.common.hrs}{' '}
@@ -1097,7 +1177,7 @@ export function CostAnalysisView() {
           onExportCSV={figuresExport.exportCSV}
           exporting={figuresExport.exporting}
           exportedFormat={figuresExport.exportedFormat}
-          exportDisabled={loading || figureScopedVehicles.length === 0}
+          exportDisabled={figureFetch.loading || figureScopedVehicles.length === 0}
           isAr={isAr}
           resetLabel={t.common.reset}
           reportExportedLabel={t.common.reportExported}
@@ -1118,7 +1198,7 @@ export function CostAnalysisView() {
             color="#283A88"
             valueType="egp"
             showTimeframeToggle={false}
-            loading={loading}
+            loading={figureFetch.loading}
           />
           <AreaChart
             title={isAr ? 'إجمالي تكلفة الوقود المستهلك' : 'Total Fuel Consumed Cost'}
@@ -1127,7 +1207,7 @@ export function CostAnalysisView() {
             color="#1E6A4C"
             valueType="egp"
             showTimeframeToggle={false}
-            loading={loading}
+            loading={figureFetch.loading}
           />
           <AreaChart
             title={isAr ? 'التكلفة لكل كيلومتر' : 'Cost per Kilometer'}
@@ -1136,7 +1216,7 @@ export function CostAnalysisView() {
             color="#48B0B8"
             valueType="egpPerKm"
             showTimeframeToggle={false}
-            loading={loading}
+            loading={figureFetch.loading}
           />
           <AreaChart
             title={isAr ? 'التكلفة لكل ساعة تشغيل' : 'Cost per Operating Hour'}
@@ -1145,7 +1225,7 @@ export function CostAnalysisView() {
             color="#2A7EBD"
             valueType="egpPerHr"
             showTimeframeToggle={false}
-            loading={loading}
+            loading={figureFetch.loading}
           />
           <AreaChart
             title={isAr ? 'الخسارة المقدّرة لتسريب الوقود' : 'Estimated Fuel Leak Loss'}
@@ -1154,7 +1234,7 @@ export function CostAnalysisView() {
             color="#C2413A"
             valueType="egp"
             showTimeframeToggle={false}
-            loading={loading}
+            loading={figureFetch.loading}
             className="lg:col-span-2"
           />
         </section>
@@ -1186,7 +1266,7 @@ export function CostAnalysisView() {
           onExportCSV={tableExport.exportCSV}
           exporting={tableExport.exporting}
           exportedFormat={tableExport.exportedFormat}
-          exportDisabled={loading || tableRows.length === 0}
+          exportDisabled={tableFetch.loading || tableRows.length === 0}
           isAr={isAr}
           resetLabel={t.common.reset}
           reportExportedLabel={t.common.reportExported}
@@ -1229,7 +1309,7 @@ export function CostAnalysisView() {
             </div>
           </Card.Header>
           <Card.Body noPadding>
-            {loading ? (
+            {tableFetch.loading ? (
               <Skeleton variant="table-row" count={8} />
             ) : (
               <DataTable
@@ -1249,7 +1329,7 @@ export function CostAnalysisView() {
               />
             )}
           </Card.Body>
-          {!loading && tableRows.length > 0 ? (
+          {!tableFetch.loading && tableRows.length > 0 ? (
             <Card.Footer className="bg-offwhite/60">
               <Pagination
                 currentPage={currentPage}

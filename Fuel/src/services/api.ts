@@ -350,6 +350,8 @@ export const api = {
   // ---- Cost Analysis ----
   async getCostAnalysis(filters?: {
     period?: string;
+    start?: string;
+    end?: string;
     vehicleGroup?: string;
     vehicleNo?: string;
   }): Promise<CostAnalysisData> {
@@ -364,6 +366,8 @@ export const api = {
     }
     const query = new URLSearchParams();
     if (filters?.period && filters.period !== 'full_year') query.set('period', filters.period);
+    if (filters?.start) query.set('start', filters.start);
+    if (filters?.end) query.set('end', filters.end);
     if (filters?.vehicleGroup && filters.vehicleGroup !== 'all') {
       query.set('vehicleGroup', filters.vehicleGroup);
     }

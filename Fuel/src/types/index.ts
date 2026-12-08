@@ -263,6 +263,20 @@ export interface VehicleCostEfficiencyRow {
   leakedLiters: number;
   leakLossCostEgp: number;
   potentialSavingsEgp: number;
+  /** live data: refuel litres / cost and fuel burnt cost for the chosen days, and the figures day by day */
+  refueledLiters?: number;
+  totalRefuelingCostEgp?: number;
+  totalFuelConsumedCostEgp?: number;
+  daily?: CostDayFigure[];
+}
+
+export interface CostDayFigure {
+  date: string;
+  km: number;
+  usedL: number;
+  refuelL: number;
+  lossL: number;
+  engineH: number;
 }
 
 export interface CostAnalysisData {
