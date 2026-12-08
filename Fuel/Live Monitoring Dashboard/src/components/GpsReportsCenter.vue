@@ -612,7 +612,7 @@
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th>{{ isRtl ? 'التوقيت (UTC)' : 'Timestamp (UTC)' }}</th>
+                    <th>{{ isRtl ? 'التوقيت (القاهرة)' : 'Timestamp (Cairo)' }}</th>
                     <th>{{ isRtl ? 'خط العرض' : 'Latitude' }}</th>
                     <th>{{ isRtl ? 'خط الطول' : 'Longitude' }}</th>
                     <th>{{ isRtl ? 'السرعة (كم/س)' : 'Speed (km/h)' }}</th>
@@ -622,7 +622,7 @@
                 <tbody>
                   <tr v-for="(pt, idx) in pagedRawPoints" :key="pt.gpsTime + '-' + idx">
                     <td>{{ (rawPage - 1) * RAW_PAGE_SIZE + idx + 1 }}</td>
-                    <td dir="ltr">{{ pt.gpsTime }}</td>
+                    <td dir="ltr">{{ pt.cairoTime || pt.gpsTime }}</td>
                     <td dir="ltr">{{ pt.lat.toFixed(6) }}</td>
                     <td dir="ltr">{{ pt.lng.toFixed(6) }}</td>
                     <td dir="ltr">{{ pt.speed }}</td>
@@ -721,7 +721,14 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Chart from 'chart.js/auto';
-import { analyzeTrackData, formatDurationCompact } from '../utils/gpsReportAnalytics.js';
+import {
+  analyzeTrackData,
+  cairoDaysAgoDateStr,
+  cairoLocalToUtcDate,
+  cairoTodayDateStr,
+  formatDurationCompact,
+  formatUtcDateForTrackSolid,
+} from '../utils/gpsReportAnalytics.js';
 
 const props = defineProps({
   isRtl: { type: Boolean, default: false },
@@ -853,15 +860,8 @@ const activeReportMeta = computed(
 const liveSearch = ref('');
 const liveStatusFilter = ref('all');
 
-function isoDateLocal(d) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 function daysAgoDate(days) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return isoDateLocal(d);
+  return cairoDaysAgoDateStr(days);
 }
 
 const datePresets = [
@@ -965,22 +965,23 @@ async function loadTrackReport(forceRefresh = false) {
     return;
   }
 
-  const beginTime = `${startDate.value} 00:00:00`;
-  const endTime = `${endDate.value} 23:59:59`;
-  const startMs = Date.parse(`${startDate.value}T00:00:00Z`);
-  const endMs = Date.parse(`${endDate.value}T23:59:59Z`);
-  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+  const startUtc = cairoLocalToUtcDate(startDate.value, '00:00:00');
+  const endUtc = cairoLocalToUtcDate(endDate.value, '23:59:59');
+  if (!startUtc || !endUtc || endUtc.getTime() <= startUtc.getTime()) {
     trackError.value = props.isRtl
       ? 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية.'
       : 'End date must be on or after start date.';
     return;
   }
-  if (endMs - startMs > 7 * 24 * 60 * 60 * 1000 + 60 * 1000) {
+  if (endUtc.getTime() - startUtc.getTime() > 7 * 24 * 60 * 60 * 1000 + 60 * 1000) {
     trackError.value = props.isRtl
       ? 'الحد الأقصى لنطاق سجل TrackSolid التاريخي هو 7 أيام.'
       : 'TrackSolid historical track API supports a maximum range of 7 days.';
     return;
   }
+
+  const beginTime = formatUtcDateForTrackSolid(startUtc);
+  const endTime = formatUtcDateForTrackSolid(endUtc);
 
   const cacheKey = `${imei}|${beginTime}|${endTime}`;
   if (!forceRefresh && trackCache.has(cacheKey)) {
@@ -997,7 +998,20 @@ async function loadTrackReport(forceRefresh = false) {
     const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const msg = data?.error || `HTTP ${res.status}`;
+      let msg = data?.error || `HTTP ${res.status}`;
+      if (res.status === 429) {
+        const retrySec = Number(data?.retryAfterSeconds);
+        const coolMin = Number(data?.cooldownMinutes);
+        if (Number.isFinite(retrySec) && retrySec > 0) {
+          msg += props.isRtl
+            ? ` (يرجى إعادة المحاولة خلال ${Math.ceil(retrySec)} ثانية)`
+            : ` (retry in ${Math.ceil(retrySec)}s)`;
+        } else if (Number.isFinite(coolMin) && coolMin > 0) {
+          msg += props.isRtl
+            ? ` (يرجى الانتظار ${coolMin} دقيقة)`
+            : ` (wait ${coolMin} min)`;
+        }
+      }
       throw new Error(msg);
     }
     const pts = Array.isArray(data?.result) ? data.result : Array.isArray(data?.data) ? data.data : [];
@@ -1133,6 +1147,7 @@ const currentExportRows = computed(() => {
       }));
     case 'raw-track':
       return analysis.value.points.map((p) => ({
+        timestamp_cairo: p.cairoTime || p.gpsTime,
         timestamp_utc: p.gpsTime,
         lat: p.lat,
         lng: p.lng,
@@ -1157,7 +1172,7 @@ const currentExportRows = computed(() => {
 function exportReport(format) {
   const rows = currentExportRows.value;
   if (!rows.length) return;
-  const stamp = isoDateLocal(new Date());
+  const stamp = cairoTodayDateStr();
   const baseName = `gps-report-${activeReportId.value}-${stamp}`;
   let blob;
   let filename;
@@ -1277,7 +1292,7 @@ async function renderCurrentChart() {
     activeChart = new Chart(speedChartCanvas.value, {
       type: 'line',
       data: {
-        labels: sampled.map((p) => p.gpsTime.slice(11, 16) || p.gpsTime),
+        labels: sampled.map((p) => (p.cairoTime || p.gpsTime).slice(11, 16) || p.gpsTime),
         datasets: [
           {
             label: props.isRtl ? 'السرعة (كم/س)' : 'Speed (km/h)',

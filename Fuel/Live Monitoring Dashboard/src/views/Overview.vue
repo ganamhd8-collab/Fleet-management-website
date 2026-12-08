@@ -7285,9 +7285,31 @@ function handleLocateFromReports(vehicle) {
 
 const reportsCenterVehicles = computed(() => {
   vehicleListVersion.value;
-  const sourceList = (allLoadedVehiclesList.value && allLoadedVehiclesList.value.length > 0)
+  const rawSource = (allLoadedVehiclesList.value && allLoadedVehiclesList.value.length > 0)
     ? allLoadedVehiclesList.value
     : sidebarVehicles.value;
+
+  // Deduplicate by IMEI (keeping the freshest GPS timestamp / active status)
+  const dedupedByKey = new Map();
+  for (const v of rawSource) {
+    const imei = String(v?.imei || '').trim();
+    const dedupKey = imei || String(v?.key || '');
+    if (!dedupKey) continue;
+    const existing = dedupedByKey.get(dedupKey);
+    if (!existing) {
+      dedupedByKey.set(dedupKey, v);
+      continue;
+    }
+    const existingTs = parseTrackSolidUtcMs(getVehicleGpsTime(existing));
+    const candidateTs = parseTrackSolidUtcMs(getVehicleGpsTime(v));
+    const candidateFresher =
+      (Number.isFinite(candidateTs) && (!Number.isFinite(existingTs) || candidateTs > existingTs)) ||
+      (candidateTs === existingTs && isVehicleOnlineGroup(v) && !isVehicleOnlineGroup(existing));
+    if (candidateFresher) {
+      dedupedByKey.set(dedupKey, v);
+    }
+  }
+  const sourceList = Array.from(dedupedByKey.values());
   return sourceList.map((v) => {
     const fuel = getRowFuelInfo(v);
     const fuelDisplay =

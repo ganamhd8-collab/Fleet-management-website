@@ -26,6 +26,84 @@ export function parseTrackTimestampMs(raw) {
   return Date.parse(str);
 }
 
+const CAIRO_PARTS_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Cairo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
+export function getCairoDateParts(date = new Date()) {
+  const parts = {};
+  for (const p of CAIRO_PARTS_FMT.formatToParts(date)) {
+    if (p.type !== 'literal') parts[p.type] = p.value;
+  }
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  const dateStr = `${parts.year}-${parts.month}-${parts.day}`;
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+    dateStr,
+    dateTimeStr: `${dateStr} ${hour}:${parts.minute}:${parts.second}`,
+  };
+}
+
+export function cairoTodayDateStr(now = new Date()) {
+  return getCairoDateParts(now).dateStr;
+}
+
+export function cairoDaysAgoDateStr(days, now = new Date()) {
+  const p = getCairoDateParts(now);
+  const d = new Date(Date.UTC(p.year, p.month - 1, p.day - days));
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
+/**
+ * DST-aware conversion of an Africa/Cairo local calendar date + time
+ * into an exact UTC Date (handles both UTC+2 standard and UTC+3 DST).
+ */
+export function cairoLocalToUtcDate(dateStr, timeStr = '00:00:00') {
+  const dMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  const tMatch = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(timeStr || '').trim());
+  if (!dMatch || !tMatch) return null;
+  const y = Number(dMatch[1]);
+  const m = Number(dMatch[2]);
+  const d = Number(dMatch[3]);
+  const hh = Number(tMatch[1]);
+  const mm = Number(tMatch[2]);
+  const ss = Number(tMatch[3] || 0);
+  const desiredWallMs = Date.UTC(y, m - 1, d, hh, mm, ss);
+  let guessMs = desiredWallMs - 2 * 3600 * 1000;
+  for (let i = 0; i < 4; i++) {
+    const actual = getCairoDateParts(new Date(guessMs));
+    const actualWallMs = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second);
+    const diff = desiredWallMs - actualWallMs;
+    if (diff === 0) break;
+    guessMs += diff;
+  }
+  return new Date(guessMs);
+}
+
+export function formatUtcDateForTrackSolid(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+}
+
+export function formatTrackSolidUtcToCairo(gpsTime) {
+  const ms = parseTrackTimestampMs(gpsTime);
+  if (!Number.isFinite(ms)) return String(gpsTime || '');
+  return getCairoDateParts(new Date(ms)).dateTimeStr;
+}
+
 /**
  * Normalizes raw Tracksolid device-track points into clean, sorted points.
  * Filters invalid coordinates and unrealistic GPS teleports (> 240 km/h jump).
@@ -49,10 +127,13 @@ export function normalizeTrackPoints(rawPoints) {
     const rawDir = Number(pt?.direction ?? pt?.course ?? 0);
     const direction = Number.isFinite(rawDir) ? ((rawDir % 360) + 360) % 360 : 0;
 
+    const cairoParts = getCairoDateParts(new Date(ts));
     parsed.push({
       lat,
       lng,
       gpsTime,
+      cairoTime: cairoParts.dateTimeStr,
+      cairoDate: cairoParts.dateStr,
       ts,
       speed,
       direction,
@@ -134,10 +215,10 @@ export function analyzeTrackData(rawPoints, options = {}) {
     return dailyMap.get(dayKey);
   };
 
-  // Pass 1: Distance, daily breakdown, speed stats
+  // Pass 1: Distance, daily breakdown (Africa/Cairo calendar day), speed stats
   for (let i = 0; i < points.length; i++) {
     const pt = points[i];
-    const dayKey = pt.gpsTime.slice(0, 10) || new Date(pt.ts).toISOString().slice(0, 10);
+    const dayKey = pt.cairoDate || getCairoDateParts(new Date(pt.ts)).dateStr;
     const day = ensureDay(dayKey);
     day.points += 1;
     if (pt.speed > maxSpeedKmh) maxSpeedKmh = pt.speed;
@@ -180,8 +261,8 @@ export function analyzeTrackData(rawPoints, options = {}) {
       stops.push({
         id: `stop-${stops.length + 1}`,
         index: stops.length + 1,
-        startTime: startPt.gpsTime,
-        endTime: endPt.gpsTime,
+        startTime: startPt.cairoTime || startPt.gpsTime,
+        endTime: endPt.cairoTime || endPt.gpsTime,
         durationSec,
         lat: Number(startPt.lat.toFixed(6)),
         lng: Number(startPt.lng.toFixed(6)),
@@ -229,8 +310,8 @@ export function analyzeTrackData(rawPoints, options = {}) {
     trips.push({
       id: `trip-${trips.length + 1}`,
       index: trips.length + 1,
-      startTime: points[sIdx].gpsTime,
-      endTime: points[eIdx].gpsTime,
+      startTime: points[sIdx].cairoTime || points[sIdx].gpsTime,
+      endTime: points[eIdx].cairoTime || points[eIdx].gpsTime,
       startLat: Number(points[sIdx].lat.toFixed(6)),
       startLng: Number(points[sIdx].lng.toFixed(6)),
       endLat: Number(points[eIdx].lat.toFixed(6)),
@@ -289,8 +370,8 @@ export function analyzeTrackData(rawPoints, options = {}) {
     overspeedEvents.push({
       id: `over-${overspeedEvents.length + 1}`,
       index: overspeedEvents.length + 1,
-      startTime: points[sIdx].gpsTime,
-      endTime: points[eIdx].gpsTime,
+      startTime: points[sIdx].cairoTime || points[sIdx].gpsTime,
+      endTime: points[eIdx].cairoTime || points[eIdx].gpsTime,
       durationSec,
       peakSpeedKmh: Number(peak.toFixed(1)),
       limitKmh: speedLimitKmh,
