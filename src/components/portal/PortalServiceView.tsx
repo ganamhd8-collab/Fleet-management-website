@@ -8,7 +8,7 @@ import FuelWorkspaceFrame from "@/components/portal/FuelWorkspaceFrame";
 import GpsWorkspaceFrame from "@/components/portal/GpsWorkspaceFrame";
 import { IconArrow } from "@/components/ui/Icons";
 import { ROUTES } from "@/config/routes";
-import type { ServiceDefinition } from "@/config/services";
+import { HIDDEN_SERVICE_IDS, type ServiceDefinition } from "@/config/services";
 import { useSubscription } from "@/providers/SubscriptionProvider";
 
 interface PortalServiceViewProps {
@@ -20,7 +20,7 @@ export default function PortalServiceView({ service }: PortalServiceViewProps) {
   const { isServiceActive, isLoaded } = useSubscription();
   const { t } = useLanguage();
 
-  const hasAccess = isServiceActive(service.id);
+  const hasAccess = !HIDDEN_SERVICE_IDS.has(service.id) && isServiceActive(service.id);
 
   useEffect(() => {
     if (isLoaded && !hasAccess) {
@@ -64,7 +64,7 @@ export default function PortalServiceView({ service }: PortalServiceViewProps) {
   return (
     <section
       aria-labelledby="portal-service-heading"
-      className="container flex min-h-[calc(100vh-84px)] flex-col items-center justify-center py-16 text-center"
+      className="container flex min-h-screen flex-col items-center justify-center py-16 text-center"
     >
       {/* Colored Brand Accent Bar */}
       <div

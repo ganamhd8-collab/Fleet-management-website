@@ -3,7 +3,6 @@
 import React, { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import PortalLoadingSkeleton from "@/components/portal/PortalLoadingSkeleton";
-import Navbar from "@/components/sections/Navbar";
 import { ROUTES } from "@/config/routes";
 import { getSafeRedirectPath } from "@/lib/security";
 import { useAuth } from "@/providers/AuthProvider";
@@ -29,11 +28,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   }
 
   return (
-    <>
-      <Navbar forceTone="dark" />
-      <main id="main-content" className="min-h-screen overflow-x-clip bg-white pt-20 md:pt-[84px]">
-        {children}
-      </main>
-    </>
+    <main id="main-content" className="min-h-screen overflow-x-clip bg-white">
+      {children}
+    </main>
   );
 }

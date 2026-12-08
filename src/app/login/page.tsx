@@ -140,10 +140,10 @@ export default function LoginPage() {
 
       {/* Minimal Header Consistent with Site Theme */}
       <header className="relative z-10 w-full">
-        <div className="container flex h-20 items-center justify-between gap-4">
+        <div className="container flex h-14 sm:h-16 items-center justify-between gap-4">
           <Link
             href={ROUTES.HOME}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-white/20 bg-navy-950/40 px-4 text-sm font-medium text-white/90 backdrop-blur-md transition-colors hover:border-white/40 hover:bg-white/10 hover:text-white"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-white/20 bg-navy-950/40 px-4 text-sm font-medium text-white/90 backdrop-blur-md transition-colors hover:border-white/40 hover:bg-white/10 hover:text-white"
           >
             <span className="inline-flex -scale-x-100" aria-hidden="true">
               <IconArrow className="h-4 w-4" />
@@ -155,7 +155,7 @@ export default function LoginPage() {
             type="button"
             onClick={toggle}
             aria-label={t.nav.switchLabel}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-white/20 bg-navy-950/40 px-4 text-sm font-semibold text-white/90 backdrop-blur-md transition-colors hover:border-white/40 hover:bg-white/10 hover:text-white"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-white/20 bg-navy-950/40 px-4 text-sm font-semibold text-white/90 backdrop-blur-md transition-colors hover:border-white/40 hover:bg-white/10 hover:text-white"
           >
             <IconGlobe className="h-4 w-4" />
             <span lang={otherLang}>{t.nav.switchTo}</span>
@@ -164,12 +164,12 @@ export default function LoginPage() {
       </header>
 
       {/* Centered Login Card & App Store Badges */}
-      <main className="relative z-10 flex flex-1 items-center justify-center px-5 py-8">
-        <div className="flex w-full max-w-md flex-col items-center">
+      <main className="relative z-10 flex flex-1 items-center justify-center px-5 py-2 sm:py-3">
+        <div className="flex w-full max-w-[460px] flex-col items-center">
           {isFramed ? (
             <div
               role="alert"
-              className="w-full rounded-panel border border-danger/50 bg-navy-950/90 p-8 text-center shadow-lift backdrop-blur-xl"
+              className="w-full rounded-panel border border-danger/50 bg-navy-950/90 p-7 text-center shadow-lift backdrop-blur-xl"
             >
               <h1 className="text-h4 font-bold text-white">{t.login.frameBlockedTitle}</h1>
               <p className="mt-3 text-sm text-white/80">{t.login.frameBlockedDesc}</p>
@@ -191,12 +191,12 @@ export default function LoginPage() {
               <LoginForm />
             </Suspense>
           )}
-          <GlassStoreBadges className="mt-6" />
+          <GlassStoreBadges className="mt-3.5 sm:mt-4" />
         </div>
       </main>
 
       {/* Minimal Footer Consistent with Site Theme */}
-      <footer className="relative z-10 w-full py-5">
+      <footer className="relative z-10 w-full py-2.5 sm:py-3">
         <div className="container text-center text-xs text-white/60">
           © {new Date().getFullYear()} {siteConfig.brandName}. {t.footer.rights}
         </div>

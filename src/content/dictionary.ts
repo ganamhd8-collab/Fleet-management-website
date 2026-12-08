@@ -192,7 +192,7 @@ const en = {
   solutions: {
     headline: "Everything Your Fleet Needs. Connected.",
     highlight: "Connected",
-    intro: "Eight integrated solutions engineered to give your business end-to-end fleet visibility, safety, and cost control. Use them together or pick the ones you need, and we tailor each solution to how your fleet works.",
+    intro: "Seven integrated solutions engineered to give your business end-to-end fleet visibility, safety, and cost control. Use them together or pick the ones you need, and we tailor each solution to how your fleet works.",
     groups: { visibility: "Visibility", health: "Vehicle health & cost", people: "People & compliance" },
     illustrative: "Representative imagery",
     items: [
@@ -853,7 +853,7 @@ const ar: Dictionary = {
   solutions: {
     headline: "كل ما يحتاجه أسطولك.. في منظومة واحدة متكاملة.",
     highlight: "متكاملة",
-    intro: "ثمانية حلول ذكية مترابطة تمنح شركتك رؤية شاملة، وسلامة أعلى، وتحكمًا كاملًا في تكاليف التشغيل. استخدمها معًا أو اختر ما تحتاجه منها، ونخصص كل حل ليناسب طريقة عمل أسطولك.",
+    intro: "سبعة حلول ذكية مترابطة تمنح شركتك رؤية شاملة، وسلامة أعلى، وتحكمًا كاملًا في تكاليف التشغيل. استخدمها معًا أو اختر ما تحتاجه منها، ونخصص كل حل ليناسب طريقة عمل أسطولك.",
     groups: { visibility: "الرؤية والمتابعة", health: "حالة المركبات والتكاليف", people: "السائقون والالتزامات" },
     illustrative: "صور توضيحية",
     items: [

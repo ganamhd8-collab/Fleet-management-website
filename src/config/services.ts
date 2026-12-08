@@ -42,6 +42,34 @@ export interface ResolvedService extends ServiceDefinition {
 }
 
 /**
+ * Services temporarily hidden from the public website and portal UI.
+ * Remove an ID from this set to re-enable it immediately without restoring code.
+ */
+export const HIDDEN_SERVICE_IDS: ReadonlySet<ServiceId> = new Set<ServiceId>(["gps"]);
+
+/** Preferred display order for visible services (Intelligent Fuel Monitoring first). */
+export const SERVICE_DISPLAY_ORDER: readonly ServiceId[] = [
+  "fuel",
+  "maintenance",
+  "driver",
+  "documents",
+  "cargo",
+  "ai-assistant",
+  "cameras",
+  "gps",
+];
+
+/** Filters out temporarily hidden services and sorts visible items by SERVICE_DISPLAY_ORDER. */
+export function getVisibleServices<T extends { id: string }>(items: readonly T[]): T[] {
+  const rank = new Map<string, number>(
+    SERVICE_DISPLAY_ORDER.map((id, index) => [id, index])
+  );
+  return items
+    .filter((item) => !HIDDEN_SERVICE_IDS.has(item.id as ServiceId))
+    .sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99));
+}
+
+/**
  * Single source of truth for the 8 core fleet services rendered in the Services Portal.
  */
 export const SERVICE_CATALOG: readonly ServiceDefinition[] = [

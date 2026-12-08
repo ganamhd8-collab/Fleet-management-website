@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useLanguage } from "@/providers/LanguageProvider";
+import { getVisibleServices } from "@/config/services";
 import { images } from "@/content/images";
 import { siteConfig } from "@/config/site";
 import Navbar from "@/components/sections/Navbar";
@@ -521,7 +522,7 @@ export default function AboutPageView() {
             </div>
 
             <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-              {t.solutions.items.map((item, idx) => {
+              {getVisibleServices(t.solutions.items).map((item, idx) => {
                 const bg = ecosystemCardColors[item.id] ?? ecosystemCardColors.gps;
 
                 return (

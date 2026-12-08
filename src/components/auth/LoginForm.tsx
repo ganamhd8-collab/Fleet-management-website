@@ -216,10 +216,10 @@ export default function LoginForm() {
   };
 
   const darkFieldClass =
-    "field !bg-white/[0.08] !border-white/[0.16] !text-white placeholder:!text-white/45 focus:!border-sky focus:!ring-sky/20 aria-[invalid=true]:!border-red-400 aria-[invalid=true]:focus:!ring-red-400/20";
+    "field !min-h-[44px] !bg-white/[0.08] !border-white/[0.16] !text-white !text-sm placeholder:!text-white/45 focus:!border-sky focus:!ring-sky/20 aria-[invalid=true]:!border-red-400 aria-[invalid=true]:focus:!ring-red-400/20";
 
   return (
-    <div className="max-h-[90dvh] w-full overflow-y-auto rounded-panel border border-white/[0.16] bg-navy-950/72 p-7 shadow-lift backdrop-blur-xl sm:p-9 md:p-10">
+    <div className="w-full rounded-panel border border-white/[0.16] bg-navy-950/72 px-6 py-5 shadow-lift backdrop-blur-xl sm:px-8 sm:py-6">
       {/* Brand Logo & Heading */}
       <div className="flex flex-col items-center text-center">
         <Link
@@ -227,11 +227,11 @@ export default function LoginForm() {
           aria-label="AWA Fleet Guards Home"
           className="inline-flex items-center transition-opacity hover:opacity-90"
         >
-          <Logo tone="light" className="h-[56px] w-auto sm:h-[62px]" />
+          <Logo tone="light" className="h-[46px] w-auto sm:h-[50px]" />
         </Link>
 
-        <h1 className="mt-6 text-h3 font-bold text-white">{t.login.title}</h1>
-        <p className="mt-1.5 text-sm font-medium text-white/75 sm:text-base">
+        <h1 className="mt-3 text-xl font-bold text-white sm:text-2xl">{t.login.title}</h1>
+        <p className="mt-0.5 text-sm font-medium text-white/75">
           {t.login.subtitle}
         </p>
       </div>
@@ -240,7 +240,7 @@ export default function LoginForm() {
       {isInsecureHttp && (
         <div
           role="alert"
-          className="mt-6 rounded-xl border border-amber-400/50 bg-amber-500/20 px-4 py-3 text-sm font-medium text-amber-100"
+          className="mt-4 rounded-xl border border-amber-400/50 bg-amber-500/20 px-4 py-2.5 text-sm font-medium text-amber-100"
         >
           {t.login.insecureConnection}
         </div>
@@ -251,13 +251,13 @@ export default function LoginForm() {
         noValidate
         onSubmit={handleSubmit}
         aria-label={t.login.subtitle}
-        className="mt-8 space-y-5"
+        className="mt-4 space-y-3.5 sm:mt-5"
       >
         {/* Email Field */}
         <div>
           <label
             htmlFor="login-email"
-            className="mb-2 block text-sm font-medium text-white/90"
+            className="mb-1.5 block text-xs font-medium text-white/90 sm:text-sm"
           >
             {t.login.email}
           </label>
@@ -302,7 +302,7 @@ export default function LoginForm() {
         <div>
           <label
             htmlFor="login-password"
-            className="mb-2 block text-sm font-medium text-white/90"
+            className="mb-1.5 block text-xs font-medium text-white/90 sm:text-sm"
           >
             {t.login.password}
           </label>
@@ -384,7 +384,7 @@ export default function LoginForm() {
           type="submit"
           disabled={isBusy}
           aria-busy={isBusy}
-          className="btn-primary mt-2 w-full shadow-lift active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-75"
+          className="btn-primary !min-h-[44px] mt-1 w-full shadow-lift active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-75"
         >
           {isBusy ? (
             <>

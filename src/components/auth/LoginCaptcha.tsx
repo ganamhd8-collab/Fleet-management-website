@@ -8,7 +8,7 @@ const CAPTCHA_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXY346789";
 export const CAPTCHA_LENGTH = 6;
 
 const CANVAS_WIDTH = 220;
-const CANVAS_HEIGHT = 52;
+const CANVAS_HEIGHT = 44;
 
 function randomIndex(max: number): number {
   if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
@@ -159,20 +159,20 @@ export default function LoginCaptcha({
     <div>
       <label
         htmlFor="login-captcha"
-        className="mb-2 block text-sm font-medium text-white/90"
+        className="mb-1.5 block text-xs font-medium text-white/90 sm:text-sm"
       >
         {label}
       </label>
 
-      <div className="mb-2.5 flex items-center gap-2.5">
-        <div className="relative flex h-[52px] flex-1 items-center justify-center overflow-hidden rounded-xl border border-white/[0.16] bg-navy-950/60 select-none">
+      <div className="mb-2 flex items-center gap-2.5">
+        <div className="relative flex h-[44px] flex-1 items-center justify-center overflow-hidden rounded-xl border border-white/[0.16] bg-navy-950/60 select-none">
           <canvas
             ref={canvasRef}
             width={CANVAS_WIDTH}
             height={CANVAS_HEIGHT}
             role="img"
             aria-label={imageAlt}
-            className="h-[52px] w-full max-w-[220px]"
+            className="h-[44px] w-full max-w-[220px]"
           />
         </div>
 
@@ -182,7 +182,7 @@ export default function LoginCaptcha({
           disabled={disabled}
           aria-label={refreshLabel}
           title={refreshLabel}
-          className="inline-flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.08] text-white/80 transition-colors hover:border-sky/60 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-50"
+          className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.08] text-white/80 transition-colors hover:border-sky/60 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-50"
         >
           <svg
             viewBox="0 0 24 24"

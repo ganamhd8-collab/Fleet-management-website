@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useLanguage } from "@/providers/LanguageProvider";
+import { getVisibleServices } from "@/config/services";
 import Reveal from "@/components/ui/Reveal";
 import { IconArrow } from "@/components/ui/Icons";
 import ReportPreview from "@/components/ui/ReportPreview";
@@ -64,7 +65,7 @@ export default function Solutions() {
 
         {/* One row per service: copy on one side, its report on the other, alternating */}
         <div className="mt-16 space-y-24 md:mt-20 md:space-y-32">
-          {t.solutions.items.map((item, idx) => {
+          {getVisibleServices(t.solutions.items).map((item, idx) => {
             const reportFirst = idx % 2 === 1; // even rows: copy then report; odd rows: report then copy
             const img = REPORT_IMAGES[item.id];
 
