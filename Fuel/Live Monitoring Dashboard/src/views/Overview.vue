@@ -36,65 +36,6 @@
       class="ts-monitor-body gps-map-app fleet-layout"
       :class="{ 'fleet-expanded': isMapExpanded }"
     >
-      <!-- FAR-LEFT MAIN GPS NAVIGATION RAIL (Objects / Object Alerts / Tracks / Reports) -->
-      <nav
-        v-show="!isMapExpanded"
-        class="ts-gps-main-rail"
-        :aria-label="isRtl ? 'قائمة التنقل الرئيسية لتتبع GPS' : 'GPS Main Navigation'"
-        data-testid="gps-main-rail"
-      >
-        <button
-          type="button"
-          class="ts-gps-rail-btn"
-          :class="{ active: activeLeftRail === 'Objects' }"
-          :title="isRtl ? 'المركبات والخريطة' : 'Objects & Map'"
-          data-rail-tab="Objects"
-          @click="selectMainRailTab('Objects')"
-        >
-          <span class="ts-gps-rail-icon"><i class="iconfont icon-car"></i></span>
-          <span class="ts-gps-rail-label">{{ isRtl ? 'المركبات' : 'Objects' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="ts-gps-rail-btn"
-          :class="{ active: activeLeftRail === 'Alerts' }"
-          :title="isRtl ? 'تنبيهات المركبات' : 'Object Alerts'"
-          data-rail-tab="Alerts"
-          @click="selectMainRailTab('Alerts')"
-        >
-          <span class="ts-gps-rail-icon">
-            <i class="iconfont icon-alarm"></i>
-            <span v-if="derivedAlertItems.length > 0" class="ts-gps-rail-badge">{{ derivedAlertItems.length > 99 ? '99+' : derivedAlertItems.length }}</span>
-          </span>
-          <span class="ts-gps-rail-label">{{ isRtl ? 'التنبيهات' : 'Object Alerts' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="ts-gps-rail-btn"
-          :class="{ active: activeLeftRail === 'Tracks' }"
-          :title="isRtl ? 'المسارات التاريخية' : 'Track Playback'"
-          data-rail-tab="Tracks"
-          @click="selectMainRailTab('Tracks')"
-        >
-          <span class="ts-gps-rail-icon"><i class="iconfont icon-track"></i></span>
-          <span class="ts-gps-rail-label">{{ isRtl ? 'المسارات' : 'Tracks' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="ts-gps-rail-btn"
-          :class="{ active: activeLeftRail === 'Reports' }"
-          :title="isRtl ? 'مركز تقارير GPS' : 'GPS Reports Center'"
-          data-rail-tab="Reports"
-          @click="selectMainRailTab('Reports')"
-        >
-          <span class="ts-gps-rail-icon"><i class="iconfont icon-Oreport"></i></span>
-          <span class="ts-gps-rail-label">{{ isRtl ? 'التقارير' : 'Reports' }}</span>
-        </button>
-      </nav>
-
       <!-- LEFT RAIL MODULE A: OBJECTS (Single Tall Drill-Down Panel: Accounts → Subgroups → Vehicles) -->
       <div
         v-show="!isMapExpanded && !isDevicePanelCollapsed && activeLeftRail === 'Objects'"
@@ -527,12 +468,12 @@
                     >
                       <div class="ts-device-leftcol">
                         <div class="ts-device-lefticon has-map-icon">
-                        <!-- Keep Uncle Nabil's approved 3D Jumbo sidebar icon 100% unchanged; render approved Egyptian icon for all other vehicle types -->
+                        <!-- Keep Uncle Nabil's approved 3D Jumbo sidebar icon 100% unchanged; render selected Egyptian icon for other members -->
                         <div
-                          v-if="!isJumboSidebarVehicle(vehicle)"
+                          v-if="vehicle.isCustomLocal && vehicle.vehicleType && vehicle.vehicleType !== 'truck'"
                           class="ts-sidebar-custom-veh-icon"
-                          :data-sidebar-vehicle-type="getResolvedVehicleCategory(vehicle)"
-                          v-html="getSidebarEgyptianIconSvg(vehicle)"
+                          :data-sidebar-vehicle-type="vehicle.vehicleType"
+                          v-html="getMemberVehiclePreviewSvg(vehicle.vehicleType, 'moving')"
                         ></div>
                         <!-- 3D-Style Elevated Three-Quarter Miniature White Rigid Jumbo Box Truck -->
                         <svg
@@ -1106,7 +1047,7 @@
 
       <!-- OUTER SIDEBAR COLLAPSE / EXPAND HANDLE OVER MAP EDGE -->
       <button
-        v-show="!isMapExpanded && activeLeftRail !== 'Reports'"
+        v-show="!isMapExpanded"
         type="button"
         class="ts-outer-collapse-btn"
         :class="{ collapsed: isDevicePanelCollapsed }"
@@ -1116,19 +1057,8 @@
         <span>{{ isDevicePanelCollapsed ? '▶' : '◀' }}</span>
       </button>
 
-      <!-- DEDICATED REAL-TIME GPS REPORTS CENTER (v-if mounts cleanly; Leaflet map stays alive via v-show) -->
-      <GpsReportsCenter
-        v-if="activeLeftRail === 'Reports'"
-        :is-rtl="isRtl"
-        :vehicles="reportsCenterVehicles"
-        :account-summary-rows="accountSummaryReportRows"
-        :default-imei="JUMBO_ACTIVE_IMEI"
-        :resolve-api-url="gpsApiUrl"
-        @locate-vehicle="handleLocateFromReports"
-      />
-
       <!-- MAP AREA + FLOATING TRACKSOLID CONTROLS + RIGHT VEHICLE DETAILS / DASHBOARD SETTINGS DRAWER -->
-      <section v-show="activeLeftRail !== 'Reports'" class="ts-map-area dashboard-card col-100" :class="{ 'map-expanded': isMapExpanded }">
+      <section class="ts-map-area dashboard-card col-100" :class="{ 'map-expanded': isMapExpanded }">
         <div class="ts-map-viewport map-viewport">
           <!-- Top-Left Floating Address Search + Map Style Switcher -->
           <div class="ts-map-topleft-bar" @click.stop>
@@ -2623,8 +2553,7 @@ import { MarkerClusterGroup } from 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import tracksolidDeviceIcons from '../assets/tracksolid-device-icons.json';
-import { buildEgyptianVehicleSvg, normalizeEgyptianVehicleCategory } from '../utils/egyptianVehicleIcons.js';
-import GpsReportsCenter from '../components/GpsReportsCenter.vue';
+import { buildEgyptianVehicleSvg } from '../utils/egyptianVehicleIcons.js';
 import 'leaflet/dist/leaflet.css';
 import { currentLang, isRtl, setLanguage, t, getDashSectionTitle, getDashFieldLabel, localizeApiError } from '../i18n.js';
 
@@ -7233,113 +7162,6 @@ function getDeviceIconClass(vehicle) {
   return tsCategoryToIconfont[getDeviceCategory(vehicle)] || 'icon-device-car';
 }
 
-function getResolvedVehicleCategory(vehicle) {
-  const imei = String(vehicle?.imei || '').trim();
-  if (imei === JUMBO_ACTIVE_IMEI) return 'truck';
-  if (vehicle?.vehicleType) return normalizeEgyptianVehicleCategory(vehicle.vehicleType);
-  return normalizeEgyptianVehicleCategory(getDeviceCategory(vehicle));
-}
-
-function isJumboSidebarVehicle(vehicle) {
-  return getResolvedVehicleCategory(vehicle) === 'truck';
-}
-
-function getVehicleStatusIconKey(vehicle) {
-  const cls = getVehicleStateClass(vehicle);
-  if (cls === 'online') return 'moving';
-  if (cls === 'idling') return 'idle';
-  if (cls === 'parking') return 'stopped';
-  return 'offline';
-}
-
-function getSidebarEgyptianIconSvg(vehicle) {
-  const category = getResolvedVehicleCategory(vehicle);
-  const statusKey = getVehicleStatusIconKey(vehicle);
-  return buildEgyptianVehicleSvg({ category, statusKey, heading: 0 }).svg;
-}
-
-function selectMainRailTab(tab) {
-  const prev = activeLeftRail.value;
-  if (prev === 'Tracks' && tab !== 'Tracks' && playbackActive.value) {
-    stopTrackPlayback();
-  }
-  activeLeftRail.value = tab;
-  if (tab !== 'Reports') {
-    isDevicePanelCollapsed.value = false;
-    nextTick(() => {
-      if (map) map.invalidateSize();
-    });
-  }
-}
-
-function handleLocateFromReports(vehicle) {
-  activeLeftRail.value = 'Objects';
-  isDevicePanelCollapsed.value = false;
-  nextTick(() => {
-    if (map) map.invalidateSize();
-    if (vehicle) {
-      jumpToVehicleFromAnywhere(vehicle);
-    }
-  });
-}
-
-const reportsCenterVehicles = computed(() => {
-  vehicleListVersion.value;
-  const rawSource = (allLoadedVehiclesList.value && allLoadedVehiclesList.value.length > 0)
-    ? allLoadedVehiclesList.value
-    : sidebarVehicles.value;
-
-  // Deduplicate by IMEI (keeping the freshest GPS timestamp / active status)
-  const dedupedByKey = new Map();
-  for (const v of rawSource) {
-    const imei = String(v?.imei || '').trim();
-    const dedupKey = imei || String(v?.key || '');
-    if (!dedupKey) continue;
-    const existing = dedupedByKey.get(dedupKey);
-    if (!existing) {
-      dedupedByKey.set(dedupKey, v);
-      continue;
-    }
-    const existingTs = parseTrackSolidUtcMs(getVehicleGpsTime(existing));
-    const candidateTs = parseTrackSolidUtcMs(getVehicleGpsTime(v));
-    const candidateFresher =
-      (Number.isFinite(candidateTs) && (!Number.isFinite(existingTs) || candidateTs > existingTs)) ||
-      (candidateTs === existingTs && isVehicleOnlineGroup(v) && !isVehicleOnlineGroup(existing));
-    if (candidateFresher) {
-      dedupedByKey.set(dedupKey, v);
-    }
-  }
-  const sourceList = Array.from(dedupedByKey.values());
-  return sourceList.map((v) => {
-    const fuel = getRowFuelInfo(v);
-    const fuelDisplay =
-      fuel.hasReading && fuel.liters !== null
-        ? fuel.capacityLiters !== null
-          ? `${formatFuelLitersValue(fuel.liters, 'L')} / ${formatFuelLitersValue(fuel.capacityLiters, 'L')}`
-          : formatFuelLitersValue(fuel.liters, 'L')
-        : '-';
-    const inv = getInventoryForImei(v.imei);
-    const raw = getVehicleRaw(v);
-    return {
-      key: v.key,
-      imei: String(v.imei || ''),
-      name: v.name || String(v.imei || ''),
-      plate: getVehiclePlateNumber(v) || '',
-      accountName: getAccountDisplayName(v.marker?.options?.vehicleAccount || 'HK-Bus100', v.accountName),
-      stateClass: getVehicleStateClass(v),
-      stateLabel: getDrawerStateTitle(v),
-      speed: formatSpeedValue(getVehicleSpeedNum(v)),
-      fuelDisplay,
-      gpsTime: getVehicleGpsTime(v),
-      model: inv.mcType || raw.mcType || '',
-      activationTime: inv.activationTime || '',
-      expiration: inv.expiration || '',
-      iconSvg: getSidebarEgyptianIconSvg(v),
-      rawVehicle: v,
-    };
-  });
-});
-
 function getSidebarMapIconUrl(vehicle) {
   const imei = String(vehicle?.imei || '');
   const category = Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
@@ -9850,76 +9672,6 @@ function exportCustomerVehiclesCsv() {
   display: block;
   flex-shrink: 0;
   filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.14));
-}
-
-/* Far-Left Main GPS Navigation Rail (Objects / Object Alerts / Tracks / Reports) */
-.ts-gps-main-rail {
-  width: 64px;
-  flex: 0 0 64px;
-  background: #ffffff;
-  border-inline-end: 1px solid #e2e8f0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 10px 6px;
-  gap: 6px;
-  z-index: 25;
-  box-shadow: 1px 0 6px rgba(15, 23, 42, 0.04);
-}
-.ts-gps-rail-btn {
-  width: 52px;
-  padding: 8px 4px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: #475569;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-.ts-gps-rail-btn:hover {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-.ts-gps-rail-btn.active {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #1d4ed8;
-}
-.ts-gps-rail-icon {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 19px;
-  line-height: 1;
-}
-.ts-gps-rail-badge {
-  position: absolute;
-  top: -6px;
-  inset-inline-end: -10px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: #dc2626;
-  color: #ffffff;
-  font-size: 9.5px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.ts-gps-rail-label {
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.15;
-  text-align: center;
-  word-break: break-word;
 }
 .fleet-truck-marker-inner {
   width: 42px;

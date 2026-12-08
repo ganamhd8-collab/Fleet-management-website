@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="gps-rc-shell" :dir="isRtl ? 'rtl' : 'ltr'" data-testid="gps-reports-center">
     <!-- Left Categorized Report Catalog Sidebar -->
     <aside class="gps-rc-nav">

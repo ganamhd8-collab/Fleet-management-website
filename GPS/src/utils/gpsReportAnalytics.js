@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Pure analytics engine for Real-Time GPS Tracking Reports Center.
  * Operates exclusively on real GPS points returned by GET /api/tracksolid/device-track
  * (Tracksolid Pro jimi.device.track.list). Never fabricates or mocks records.
