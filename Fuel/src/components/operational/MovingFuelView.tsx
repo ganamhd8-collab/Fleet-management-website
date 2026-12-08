@@ -41,7 +41,8 @@ import { translateFleetGroup } from '@/lib/i18n';
 import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { MovingFuelData, MovingFuelVehicle, TimeSeriesDataPoint } from '@/types';
-import { CURRENT_MONTH_LABEL } from '@/lib/liveDefaults';
+import { CURRENT_MONTH_LABEL, LIVE_DATA } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 interface MovingVehicleRow extends MovingFuelVehicle {
   fleetGroup: string;
@@ -127,9 +128,13 @@ function buildMovingRows(snapshot: PeriodSnapshot | null): MovingVehicleRow[] {
       fleetGroup: snapshot.groupByVehicle.get(v.vehicleNo) ?? 'General',
       efficiency: v.fuel > 0 ? v.distance / v.fuel : 0,
       consumptionPer100km: v.distance > 0 ? (v.fuel / v.distance) * 100 : 0,
-      refuelCount: refuelInfo?.refuelCount ?? Math.max(1, Math.round(v.fuel / 110)),
-      totalRefueledLiters:
-        refuelInfo?.totalRefueledLiters ?? Number((v.fuel * 1.035).toFixed(1)),
+      // live data: the refuels of the chosen days, from the server
+      refuelCount: LIVE_DATA
+        ? v.refuelCount ?? 0
+        : refuelInfo?.refuelCount ?? Math.max(1, Math.round(v.fuel / 110)),
+      totalRefueledLiters: LIVE_DATA
+        ? v.totalRefueledLiters ?? 0
+        : refuelInfo?.totalRefueledLiters ?? Number((v.fuel * 1.035).toFixed(1)),
     };
   });
 
@@ -289,6 +294,39 @@ function buildMetricTrendSeries(
     fuelRateLPer100km,
     refuelCount,
     totalRefueledLiters,
+  };
+}
+
+/** Live data: the real figures of the chosen vehicles, one point per day (per month past 62 days). */
+function buildLiveMetricTrendSeries(rows: MovingVehicleRow[]): MetricTrendSeries {
+  type B = { hours: number; km: number; fuel: number; refuels: number; refuelL: number };
+  const days = new Set<string>();
+  rows.forEach((r) => (r.daily ?? []).forEach((d) => days.add(d.date)));
+  const monthly = days.size > 62;
+  const buckets = new Map<string, B>();
+  rows.forEach((r) =>
+    (r.daily ?? []).forEach((d) => {
+      const key = monthly ? d.date.slice(0, 7) + '-01' : d.date;
+      const b = buckets.get(key) ?? { hours: 0, km: 0, fuel: 0, refuels: 0, refuelL: 0 };
+      b.hours += d.hours || 0;
+      b.km += d.km || 0;
+      b.fuel += d.fuel || 0;
+      b.refuels += d.refuels || 0;
+      b.refuelL += d.refuelL || 0;
+      buckets.set(key, b);
+    })
+  );
+  const keys = Array.from(buckets.keys()).sort();
+  const pick = (f: (b: B) => number) => keys.map((k) => ({ date: k, value: f(buckets.get(k)!) }));
+  return {
+    operatingHours: pick((b) => Number(b.hours.toFixed(1))),
+    distanceTraveled: pick((b) => Number(b.km.toFixed(1))),
+    totalFuelConsumed: pick((b) => Number(b.fuel.toFixed(1))),
+    // (a day under 5 km or 1 L has no meaningful rate: shown as 0)
+    fuelRateKmPerL: pick((b) => (b.km >= 5 && b.fuel >= 1 ? Number((b.km / b.fuel).toFixed(2)) : 0)),
+    fuelRateLPer100km: pick((b) => (b.km >= 5 && b.fuel >= 1 ? Number(((b.fuel / b.km) * 100).toFixed(2)) : 0)),
+    refuelCount: pick((b) => b.refuels),
+    totalRefueledLiters: pick((b) => Number(b.refuelL.toFixed(1))),
   };
 }
 
@@ -557,7 +595,7 @@ export function MovingFuelView() {
       };
     }
 
-    const isFleetWide = cardGroup === 'all' && cardVehicle === 'all';
+    const isFleetWide = !LIVE_DATA && cardGroup === 'all' && cardVehicle === 'all';
     if (isFleetWide) {
       const efficiencyKmPerL = cardData.movingFuel.efficiencyRatio;
       const sampleFuel = cardAllRows.reduce((sum, r) => sum + r.fuel, 0);
@@ -636,7 +674,7 @@ export function MovingFuelView() {
       };
     }
 
-    const isFleetWide = chartGroup === 'all' && chartVehicle === 'all';
+    const isFleetWide = !LIVE_DATA && chartGroup === 'all' && chartVehicle === 'all';
     if (isFleetWide) {
       const efficiencyKmPerL = chartData.movingFuel.efficiencyRatio;
       const sampleFuel = chartAllRows.reduce((sum, r) => sum + r.fuel, 0);
@@ -691,13 +729,14 @@ export function MovingFuelView() {
       };
     }
 
+    if (LIVE_DATA) return buildLiveMetricTrendSeries(chartScopedRows);
     return buildMetricTrendSeries(
       chartStartDateTime,
       chartEndDateTime,
       chartMetricsTotals,
       `${chartGroup}:${chartVehicle}`
     );
-  }, [chartData, chartStartDateTime, chartEndDateTime, chartMetricsTotals, chartGroup, chartVehicle]);
+  }, [chartData, chartStartDateTime, chartEndDateTime, chartMetricsTotals, chartGroup, chartVehicle, chartScopedRows]);
 
   const chartScopeSubtitle = useMemo(() => {
     if (chartVehicle !== 'all') return `${chartVehicle} · ${chartPeriodDisplayLabel}`;
@@ -735,8 +774,8 @@ export function MovingFuelView() {
     if (!q) return tableScopedRows;
     return tableScopedRows.filter(
       (row) =>
-        row.vehicleNo.toLowerCase().includes(q) ||
-        row.fleetGroup.toLowerCase().includes(q)
+        matchesSearch(q, row.vehicleNo) ||
+        matchesSearch(q, row.fleetGroup)
     );
   }, [tableScopedRows, searchQuery]);
 

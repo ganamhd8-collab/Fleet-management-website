@@ -54,7 +54,9 @@ import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import { localizeDateString, translateFleetGroup, type Language } from '@/lib/i18n';
 import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
+import { LIVE_DATA } from '@/lib/liveDefaults';
 import type { MobileUsageRow } from '@/types';
+import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 10;
 
@@ -249,7 +251,8 @@ function filterAndScaleMobileRows(
   lang: Language
 ): MobileUsageRow[] {
   const q = searchQuery.trim().toLowerCase();
-  const periodFactor = getUsagePeriodFactor(startDateTime, endDateTime);
+  // live data: the real use of the current bundle (renewed monthly), not scaled to the picked dates
+  const periodFactor = LIVE_DATA ? 1 : getUsagePeriodFactor(startDateTime, endDateTime);
 
   return rows
     .filter((row) => {
@@ -259,14 +262,14 @@ function filterAndScaleMobileRows(
       if (selectedDeviceType !== 'all' && row.deviceType !== selectedDeviceType) return false;
       if (q) {
         const matches =
-          row.vehicleNo.toLowerCase().includes(q) ||
-          row.simNumber.toLowerCase().includes(q) ||
-          row.deviceName.toLowerCase().includes(q) ||
-          row.deviceImei.toLowerCase().includes(q) ||
-          row.carrier.toLowerCase().includes(q) ||
-          row.planName.toLowerCase().includes(q) ||
-          row.fleetGroup.toLowerCase().includes(q) ||
-          translateFleetGroup(row.fleetGroup, lang).toLowerCase().includes(q);
+          matchesSearch(q, row.vehicleNo) ||
+          matchesSearch(q, row.simNumber) ||
+          matchesSearch(q, row.deviceName) ||
+          matchesSearch(q, row.deviceImei) ||
+          matchesSearch(q, row.carrier) ||
+          matchesSearch(q, row.planName) ||
+          matchesSearch(q, row.fleetGroup) ||
+          matchesSearch(q, translateFleetGroup(row.fleetGroup, lang));
         if (!matches) return false;
       }
       return true;

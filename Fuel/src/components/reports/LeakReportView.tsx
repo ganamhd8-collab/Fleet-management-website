@@ -53,6 +53,7 @@ import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import type { LeakIncidentRow, LeakResolutionStatus, TimeSeriesDataPoint } from '@/types';
 import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 10;
 
@@ -138,13 +139,13 @@ function filterLeakRows(
     if (selectedVehicle !== 'all' && row.vehicleNo !== selectedVehicle) return false;
     if (q) {
       const matches =
-        row.id.toLowerCase().includes(q) ||
-        row.vehicleNo.toLowerCase().includes(q) ||
-        row.fleetGroup.toLowerCase().includes(q) ||
-        translateFleetGroup(row.fleetGroup, lang).toLowerCase().includes(q) ||
-        row.location.toLowerCase().includes(q) ||
-        row.notes.toLowerCase().includes(q) ||
-        (row.linkedAlertId?.toLowerCase().includes(q) ?? false);
+        matchesSearch(q, row.id) ||
+        matchesSearch(q, row.vehicleNo) ||
+        matchesSearch(q, row.fleetGroup) ||
+        matchesSearch(q, translateFleetGroup(row.fleetGroup, lang)) ||
+        matchesSearch(q, row.location) ||
+        matchesSearch(q, row.notes) ||
+        matchesSearch(q, row.linkedAlertId);
       if (!matches) return false;
     }
     return true;

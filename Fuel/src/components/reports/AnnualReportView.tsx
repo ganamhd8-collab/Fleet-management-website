@@ -41,6 +41,7 @@ import { ReportPageLayout } from './ReportPageLayout';
 import { ReportSummaryStrip } from './ReportSummaryStrip';
 import { ReportFiguresGrid, type ReportFiguresSeries } from './ReportFiguresGrid';
 import { FUEL_PRICE_EGP_PER_LITER, CURRENT_YEAR } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 const MONTH_LABELS = [
   'Jan',
@@ -95,13 +96,13 @@ function filterAnnualTripRows(
     if (selectedGroup !== 'all' && row.fleetGroup !== selectedGroup) return false;
     if (selectedVehicle !== 'all' && row.name !== selectedVehicle) return false;
     if (q) {
-      const matchesTrip = row.tripId.toLowerCase().includes(q);
-      const matchesName = row.name.toLowerCase().includes(q);
+      const matchesTrip = matchesSearch(q, row.tripId);
+      const matchesName = matchesSearch(q, row.name);
       const matchesGroup =
-        row.fleetGroup.toLowerCase().includes(q) ||
-        translateFleetGroup(row.fleetGroup, lang).toLowerCase().includes(q);
-      const matchesDevice = row.deviceId.toLowerCase().includes(q);
-      const matchesInvoice = row.invoiceRef.toLowerCase().includes(q);
+        matchesSearch(q, row.fleetGroup) ||
+        matchesSearch(q, translateFleetGroup(row.fleetGroup, lang));
+      const matchesDevice = matchesSearch(q, row.deviceId);
+      const matchesInvoice = matchesSearch(q, row.invoiceRef);
       const matchesDate = row.date.includes(q);
       if (
         !matchesTrip &&
