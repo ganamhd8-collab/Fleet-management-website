@@ -42,8 +42,9 @@ export interface ResolvedService extends ServiceDefinition {
 }
 
 /**
- * Services temporarily hidden from the public website and portal UI.
- * Remove an ID from this set to re-enable it immediately without restoring code.
+ * Services temporarily hidden from the public marketing website (Landing & About pages).
+ * Authenticated portal users still keep full access to all subscribed services in `/portal`.
+ * Remove an ID from this set to re-enable it on the public website immediately.
  */
 export const HIDDEN_SERVICE_IDS: ReadonlySet<ServiceId> = new Set<ServiceId>(["gps"]);
 

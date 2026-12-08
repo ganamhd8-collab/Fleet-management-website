@@ -6,7 +6,7 @@ import PortalHeader from "@/components/portal/PortalHeader";
 import PortalLoadingSkeleton from "@/components/portal/PortalLoadingSkeleton";
 import ServiceCard from "@/components/portal/ServiceCard";
 import Reveal from "@/components/ui/Reveal";
-import { getVisibleServices, SERVICE_CATALOG } from "@/config/services";
+import { SERVICE_CATALOG } from "@/config/services";
 import { useAuth } from "@/providers/AuthProvider";
 import { useSubscription } from "@/providers/SubscriptionProvider";
 
@@ -38,7 +38,7 @@ export default function PortalPage() {
           role="list"
           className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4"
         >
-          {getVisibleServices(SERVICE_CATALOG).map((service, idx) => {
+          {SERVICE_CATALOG.map((service, idx) => {
             const dictItem = t.solutions.items.find(
               (item) => item.id === service.id
             );
