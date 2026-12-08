@@ -133,6 +133,11 @@ export interface MovingFuelVehicle {
   operatingHours: number;
   distance: number;
   fuel: number;
+  /** live data: refuels in the period and the figures day by day */
+  assignedDriver?: string;
+  refuelCount?: number;
+  totalRefueledLiters?: number;
+  daily?: { date: string; hours: number; km: number; fuel: number; refuels: number; refuelL: number }[];
 }
 
 export interface MovingFuelData {

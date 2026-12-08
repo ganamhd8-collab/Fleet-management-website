@@ -19,6 +19,7 @@ import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { IdleFuelVehicle } from '@/types';
 import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 export function IdleFuelView() {
   const { t } = useTranslation();
@@ -34,7 +35,7 @@ export function IdleFuelView() {
     const q = searchQuery.trim().toLowerCase();
     const list = data?.vehicles ?? [];
     if (!q) return list;
-    return list.filter((v) => v.vehicleNo.toLowerCase().includes(q));
+    return list.filter((v) => matchesSearch(q, v.vehicleNo));
   }, [data, searchQuery]);
 
   const highWasteCount = useMemo(

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Layers, Search, Truck, Wifi, WifiOff, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { matchesSearch } from '@/lib/search';
 
 export type VehicleScopeSelection =
   | { mode: 'all' }
@@ -100,9 +101,9 @@ export function VehicleScopeSelector({
     if (!q) return vehicles;
     return vehicles.filter(
       (v) =>
-        v.vehicleNo.toLowerCase().includes(q) ||
-        v.fleetGroup.toLowerCase().includes(q) ||
-        (v.assignedDriver?.toLowerCase().includes(q) ?? false)
+        matchesSearch(q, v.vehicleNo) ||
+        matchesSearch(q, v.fleetGroup) ||
+        matchesSearch(q, v.assignedDriver)
     );
   }, [vehicles, searchQuery]);
 

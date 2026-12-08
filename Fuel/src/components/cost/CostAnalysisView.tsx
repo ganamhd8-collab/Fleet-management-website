@@ -47,6 +47,7 @@ import { cn, formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { CostDayFigure, TimeSeriesDataPoint, VehicleCostEfficiencyRow } from '@/types';
 import { LIVE_DATA } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 10;
 
@@ -672,9 +673,9 @@ export function CostAnalysisView() {
     if (!q) return tableScopedVehicles;
     return tableScopedVehicles.filter(
       (v) =>
-        v.vehicleNo.toLowerCase().includes(q) ||
-        v.fleetGroup.toLowerCase().includes(q) ||
-        translateFleetGroup(v.fleetGroup, lang).toLowerCase().includes(q)
+        matchesSearch(q, v.vehicleNo) ||
+        matchesSearch(q, v.fleetGroup) ||
+        matchesSearch(q, translateFleetGroup(v.fleetGroup, lang))
     );
   }, [tableScopedVehicles, searchQuery, lang]);
 
