@@ -502,9 +502,9 @@
                     >
                       <div class="ts-device-lefticon has-map-icon">
                         <span
-                          class="ts-sidebar-egyptian-icon"
+                          class="ts-sidebar-egyptian-icon ts-sidebar-3d-icon"
                           :data-sidebar-vehicle-type="getResolvedVehicleCategory(vehicle)"
-                          v-html="getSidebarEgyptianIconSvg(vehicle)"
+                          v-html="getSidebar3dVehicleSvg(vehicle)"
                         ></span>
                         <span class="ts-device-status-dot"></span>
                       </div>
@@ -2383,6 +2383,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import tracksolidDeviceIcons from '../assets/tracksolid-device-icons.json';
 import { buildEgyptianVehicleSvg, normalizeEgyptianVehicleCategory } from '../utils/egyptianVehicleIcons.js';
+import { buildEgyptian3dSidebarSvg } from '../utils/egyptian3dSidebarIcons.js';
 import { parseTrackTimestampMs } from '../utils/gpsReportAnalytics.js';
 import GpsReportsCenter from '../components/GpsReportsCenter.vue';
 import 'leaflet/dist/leaflet.css';
@@ -5173,6 +5174,12 @@ function getSidebarEgyptianIconSvg(vehicle) {
   const category = getResolvedVehicleCategory(vehicle);
   const statusKey = getVehicleStatusIconKey(vehicle);
   return buildEgyptianVehicleSvg({ category, statusKey, heading: 0 }).svg;
+}
+
+function getSidebar3dVehicleSvg(vehicle) {
+  const category = getResolvedVehicleCategory(vehicle);
+  const hint = vehicle?.key || vehicle?.imei || category;
+  return buildEgyptian3dSidebarSvg(category, hint);
 }
 
 function handleLocateFromReports(vehicle) {
@@ -8500,15 +8507,16 @@ function exportCustomerVehiclesCsv() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
+  width: 38px;
   height: 34px;
 }
 .ts-sidebar-egyptian-icon :deep(svg) {
-  max-width: 30px;
-  max-height: 30px;
+  max-width: 38px;
+  max-height: 34px;
   width: auto;
   height: auto;
   display: block;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.16));
 }
 
 .ts-device-status-dot {
