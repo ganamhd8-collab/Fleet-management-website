@@ -31,28 +31,6 @@
             </span>
           </button>
         </div>
-
-        <!-- Transparent API Capability Notice -->
-        <div class="gps-rc-api-note">
-          <button type="button" class="gps-rc-api-toggle" @click="showApiCoverage = !showApiCoverage">
-            <span>{{ isRtl ? 'تغطية واجهة TrackSolid API' : 'TrackSolid API Coverage' }}</span>
-            <span>{{ showApiCoverage ? '−' : '+' }}</span>
-          </button>
-          <div v-if="showApiCoverage" class="gps-rc-api-details">
-            <p class="gps-rc-api-p">
-              <strong>{{ isRtl ? 'المدعوم فعليًا:' : 'Supported via live API:' }}</strong>
-              {{ isRtl
-                ? 'الموقع المباشر، سجل المسار التاريخي (حتى 7 أيام)، الرحلات، المسافات اليومية، التوقفات، السرعة، وجرد الحسابات والمركبات.'
-                : 'Live locations, historical GPS track (up to 7 days), trips, daily mileage, stops, speed profile, and account/device inventory.' }}
-            </p>
-            <p class="gps-rc-api-p">
-              <strong>{{ isRtl ? 'غير متاح في API الحالي:' : 'Not exposed by current API:' }}</strong>
-              {{ isRtl
-                ? 'تقارير سلوك القيادة (الفرملة المفاجئة)، دخول/خروج السياج الجغرافي، وسجل إنذارات الخادم لأكثر من 7 أيام (غير مفعلة في خادم API الحالي).'
-                : 'Harsh driving/G-sensor events, geofence entry/exit history, server alarm history, and multi-month server mileage (not exposed by current backend).' }}
-            </p>
-          </div>
-        </div>
       </div>
     </aside>
 
@@ -64,9 +42,9 @@
           <div class="gps-rc-header-title-row">
             <h1>{{ isRtl ? activeReportMeta.titleAr : activeReportMeta.titleEn }}</h1>
             <span class="gps-rc-source-pill">
-              {{ activeReportMeta.requiresTrack
-                ? (isRtl ? 'مصدر فعلي: سجل المسار التاريخي' : 'Live Source: Historical Track API')
-                : (isRtl ? 'مصدر فعلي: البيانات المباشرة' : 'Live Source: Real-Time Fleet API') }}
+              {{ activeReportMeta.isCalculated
+                ? (isRtl ? 'محسوب من نقاط مسار TrackSolid الفعلية' : 'Calculated from TrackSolid Track Telemetry')
+                : (isRtl ? 'بيانات مباشرة من TrackSolid Pro API' : 'Direct TrackSolid Pro API Data') }}
             </span>
           </div>
           <p class="gps-rc-header-desc">{{ isRtl ? activeReportMeta.descAr : activeReportMeta.descEn }}</p>
@@ -214,23 +192,23 @@
           <div class="gps-rc-kpi-grid">
             <div class="gps-rc-kpi-card">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'إجمالي المركبات' : 'Total Vehicles' }}</span>
-              <strong class="gps-rc-kpi-val">{{ fleetStatusSummary.total }}</strong>
+              <strong class="gps-rc-kpi-val">{{ hasLiveVehicles ? fleetStatusSummary.total : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-green">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'متحركة الآن' : 'Moving Now' }}</span>
-              <strong class="gps-rc-kpi-val">{{ fleetStatusSummary.moving }}</strong>
+              <strong class="gps-rc-kpi-val">{{ hasLiveVehicles ? fleetStatusSummary.moving : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-amber">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'متوقفة / خاملة' : 'Parked / Idle' }}</span>
-              <strong class="gps-rc-kpi-val">{{ fleetStatusSummary.stationary }}</strong>
+              <strong class="gps-rc-kpi-val">{{ hasLiveVehicles ? fleetStatusSummary.stationary : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-slate">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'غير متصلة' : 'Offline' }}</span>
-              <strong class="gps-rc-kpi-val">{{ fleetStatusSummary.offline }}</strong>
+              <strong class="gps-rc-kpi-val">{{ hasLiveVehicles ? fleetStatusSummary.offline : '—' }}</strong>
             </div>
           </div>
 
-          <div class="gps-rc-chart-card">
+          <div v-if="hasLiveVehicles" class="gps-rc-chart-card">
             <div class="gps-rc-card-head">
               <h3>{{ isRtl ? 'توزيع حالة الأسطول المباشرة' : 'Live Fleet Status Distribution' }}</h3>
             </div>
@@ -273,9 +251,9 @@
                     <td>
                       <span class="gps-rc-status-pill" :class="'st-' + v.stateClass">{{ v.stateLabel }}</span>
                     </td>
-                    <td dir="ltr">{{ v.speed }} km/h</td>
-                    <td dir="ltr">{{ v.fuelDisplay }}</td>
-                    <td dir="ltr">{{ v.gpsTime || '-' }}</td>
+                    <td dir="ltr">{{ v.speed !== null && v.speed !== undefined ? `${v.speed} km/h` : '—' }}</td>
+                    <td dir="ltr">{{ v.fuelDisplay || '—' }}</td>
+                    <td dir="ltr">{{ v.gpsTime || '—' }}</td>
                     <td>
                       <button type="button" class="gps-rc-link-btn" @click="$emit('locate-vehicle', v.rawVehicle)">
                         {{ isRtl ? 'عرض على الخريطة' : 'Locate' }}
@@ -298,19 +276,19 @@
           <div class="gps-rc-kpi-grid">
             <div class="gps-rc-kpi-card">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'عدد الرحلات' : 'Total Trips' }}</span>
-              <strong class="gps-rc-kpi-val">{{ analysis.summary.tripCount }}</strong>
+              <strong class="gps-rc-kpi-val">{{ trackDataReady ? analysis.summary.tripCount : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-blue">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'إجمالي المسافة' : 'Total Distance' }}</span>
-              <strong class="gps-rc-kpi-val" dir="ltr">{{ analysis.summary.totalDistanceKm }} km</strong>
+              <strong class="gps-rc-kpi-val" dir="ltr">{{ trackDataReady ? `${analysis.summary.totalDistanceKm} km` : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-green">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'وقت القيادة' : 'Driving Time' }}</span>
-              <strong class="gps-rc-kpi-val">{{ fmtDur(analysis.summary.totalDrivingSec) }}</strong>
+              <strong class="gps-rc-kpi-val">{{ trackDataReady ? fmtDur(analysis.summary.totalDrivingSec) : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-amber">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'أقصى سرعة' : 'Max Speed' }}</span>
-              <strong class="gps-rc-kpi-val" dir="ltr">{{ analysis.summary.maxSpeedKmh }} km/h</strong>
+              <strong class="gps-rc-kpi-val" dir="ltr">{{ trackDataReady ? `${analysis.summary.maxSpeedKmh} km/h` : '—' }}</strong>
             </div>
           </div>
 
@@ -375,21 +353,21 @@
           <div class="gps-rc-kpi-grid">
             <div class="gps-rc-kpi-card is-blue">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'إجمالي المسافة المقطوعة' : 'Total Distance' }}</span>
-              <strong class="gps-rc-kpi-val" dir="ltr">{{ analysis.summary.totalDistanceKm }} km</strong>
+              <strong class="gps-rc-kpi-val" dir="ltr">{{ trackDataReady ? `${analysis.summary.totalDistanceKm} km` : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'الأيام النشطة' : 'Active Days' }}</span>
-              <strong class="gps-rc-kpi-val">{{ analysis.dailyMileage.length }}</strong>
+              <strong class="gps-rc-kpi-val">{{ trackDataReady ? analysis.dailyMileage.length : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-green">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'متوسط المسافة اليومية' : 'Avg Daily Distance' }}</span>
               <strong class="gps-rc-kpi-val" dir="ltr">
-                {{ analysis.dailyMileage.length > 0 ? (analysis.summary.totalDistanceKm / analysis.dailyMileage.length).toFixed(2) : '0.00' }} km
+                {{ trackDataReady && analysis.dailyMileage.length > 0 ? `${(analysis.summary.totalDistanceKm / analysis.dailyMileage.length).toFixed(2)} km` : '—' }}
               </strong>
             </div>
             <div class="gps-rc-kpi-card is-amber">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'متوسط سرعة الحركة' : 'Avg Moving Speed' }}</span>
-              <strong class="gps-rc-kpi-val" dir="ltr">{{ analysis.summary.avgMovingSpeedKmh }} km/h</strong>
+              <strong class="gps-rc-kpi-val" dir="ltr">{{ trackDataReady ? `${analysis.summary.avgMovingSpeedKmh} km/h` : '—' }}</strong>
             </div>
           </div>
 
@@ -449,20 +427,20 @@
           <div class="gps-rc-kpi-grid">
             <div class="gps-rc-kpi-card">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'عدد التوقفات' : 'Total Stops' }}</span>
-              <strong class="gps-rc-kpi-val">{{ analysis.summary.stopCount }}</strong>
+              <strong class="gps-rc-kpi-val">{{ trackDataReady ? analysis.summary.stopCount : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-amber">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'إجمالي وقت التوقف' : 'Total Parked Time' }}</span>
-              <strong class="gps-rc-kpi-val">{{ fmtDur(totalStopsDurationSec) }}</strong>
+              <strong class="gps-rc-kpi-val">{{ trackDataReady ? fmtDur(totalStopsDurationSec) : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-blue">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'أطول توقف' : 'Longest Stop' }}</span>
-              <strong class="gps-rc-kpi-val">{{ fmtDur(longestStopSec) }}</strong>
+              <strong class="gps-rc-kpi-val">{{ trackDataReady ? fmtDur(longestStopSec) : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-slate">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'متوسط مدة التوقف' : 'Avg Stop Duration' }}</span>
               <strong class="gps-rc-kpi-val">
-                {{ analysis.stops.length > 0 ? fmtDur(totalStopsDurationSec / analysis.stops.length) : fmtDur(0) }}
+                {{ trackDataReady && analysis.stops.length > 0 ? fmtDur(totalStopsDurationSec / analysis.stops.length) : '—' }}
               </strong>
             </div>
           </div>
@@ -525,19 +503,19 @@
           <div class="gps-rc-kpi-grid">
             <div class="gps-rc-kpi-card is-amber">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'أقصى سرعة مسجلة' : 'Max Recorded Speed' }}</span>
-              <strong class="gps-rc-kpi-val" dir="ltr">{{ analysis.summary.maxSpeedKmh }} km/h</strong>
+              <strong class="gps-rc-kpi-val" dir="ltr">{{ trackDataReady ? `${analysis.summary.maxSpeedKmh} km/h` : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-blue">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'متوسط سرعة الحركة' : 'Avg Moving Speed' }}</span>
-              <strong class="gps-rc-kpi-val" dir="ltr">{{ analysis.summary.avgMovingSpeedKmh }} km/h</strong>
+              <strong class="gps-rc-kpi-val" dir="ltr">{{ trackDataReady ? `${analysis.summary.avgMovingSpeedKmh} km/h` : '—' }}</strong>
             </div>
-            <div class="gps-rc-kpi-card" :class="analysis.summary.overspeedCount > 0 ? 'is-red' : 'is-green'">
+            <div class="gps-rc-kpi-card" :class="trackDataReady && analysis.summary.overspeedCount > 0 ? 'is-red' : 'is-green'">
               <span class="gps-rc-kpi-label">{{ isRtl ? `تجاوزات السرعة (> ${speedLimitKmh})` : `Overspeed Events (> ${speedLimitKmh})` }}</span>
-              <strong class="gps-rc-kpi-val">{{ analysis.summary.overspeedCount }}</strong>
+              <strong class="gps-rc-kpi-val">{{ trackDataReady ? analysis.summary.overspeedCount : '—' }}</strong>
             </div>
             <div class="gps-rc-kpi-card is-slate">
               <span class="gps-rc-kpi-label">{{ isRtl ? 'إجمالي نقاط السرعة' : 'Speed Samples' }}</span>
-              <strong class="gps-rc-kpi-val">{{ analysis.summary.pointCount }}</strong>
+              <strong class="gps-rc-kpi-val">{{ trackDataReady ? analysis.summary.pointCount : '—' }}</strong>
             </div>
           </div>
 
@@ -756,6 +734,7 @@ const reportCategories = [
         descEn: 'Live operational overview of all tracked vehicles, speeds, fuel readings, and connection states.',
         descAr: 'نظرة تشغيلية مباشرة لجميع المركبات المتتبعة والسرعات وقراءات الوقود وحالات الاتصال.',
         requiresTrack: false,
+        isCalculated: false,
       },
     ],
   },
@@ -774,6 +753,7 @@ const reportCategories = [
         descEn: 'Segmented vehicle trips computed from real TrackSolid Pro GPS telemetry (start, end, distance, duration, speeds).',
         descAr: 'رحلات المركبة المستخرجة من بيانات التتبع الفعلية (البداية، النهاية، المسافة، المدة، والسرعات).',
         requiresTrack: true,
+        isCalculated: true,
       },
       {
         id: 'mileage',
@@ -785,6 +765,7 @@ const reportCategories = [
         descEn: 'Daily distance breakdown, driving vs. stopped time, and average moving speed from real GPS tracks.',
         descAr: 'تفصيل المسافات اليومية ووقت القيادة مقابل التوقف ومتوسط السرعة من مسارات GPS الفعلية.',
         requiresTrack: true,
+        isCalculated: true,
       },
     ],
   },
@@ -803,6 +784,7 @@ const reportCategories = [
         descEn: 'Every stationary/parked interval meeting your minimum stop threshold, with on-demand address lookup.',
         descAr: 'جميع فترات التوقف التي تتجاوز الحد المختار مع إمكانية استعلام العنوان عند الطلب.',
         requiresTrack: true,
+        isCalculated: true,
       },
       {
         id: 'speed',
@@ -814,6 +796,7 @@ const reportCategories = [
         descEn: 'Real GPS speed timeline and overspeed events exceeding your configured speed threshold.',
         descAr: 'المخطط الزمني للسرعة الفعلية وحوادث تجاوز حد السرعة المحدد.',
         requiresTrack: true,
+        isCalculated: true,
       },
     ],
   },
@@ -832,6 +815,7 @@ const reportCategories = [
         descEn: 'Full timestamped GPS coordinate, speed, and compass heading telemetry returned by TrackSolid Pro.',
         descAr: 'سجل الإحداثيات والسرعة والاتجاه بالتوقيت الفعلي من خادم TrackSolid Pro.',
         requiresTrack: true,
+        isCalculated: false,
       },
       {
         id: 'inventory',
@@ -843,6 +827,7 @@ const reportCategories = [
         descEn: 'Account hierarchy counts, device IMEIs, models, plates, activation and expiration dates.',
         descAr: 'ملخص الحسابات وأرقام IMEI والطرازات ولوحات المركبات وتواريخ التفعيل والانتهاء.',
         requiresTrack: false,
+        isCalculated: false,
       },
     ],
   },
@@ -850,7 +835,6 @@ const reportCategories = [
 
 const allReportsFlat = reportCategories.flatMap((c) => c.reports);
 const activeReportId = ref('fleet-status');
-const showApiCoverage = ref(false);
 
 const activeReportMeta = computed(
   () => allReportsFlat.find((r) => r.id === activeReportId.value) || allReportsFlat[0]
@@ -931,6 +915,9 @@ const filteredLiveVehicles = computed(() => {
     );
   });
 });
+
+const hasLiveVehicles = computed(() => props.vehicles.length > 0);
+const trackDataReady = computed(() => hasLoadedTrack.value && !trackError.value);
 
 const fleetStatusSummary = computed(() => {
   const list = props.vehicles;
@@ -1022,6 +1009,7 @@ async function loadTrackReport(forceRefresh = false) {
   } catch (err) {
     trackError.value = String(err?.message || 'Track request failed');
     rawTrackPoints.value = [];
+    hasLoadedTrack.value = false;
   } finally {
     trackLoading.value = false;
   }
@@ -1471,40 +1459,6 @@ onBeforeUnmount(() => {
 .gps-rc-item-meta {
   font-size: 11px;
   color: #64748b;
-}
-
-.gps-rc-api-note {
-  margin-top: 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 9px;
-  background: #f8fafc;
-  overflow: hidden;
-}
-
-.gps-rc-api-toggle {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 10px;
-  background: transparent;
-  border: none;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #334155;
-  cursor: pointer;
-}
-
-.gps-rc-api-details {
-  padding: 0 10px 10px;
-  border-top: 1px solid #e2e8f0;
-}
-
-.gps-rc-api-p {
-  margin: 8px 0 0;
-  font-size: 11px;
-  color: #475569;
-  line-height: 1.45;
 }
 
 .gps-rc-main {

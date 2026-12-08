@@ -5224,6 +5224,7 @@ const reportsCenterVehicles = computed(() => {
     const inv = getInventoryForImei(v.imei);
     const raw = getVehicleRaw(v);
     const plate = raw.plateNumber || raw.licensePlate || inv.plateNumber || '';
+    const hasSpeed = raw.speed !== undefined && raw.speed !== null && raw.speed !== '' && Number.isFinite(Number(raw.speed));
     return {
       key: v.key,
       imei: String(v.imei || ''),
@@ -5232,8 +5233,8 @@ const reportsCenterVehicles = computed(() => {
       accountName: getAccountDisplayName(v.marker?.options?.vehicleAccount || 'HK-Bus100', v.accountName),
       stateClass: getVehicleStateClass(v),
       stateLabel: getDrawerStateTitle(v),
-      speed: formatSpeedValue(getVehicleSpeedNum(v)),
-      fuelDisplay: '-',
+      speed: hasSpeed ? formatSpeedValue(Number(raw.speed)) : null,
+      fuelDisplay: '—',
       gpsTime: getVehicleGpsTime(v),
       model: inv.mcType || raw.mcType || '',
       activationTime: inv.activationTime || '',
