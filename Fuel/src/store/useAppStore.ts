@@ -113,11 +113,28 @@ function computeNotifications(
   leakIncidents: LeakIncidentRow[],
   refuelEvents: RefuelEventRow[]
 ): Record<NotificationSectionKey, number> {
+  // live data: the badges count what the pages show by default (this month), so a number never points at
+  // alerts that are not on the screen; older ones are still listed when earlier dates are picked
+  const recent = (iso: string | undefined) => !LIVE_DATA || !iso || localDay(iso) >= BADGE_FROM;
   return {
-    alerts: alerts.filter((a) => a.status === 'unacknowledged').length,
-    leaks: leakIncidents.filter((l) => l.resolutionStatus !== 'resolved').length,
-    refuels: refuelEvents.filter((r) => r.resolutionStatus !== 'resolved').length,
+    alerts: alerts.filter((a) => a.status === 'unacknowledged' && recent(a.timestamp)).length,
+    leaks: leakIncidents.filter((l) => l.resolutionStatus !== 'resolved' && recent(l.date || l.timestamp)).length,
+    refuels: refuelEvents.filter((r) => r.resolutionStatus !== 'resolved' && recent(r.date || r.timestamp)).length,
   };
+}
+
+/** live data: alerts in the header bell / side badges = unacknowledged ones from this date on */
+export const BADGE_FROM = DEFAULT_DATE_RANGE.start;
+export const isBadgeAlert = (a: AlertItem) =>
+  a.status === 'unacknowledged' && (!LIVE_DATA || !a.timestamp || localDay(a.timestamp) >= BADGE_FROM);
+
+/** 'YYYY-MM-DD' of a time in the browser's own time zone (a plain date stays as it is) */
+function localDay(iso: string): string {
+  if (iso.length <= 10) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 /**
