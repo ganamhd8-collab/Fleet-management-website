@@ -1,18 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Bus,
-  Car,
-  Check,
-  Gauge,
-  MapPin,
-  Plus,
-  Save,
-  Trash2,
-  Truck,
-  X,
-} from 'lucide-react';
+import { Bus, Car, Check, Gauge, MapPin, Plus, Save, Trash2, Truck, X } from 'lucide-react';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { Badge, Button, Card, Input, Select, Tabs } from '@/components/ui';
 import {
@@ -22,6 +11,7 @@ import {
   translateVehicleType,
 } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { LIVE_DATA } from '@/lib/liveDefaults';
 import type { FuelSensor, FuelTankConfig, VehicleProfile } from '@/types';
 
 const RAW_VEHICLE_TYPES = ['Truck', 'Van', 'Car', 'Bus'] as const;
@@ -92,22 +82,50 @@ export function VehicleFormPanel({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const vehicleTypeOptions = useMemo(
-    () => RAW_VEHICLE_TYPES.map((v) => ({ value: v, label: translateVehicleType(v, lang) })),
+    () =>
+      RAW_VEHICLE_TYPES.map((v) => ({
+        value: v,
+        label: translateVehicleType(v, lang),
+      })),
     [lang]
   );
 
   const mapIconOptions = useMemo(
-    () => RAW_MAP_ICONS.map((v) => ({ value: v, label: translateMapIcon(v, lang) })),
+    () =>
+      RAW_MAP_ICONS.map((v) => ({
+        value: v,
+        label: translateMapIcon(v, lang),
+      })),
     [lang]
   );
 
-  const fleetGroupOptions = useMemo(
-    () => RAW_FLEET_GROUPS.map((v) => ({ value: v, label: translateFleetGroup(v, lang) })),
-    [lang]
-  );
+  // live data: the vehicle's own group and driver (the sample lists are made-up names)
+  const fleetGroupOptions = useMemo(() => {
+    const groups: string[] = LIVE_DATA ? [] : [...RAW_FLEET_GROUPS];
+    if (profile.fleetGroup && !groups.includes(profile.fleetGroup))
+      groups.unshift(profile.fleetGroup);
+    return groups.map((v) => ({
+      value: v,
+      label: translateFleetGroup(v, lang),
+    }));
+  }, [lang, profile.fleetGroup]);
+  const driverList = useMemo(() => {
+    const list = LIVE_DATA ? [] : [...FLEET_DRIVERS];
+    if (profile.assignedDriver && !list.some((d) => d.name === profile.assignedDriver)) {
+      list.unshift({
+        name: profile.assignedDriver,
+        id: profile.driverId || '',
+      });
+    }
+    return list;
+  }, [profile.assignedDriver, profile.driverId]);
 
   const sensorTypeOptions = useMemo(
-    () => RAW_SENSOR_TYPES.map((v) => ({ value: v, label: translateSensorType(v, lang) })),
+    () =>
+      RAW_SENSOR_TYPES.map((v) => ({
+        value: v,
+        label: translateSensorType(v, lang),
+      })),
     [lang]
   );
 
@@ -128,7 +146,8 @@ export function VehicleFormPanel({
     const cleanPlate = draftProfile.vehicleNo.trim().toUpperCase();
     if (!cleanPlate) {
       nextErrors.vehicleNo = t.register.errors.vehicleNoRequired;
-    } else if (!/^[A-Z]{2}\d{2}[A-Z]{1,2}\d{4}$/.test(cleanPlate)) {
+    } else if (!LIVE_DATA && !/^[A-Z]{2}\d{2}[A-Z]{1,2}\d{4}$/.test(cleanPlate)) {
+      // (the sample data's plate format; real plates here are Egyptian, e.g. ١٣٧٥ جامبو)
       nextErrors.vehicleNo = t.register.errors.vehicleNoFormat;
     }
 
@@ -197,7 +216,7 @@ export function VehicleFormPanel({
   };
 
   const handleDriverChange = (driverName: string) => {
-    const found = FLEET_DRIVERS.find((d) => d.name === driverName);
+    const found = driverList.find((d) => d.name === driverName);
     setDraftProfile((prev) => ({
       ...prev,
       assignedDriver: driverName,
@@ -361,7 +380,10 @@ export function VehicleFormPanel({
                 required
                 value={draftProfile.vehicleType}
                 onChange={(e) =>
-                  setDraftProfile((prev) => ({ ...prev, vehicleType: e.target.value }))
+                  setDraftProfile((prev) => ({
+                    ...prev,
+                    vehicleType: e.target.value,
+                  }))
                 }
                 options={vehicleTypeOptions}
               />
@@ -371,7 +393,10 @@ export function VehicleFormPanel({
                   label={t.register.mapIconLabel}
                   value={draftProfile.mapIcon}
                   onChange={(e) =>
-                    setDraftProfile((prev) => ({ ...prev, mapIcon: e.target.value }))
+                    setDraftProfile((prev) => ({
+                      ...prev,
+                      mapIcon: e.target.value,
+                    }))
                   }
                   options={mapIconOptions}
                   wrapperClassName="flex-1"
@@ -384,7 +409,10 @@ export function VehicleFormPanel({
                 required
                 value={draftProfile.fleetGroup}
                 onChange={(e) =>
-                  setDraftProfile((prev) => ({ ...prev, fleetGroup: e.target.value }))
+                  setDraftProfile((prev) => ({
+                    ...prev,
+                    fleetGroup: e.target.value,
+                  }))
                 }
                 options={fleetGroupOptions}
               />
@@ -398,7 +426,10 @@ export function VehicleFormPanel({
                 value={draftProfile.deviceIMEI}
                 onChange={(e) => {
                   const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
-                  setDraftProfile((prev) => ({ ...prev, deviceIMEI: digitsOnly }));
+                  setDraftProfile((prev) => ({
+                    ...prev,
+                    deviceIMEI: digitsOnly,
+                  }));
                   setErrors((prev) => ({ ...prev, deviceIMEI: undefined }));
                 }}
                 error={errors.deviceIMEI}
@@ -409,9 +440,9 @@ export function VehicleFormPanel({
                 label={t.register.driverLabel}
                 value={draftProfile.assignedDriver}
                 onChange={(e) => handleDriverChange(e.target.value)}
-                options={FLEET_DRIVERS.map((d) => ({
+                options={driverList.map((d) => ({
                   value: d.name,
-                  label: `${d.name} (${d.id})`,
+                  label: d.id ? `${d.name} (${d.id})` : d.name,
                 }))}
                 helperText={`${t.register.linkedIdPrefix} ${draftProfile.driverId}`}
               />
@@ -442,7 +473,10 @@ export function VehicleFormPanel({
                             value={option}
                             checked={checked}
                             onChange={() =>
-                              setDraftTank((prev) => ({ ...prev, tankCount: option }))
+                              setDraftTank((prev) => ({
+                                ...prev,
+                                tankCount: option,
+                              }))
                             }
                             className="sr-only"
                           />
@@ -479,7 +513,10 @@ export function VehicleFormPanel({
                             value={option}
                             checked={checked}
                             onChange={() =>
-                              setDraftTank((prev) => ({ ...prev, tankShape: option }))
+                              setDraftTank((prev) => ({
+                                ...prev,
+                                tankShape: option,
+                              }))
                             }
                             className="sr-only"
                           />
@@ -503,7 +540,10 @@ export function VehicleFormPanel({
                   required
                   value={draftTank.length}
                   onChange={(e) => {
-                    setDraftTank((prev) => ({ ...prev, length: Number(e.target.value) }));
+                    setDraftTank((prev) => ({
+                      ...prev,
+                      length: Number(e.target.value),
+                    }));
                     setErrors((prev) => ({ ...prev, length: undefined }));
                   }}
                   error={errors.length}
@@ -518,7 +558,10 @@ export function VehicleFormPanel({
                   required
                   value={draftTank.width}
                   onChange={(e) => {
-                    setDraftTank((prev) => ({ ...prev, width: Number(e.target.value) }));
+                    setDraftTank((prev) => ({
+                      ...prev,
+                      width: Number(e.target.value),
+                    }));
                     setErrors((prev) => ({ ...prev, width: undefined }));
                   }}
                   error={errors.width}
@@ -533,7 +576,10 @@ export function VehicleFormPanel({
                   required
                   value={draftTank.totalVolume}
                   onChange={(e) => {
-                    setDraftTank((prev) => ({ ...prev, totalVolume: Number(e.target.value) }));
+                    setDraftTank((prev) => ({
+                      ...prev,
+                      totalVolume: Number(e.target.value),
+                    }));
                     setErrors((prev) => ({ ...prev, totalVolume: undefined }));
                   }}
                   error={errors.totalVolume}
@@ -599,9 +645,7 @@ export function VehicleFormPanel({
                           label={t.register.installedDateLabel}
                           type="date"
                           value={sensor.installedDate}
-                          onChange={(e) =>
-                            handleUpdateSensor(idx, 'installedDate', e.target.value)
-                          }
+                          onChange={(e) => handleUpdateSensor(idx, 'installedDate', e.target.value)}
                           wrapperClassName="sm:col-span-3"
                         />
 

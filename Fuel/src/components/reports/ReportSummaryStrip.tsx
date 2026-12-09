@@ -1,16 +1,7 @@
 'use client';
 
 import React from 'react';
-import {
-  AlertTriangle,
-  Banknote,
-  Droplets,
-  Flame,
-  Fuel,
-  Gauge,
-  Route,
-  Timer,
-} from 'lucide-react';
+import { AlertTriangle, Banknote, Droplets, Flame, Fuel, Gauge, Route, Timer } from 'lucide-react';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { formatEgp, formatNumber } from '@/lib/utils';
 
@@ -110,7 +101,8 @@ export function ReportSummaryStrip({ metrics }: ReportSummaryStripProps) {
           <Droplets className="h-4 w-4 shrink-0 text-royal" aria-hidden="true" />
         </div>
         <p className="mt-1.5 text-lg font-bold text-ink">
-          {formatNumber(metrics.refuelCount, 0)} {t.common.events}
+          {formatNumber(metrics.refuelCount, 0)}{' '}
+          {metrics.refuelCount === 1 && !isAr ? 'Event' : t.common.events}
         </p>
       </div>
 

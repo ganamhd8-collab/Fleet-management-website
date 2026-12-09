@@ -46,7 +46,13 @@ import { API_CONFIG, api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/lib/utils';
 import type { AlertItem, AlertType, TimeSeriesDataPoint } from '@/types';
-import { DEFAULT_DATE_RANGE, SNAPSHOT_TIME } from '@/lib/liveDefaults';
+import {
+  DEFAULT_DATE_RANGE,
+  SNAPSHOT_TIME,
+  LIVE_DATA,
+  daysBetween,
+  cairoTodayIso,
+} from '@/lib/liveDefaults';
 import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 20;
@@ -151,8 +157,10 @@ function formatExactTime(isoTimestamp: string, lang: Language): string {
 
 const ALERT_MESSAGES_AR: Record<string, string> = {
   'ALT-1001': 'تم رصد انخفاض غير طبيعي في الوقود بمقدار 28.4 لتر أثناء التوقف في مستودع بونه.',
-  'ALT-1031': 'انتهت صلاحية باقة بيانات شريحة SIM 8920-0145-8821 بتاريخ 31 مايو 2025. يلزم التجديد الفوري للحفاظ على اتصال GPS.',
-  'ALT-1032': 'وصلت شريحة SIM 8920-0145-7740 إلى 97% من حصة البيانات الشهرية (4.85 / 5.00 جيجابايت؛ المتبقي 154 ميجابايت).',
+  'ALT-1031':
+    'انتهت صلاحية باقة بيانات شريحة SIM 8920-0145-8821 بتاريخ 31 مايو 2025. يلزم التجديد الفوري للحفاظ على اتصال GPS.',
+  'ALT-1032':
+    'وصلت شريحة SIM 8920-0145-7740 إلى 97% من حصة البيانات الشهرية (4.85 / 5.00 جيجابايت؛ المتبقي 154 ميجابايت).',
   'ALT-1002': 'انخفض مستوى الخزان إلى 14% (المتبقي 21 لتر)، أقل من حد 20%.',
   'ALT-1003': 'تم التزود بـ +92.5 لتر في محطة HPCL الطريق السريع NH48.',
   'ALT-1004': 'وصل خزان الوقود إلى سعة 100% (300 لتر).',
@@ -182,16 +190,24 @@ const ALERT_MESSAGES_AR: Record<string, string> = {
   'ALT-1028': 'مستوى الخزان عند 19% (المتبقي 41 لتر) على مسار الشحن مانيسار.',
   'ALT-1029': 'تم التزود بـ +160.0 لتر في محطة HPCL طريق أودايبور.',
   'ALT-1030': 'وصل الخزان إلى سعة 100% (110 لتر).',
-  'ALT-1033': 'تنتهي باقة بيانات شريحة SIM 8920-0145-3319 خلال يومين (02 يونيو 2025). يُرجى جدولة التجديد لتجنّب انقطاع التتبع.',
-  'ALT-1034': 'استهلكت شريحة SIM 8920-0145-5512 نسبة 100% من سعة البيانات (2.00 / 2.00 جيجابايت). تم تقييد سرعة التتبع.',
+  'ALT-1033':
+    'تنتهي باقة بيانات شريحة SIM 8920-0145-3319 خلال يومين (02 يونيو 2025). يُرجى جدولة التجديد لتجنّب انقطاع التتبع.',
+  'ALT-1034':
+    'استهلكت شريحة SIM 8920-0145-5512 نسبة 100% من سعة البيانات (2.00 / 2.00 جيجابايت). تم تقييد سرعة التتبع.',
   'ALT-1035': 'تنتهي باقة بيانات شريحة SIM 8920-0145-4410 خلال 4 أيام (03 يونيو 2025).',
-  'ALT-1036': 'وصلت شريحة SIM 8920-0145-9024 إلى 90% من حصة البيانات الشهرية (1.80 / 2.00 جيجابايت؛ المتبقي 205 ميجابايت).',
-  'ALT-1037': 'باقة بيانات شريحة SIM 8920-0145-6192 تقترب من الانتهاء في 05 يونيو 2025 (التجديد قيد الانتظار).',
-  'ALT-1038': 'وصلت شريحة SIM 8920-0145-2287 إلى 86% من حصة البيانات الشهرية (4.30 / 5.00 جيجابايت؛ المتبقي 717 ميجابايت).',
+  'ALT-1036':
+    'وصلت شريحة SIM 8920-0145-9024 إلى 90% من حصة البيانات الشهرية (1.80 / 2.00 جيجابايت؛ المتبقي 205 ميجابايت).',
+  'ALT-1037':
+    'باقة بيانات شريحة SIM 8920-0145-6192 تقترب من الانتهاء في 05 يونيو 2025 (التجديد قيد الانتظار).',
+  'ALT-1038':
+    'وصلت شريحة SIM 8920-0145-2287 إلى 86% من حصة البيانات الشهرية (4.30 / 5.00 جيجابايت؛ المتبقي 717 ميجابايت).',
   'ALT-1039': 'تنتهي باقة بيانات شريحة SIM 8920-0145-7038 بتاريخ 01 يونيو 2025 (متبقي يوم واحد).',
-  'ALT-1040': 'وصلت شريحة SIM 8920-0145-1904 إلى 92% من حد البيانات الشهري (920 ميجابايت / 1.00 جيجابايت)؛ تم تفعيل باقة إضافية.',
-  'ALT-1041': 'تنتهي باقة بيانات شريحة SIM 8920-0145-8450 بتاريخ 04 يونيو 2025؛ تم التحقق من التجديد التلقائي.',
-  'ALT-1042': 'وصلت شريحة SIM 8920-0145-6671 إلى 85% من حصة البيانات الشهرية (1.70 / 2.00 جيجابايت؛ المتبقي 307 ميجابايت).',
+  'ALT-1040':
+    'وصلت شريحة SIM 8920-0145-1904 إلى 92% من حد البيانات الشهري (920 ميجابايت / 1.00 جيجابايت)؛ تم تفعيل باقة إضافية.',
+  'ALT-1041':
+    'تنتهي باقة بيانات شريحة SIM 8920-0145-8450 بتاريخ 04 يونيو 2025؛ تم التحقق من التجديد التلقائي.',
+  'ALT-1042':
+    'وصلت شريحة SIM 8920-0145-6671 إلى 85% من حصة البيانات الشهرية (1.70 / 2.00 جيجابايت؛ المتبقي 307 ميجابايت).',
 };
 
 function getAlertMessage(item: AlertItem, lang: Language): string {
@@ -205,7 +221,6 @@ function translateSeverity(severity: AlertItem['severity'], lang: Language): str
   if (severity === 'medium') return 'متوسطة';
   return 'منخفضة';
 }
-
 
 function filterAlertsList(
   alerts: AlertItem[],
@@ -225,8 +240,7 @@ function filterAlertsList(
     if (q) {
       const matchesVehicle = matchesSearch(q, item.vehicleNo);
       const matchesMessage =
-        matchesSearch(q, item.message) ||
-        matchesSearch(q, getAlertMessage(item, lang));
+        matchesSearch(q, item.message) || matchesSearch(q, getAlertMessage(item, lang));
       const matchesId = matchesSearch(q, item.id);
       if (!matchesVehicle && !matchesMessage && !matchesId) return false;
     }
@@ -413,7 +427,10 @@ export function AlertsView() {
       { value: 'sudden_decrease', label: t.alerts.types.sudden_decrease },
       { value: 'low_level', label: t.alerts.types.low_level },
       { value: 'refuel', label: t.alerts.types.refuel },
-      { value: 'mobile_plan_expiration', label: t.alerts.types.mobile_plan_expiration },
+      {
+        value: 'mobile_plan_expiration',
+        label: t.alerts.types.mobile_plan_expiration,
+      },
       { value: 'mobile_data_limit', label: t.alerts.types.mobile_data_limit },
     ],
     [t]
@@ -462,9 +479,7 @@ export function AlertsView() {
   );
 
   const handleAcknowledgeAllVisible = () => {
-    const unackIds = filteredAlerts
-      .filter((a) => a.status === 'unacknowledged')
-      .map((a) => a.id);
+    const unackIds = filteredAlerts.filter((a) => a.status === 'unacknowledged').map((a) => a.id);
     if (unackIds.length === 0) return;
 
     markAlertsAcknowledged(unackIds);
@@ -477,22 +492,11 @@ export function AlertsView() {
 
   // ---- Summary Cards derived data ----
   const cardScopedAlerts = useMemo(
-    () =>
-      filterAlertsList(
-        alerts,
-        cardDateRange,
-        'all',
-        cardStatusFilter,
-        cardSearchQuery,
-        lang
-      ),
+    () => filterAlertsList(alerts, cardDateRange, 'all', cardStatusFilter, cardSearchQuery, lang),
     [alerts, cardDateRange, cardStatusFilter, cardSearchQuery, lang]
   );
 
-  const cardCountsByType = useMemo(
-    () => computeCountsByType(cardScopedAlerts),
-    [cardScopedAlerts]
-  );
+  const cardCountsByType = useMemo(() => computeCountsByType(cardScopedAlerts), [cardScopedAlerts]);
 
   // ---- Figures derived data ----
   const figureFilteredAlerts = useMemo(
@@ -514,9 +518,16 @@ export function AlertsView() {
   );
 
   const alertTrendSeries = useMemo(() => {
-    const uniqueDates = Array.from(
-      new Set(figureFilteredAlerts.map((a) => a.timestamp.slice(0, 10)))
-    ).sort((a, b) => a.localeCompare(b));
+    // live data: every day of the chosen dates (days without alerts are 0, not skipped)
+    const today = cairoTodayIso();
+    const uniqueDates = LIVE_DATA
+      ? daysBetween(
+          figureDateRange.start,
+          figureDateRange.end && figureDateRange.end < today ? figureDateRange.end : today
+        )
+      : Array.from(new Set(figureFilteredAlerts.map((a) => a.timestamp.slice(0, 10)))).sort(
+          (a, b) => a.localeCompare(b)
+        );
 
     const series: Record<AlertType, TimeSeriesDataPoint[]> = {
       full_tank: [],
@@ -541,17 +552,20 @@ export function AlertsView() {
     });
 
     return series;
-  }, [figureFilteredAlerts]);
+  }, [figureFilteredAlerts, figureDateRange]);
 
   const visibleFigureTypes = useMemo<AlertType[]>(
-    () =>
-      figureTypeFilter === 'all' ? ALL_ALERT_TYPES : [figureTypeFilter as AlertType],
+    () => (figureTypeFilter === 'all' ? ALL_ALERT_TYPES : [figureTypeFilter as AlertType]),
     [figureTypeFilter]
   );
 
+  // (the alerts of the chosen dates, like the table - not of all time)
   const unacknowledgedCount = useMemo(
-    () => alerts.filter((a) => a.status === 'unacknowledged').length,
-    [alerts]
+    () =>
+      filterAlertsList(alerts, dateRange, 'all', 'all', '', lang).filter(
+        (a) => a.status === 'unacknowledged'
+      ).length,
+    [alerts, dateRange, lang]
   );
 
   // ---- Table derived data ----
@@ -774,9 +788,7 @@ export function AlertsView() {
             {row.type === 'sudden_decrease' && row.linkedLeakId ? (
               <Link
                 href={ROUTES.LEAK_REPORT}
-                onClick={() =>
-                  setFocusedRecord({ target: 'leak', id: row.linkedLeakId! })
-                }
+                onClick={() => setFocusedRecord({ target: 'leak', id: row.linkedLeakId! })}
                 className="inline-flex items-center gap-1 rounded-lg border border-danger/30 bg-danger-light/50 px-2.5 py-1 text-[11px] font-semibold text-danger-dark transition-colors hover:border-danger hover:bg-danger-light"
               >
                 <span>{isAr ? 'تقرير التسريبات' : 'Leak Report'}</span>
@@ -788,7 +800,10 @@ export function AlertsView() {
               <Link
                 href={ROUTES.REFUEL_REPORT}
                 onClick={() =>
-                  setFocusedRecord({ target: 'refuel', id: row.linkedRefuelId! })
+                  setFocusedRecord({
+                    target: 'refuel',
+                    id: row.linkedRefuelId!,
+                  })
                 }
                 className="inline-flex items-center gap-1 rounded-lg border border-ocean/30 bg-primary-50 px-2.5 py-1 text-[11px] font-semibold text-ocean-strong transition-colors hover:border-ocean hover:bg-primary-100"
               >
@@ -875,7 +890,9 @@ export function AlertsView() {
       <div className="space-y-4">
         <AlertFilterBar
           sectionLabel={isAr ? 'عناصر تحكم بطاقات الملخص' : 'Summary Cards Controls'}
-          ariaLabel={isAr ? 'فلاتر وتصدير بطاقات ملخص التنبيهات' : 'Alert summary cards filters and export'}
+          ariaLabel={
+            isAr ? 'فلاتر وتصدير بطاقات ملخص التنبيهات' : 'Alert summary cards filters and export'
+          }
           typeFilter={cardTypeFilter}
           onTypeChange={setCardTypeFilter}
           typeOptions={alertTypeOptions}
@@ -952,7 +969,9 @@ export function AlertsView() {
       <div className="space-y-4">
         <AlertFilterBar
           sectionLabel={isAr ? 'عناصر تحكم الرسوم البيانية' : 'Figures Controls'}
-          ariaLabel={isAr ? 'فلاتر وتصدير الرسوم البيانية للتنبيهات' : 'Alert figures filters and export'}
+          ariaLabel={
+            isAr ? 'فلاتر وتصدير الرسوم البيانية للتنبيهات' : 'Alert figures filters and export'
+          }
           typeFilter={figureTypeFilter}
           onTypeChange={setFigureTypeFilter}
           typeOptions={alertTypeOptions}
@@ -1040,9 +1059,7 @@ export function AlertsView() {
         {focusedAlertId ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ocean/30 bg-primary-50/70 px-4 py-2.5 text-xs text-ink">
             <span className="font-medium">
-              {isAr
-                ? `عرض التنبيه المرتبط: `
-                : `Viewing linked alert: `}
+              {isAr ? `عرض التنبيه المرتبط: ` : `Viewing linked alert: `}
               <strong className="font-mono text-ocean-strong">{focusedAlertId}</strong>
             </span>
             <button
@@ -1057,136 +1074,138 @@ export function AlertsView() {
         ) : null}
 
         <Card noPadding>
-        {loading ? (
-          <Skeleton variant="table-row" count={10} />
-        ) : error ? (
-          <ErrorState
-            title={t.alerts.loadError}
-            message={error}
-            onRetry={refetch}
-            className="border-0 shadow-none"
-          />
-        ) : (
-          <>
-            <div className="hidden md:block">
-              <DataTable
-                columns={columns}
-                data={paginatedAlerts}
-                rowKey={(row) => row.id}
-                rowClassName={(row) =>
-                  row.id === focusedAlertId
-                    ? 'bg-primary-50/85 ring-1 ring-inset ring-ocean/40'
-                    : row.status === 'unacknowledged'
-                      ? 'bg-primary-50/35'
-                      : ''
-                }
-                caption={t.alerts.title}
-                emptyMessage={t.alerts.emptyMessage}
-              />
-            </div>
-
-            <div className="divide-y divide-line/70 md:hidden">
-              {paginatedAlerts.length === 0 ? (
-                <EmptyState
-                  compact
-                  title={t.alerts.emptyTitle}
-                  message={t.alerts.emptyMessage}
+          {loading ? (
+            <Skeleton variant="table-row" count={10} />
+          ) : error ? (
+            <ErrorState
+              title={t.alerts.loadError}
+              message={error}
+              onRetry={refetch}
+              className="border-0 shadow-none"
+            />
+          ) : (
+            <>
+              <div className="hidden md:block">
+                <DataTable
+                  columns={columns}
+                  data={paginatedAlerts}
+                  rowKey={(row) => row.id}
+                  rowClassName={(row) =>
+                    row.id === focusedAlertId
+                      ? 'bg-primary-50/85 ring-1 ring-inset ring-ocean/40'
+                      : row.status === 'unacknowledged'
+                        ? 'bg-primary-50/35'
+                        : ''
+                  }
+                  caption={t.alerts.title}
+                  emptyMessage={t.alerts.emptyMessage}
                 />
-              ) : (
-                paginatedAlerts.map((item) => {
-                  const visual = ALERT_VISUALS[item.type];
-                  return (
-                    <div
-                      key={item.id}
-                      className={cn(
-                        'space-y-2.5 p-4',
-                        item.id === focusedAlertId
-                          ? 'bg-primary-50/85 ring-1 ring-inset ring-ocean/40'
-                          : item.status === 'unacknowledged' && 'bg-primary-50/30'
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge variant={visual.variant} icon={visual.icon} size="sm">
-                          {t.alerts.types[item.type]}
-                        </Badge>
-                        <span className="font-mono text-xs font-bold text-ink">
-                          {item.vehicleNo}
-                        </span>
-                      </div>
+              </div>
 
-                      <p className="text-xs leading-relaxed text-ink">
-                        {getAlertMessage(item, lang)}
-                      </p>
+              <div className="divide-y divide-line/70 md:hidden">
+                {paginatedAlerts.length === 0 ? (
+                  <EmptyState compact title={t.alerts.emptyTitle} message={t.alerts.emptyMessage} />
+                ) : (
+                  paginatedAlerts.map((item) => {
+                    const visual = ALERT_VISUALS[item.type];
+                    return (
+                      <div
+                        key={item.id}
+                        className={cn(
+                          'space-y-2.5 p-4',
+                          item.id === focusedAlertId
+                            ? 'bg-primary-50/85 ring-1 ring-inset ring-ocean/40'
+                            : item.status === 'unacknowledged' && 'bg-primary-50/30'
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant={visual.variant} icon={visual.icon} size="sm">
+                            {t.alerts.types[item.type]}
+                          </Badge>
+                          <span className="font-mono text-xs font-bold text-ink">
+                            {item.vehicleNo}
+                          </span>
+                        </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <span className="text-[11px] text-ink-muted">
-                          {formatRelativeTime(item.timestamp, lang)} &middot;{' '}
-                          {formatExactTime(item.timestamp, lang)}
-                        </span>
+                        <p className="text-xs leading-relaxed text-ink">
+                          {getAlertMessage(item, lang)}
+                        </p>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          {item.type === 'sudden_decrease' && item.linkedLeakId ? (
-                            <Link
-                              href={ROUTES.LEAK_REPORT}
-                              onClick={() =>
-                                setFocusedRecord({ target: 'leak', id: item.linkedLeakId! })
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-danger/30 bg-danger-light/50 px-2.5 py-1 text-[11px] font-semibold text-danger-dark transition-colors hover:border-danger hover:bg-danger-light"
-                            >
-                              <span>{isAr ? 'تقرير التسريبات' : 'Leak Report'}</span>
-                              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            </Link>
-                          ) : null}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] text-ink-muted">
+                            {formatRelativeTime(item.timestamp, lang)} &middot;{' '}
+                            {formatExactTime(item.timestamp, lang)}
+                          </span>
 
-                          {item.type === 'refuel' && item.linkedRefuelId ? (
-                            <Link
-                              href={ROUTES.REFUEL_REPORT}
-                              onClick={() =>
-                                setFocusedRecord({ target: 'refuel', id: item.linkedRefuelId! })
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-ocean/30 bg-primary-50 px-2.5 py-1 text-[11px] font-semibold text-ocean-strong transition-colors hover:border-ocean hover:bg-primary-100"
-                            >
-                              <span>{isAr ? 'تقرير التزود' : 'Refuel Report'}</span>
-                              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            </Link>
-                          ) : null}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {item.type === 'sudden_decrease' && item.linkedLeakId ? (
+                              <Link
+                                href={ROUTES.LEAK_REPORT}
+                                onClick={() =>
+                                  setFocusedRecord({
+                                    target: 'leak',
+                                    id: item.linkedLeakId!,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-danger/30 bg-danger-light/50 px-2.5 py-1 text-[11px] font-semibold text-danger-dark transition-colors hover:border-danger hover:bg-danger-light"
+                              >
+                                <span>{isAr ? 'تقرير التسريبات' : 'Leak Report'}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              </Link>
+                            ) : null}
 
-                          {item.status === 'unacknowledged' ? (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => handleAcknowledge(item.id, item.vehicleNo)}
-                              leftIcon={<Check className="h-3.5 w-3.5" />}
-                            >
-                              {t.alerts.acknowledge}
-                            </Button>
-                          ) : (
-                            <Badge variant="neutral" size="sm">
-                              {t.alerts.acknowledged}
-                            </Badge>
-                          )}
+                            {item.type === 'refuel' && item.linkedRefuelId ? (
+                              <Link
+                                href={ROUTES.REFUEL_REPORT}
+                                onClick={() =>
+                                  setFocusedRecord({
+                                    target: 'refuel',
+                                    id: item.linkedRefuelId!,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-ocean/30 bg-primary-50 px-2.5 py-1 text-[11px] font-semibold text-ocean-strong transition-colors hover:border-ocean hover:bg-primary-100"
+                              >
+                                <span>{isAr ? 'تقرير التزود' : 'Refuel Report'}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              </Link>
+                            ) : null}
+
+                            {item.status === 'unacknowledged' ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => handleAcknowledge(item.id, item.vehicleNo)}
+                                leftIcon={<Check className="h-3.5 w-3.5" />}
+                              >
+                                {t.alerts.acknowledge}
+                              </Button>
+                            ) : (
+                              <Badge variant="neutral" size="sm">
+                                {t.alerts.acknowledged}
+                              </Badge>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </>
-        )}
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
 
-        {!loading && !error && filteredAlerts.length > 0 ? (
-          <Card.Footer className="bg-offwhite/60">
-            <Pagination
-              currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={filteredAlerts.length}
-              pageSize={PAGE_SIZE}
-              onPageChange={setCurrentPage}
-              className="w-full"
-            />
-          </Card.Footer>
-        ) : null}
+          {!loading && !error && filteredAlerts.length > 0 ? (
+            <Card.Footer className="bg-offwhite/60">
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={filteredAlerts.length}
+                pageSize={PAGE_SIZE}
+                onPageChange={setCurrentPage}
+                className="w-full"
+              />
+            </Card.Footer>
+          ) : null}
         </Card>
       </div>
     </div>

@@ -52,7 +52,7 @@ import { formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import type { LeakIncidentRow, LeakResolutionStatus, TimeSeriesDataPoint } from '@/types';
-import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
+import { DEFAULT_DATE_RANGE, LIVE_DATA, daysBetween, cairoTodayIso } from '@/lib/liveDefaults';
 import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 10;
@@ -97,9 +97,7 @@ function buildLeakVehicleOptions(
   lang: Language
 ): SelectOption[] {
   const pool =
-    selectedGroup === 'all'
-      ? incidents
-      : incidents.filter((r) => r.fleetGroup === selectedGroup);
+    selectedGroup === 'all' ? incidents : incidents.filter((r) => r.fleetGroup === selectedGroup);
   const names = Array.from(new Set(pool.map((r) => r.vehicleNo))).sort();
   return [
     {
@@ -301,9 +299,7 @@ function LeakFilterExportBar({
         <Input
           aria-label={isAr ? 'بحث في حوادث التسريب' : 'Search leak incidents'}
           placeholder={
-            isAr
-              ? 'ابحث بالمركبة أو الموقع أو الملاحظات...'
-              : 'Search vehicle, location, notes...'
+            isAr ? 'ابحث بالمركبة أو الموقع أو الملاحظات...' : 'Search vehicle, location, notes...'
           }
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
@@ -391,9 +387,15 @@ export function LeakReportView() {
 
   const leakLevelOptions = useMemo<SelectOption[]>(
     () => [
-      { value: 'all', label: isAr ? 'جميع مستويات التسريب' : 'All Leak Levels' },
+      {
+        value: 'all',
+        label: isAr ? 'جميع مستويات التسريب' : 'All Leak Levels',
+      },
       { value: 'high', label: isAr ? 'مستوى تسريب مرتفع' : 'High Leak Level' },
-      { value: 'medium', label: isAr ? 'مستوى تسريب متوسط' : 'Medium Leak Level' },
+      {
+        value: 'medium',
+        label: isAr ? 'مستوى تسريب متوسط' : 'Medium Leak Level',
+      },
       { value: 'low', label: isAr ? 'مستوى تسريب منخفض' : 'Low Leak Level' },
     ],
     [isAr]
@@ -402,8 +404,14 @@ export function LeakReportView() {
   const statusOptions = useMemo<SelectOption[]>(
     () => [
       { value: 'all', label: isAr ? 'جميع الحالات' : 'All Statuses' },
-      { value: 'active', label: isAr ? 'نشط / غير معالَج' : 'Active / Unresolved' },
-      { value: 'unresolved', label: isAr ? 'غير معالَج فقط' : 'Unresolved Only' },
+      {
+        value: 'active',
+        label: isAr ? 'نشط / غير معالَج' : 'Active / Unresolved',
+      },
+      {
+        value: 'unresolved',
+        label: isAr ? 'غير معالَج فقط' : 'Unresolved Only',
+      },
       { value: 'investigating', label: isAr ? 'قيد التحقيق' : 'Investigating' },
       { value: 'resolved', label: isAr ? 'تمت المعالجة' : 'Resolved' },
     ],
@@ -433,8 +441,7 @@ export function LeakReportView() {
       {
         key: 'severity',
         header: isAr ? 'مستوى التسريب' : 'Leak Level',
-        format: (val) =>
-          isAr ? translateLeakLevel(String(val), true) : String(val).toUpperCase(),
+        format: (val) => (isAr ? translateLeakLevel(String(val), true) : String(val).toUpperCase()),
       },
       {
         key: 'dropRateLitersPerMin',
@@ -502,25 +509,14 @@ export function LeakReportView() {
         cardSearch,
         lang
       ),
-    [
-      incidents,
-      cardDateRange,
-      cardSeverity,
-      cardStatus,
-      cardGroup,
-      cardVehicle,
-      cardSearch,
-      lang,
-    ]
+    [incidents, cardDateRange, cardSeverity, cardStatus, cardGroup, cardVehicle, cardSearch, lang]
   );
 
   const kpis = useMemo(() => {
     const totalLeakedVolume = cardRows.reduce((sum, r) => sum + r.volumeLostLiters, 0);
     const totalEvents = cardRows.length;
     const totalLeakCostEgp = cardRows.reduce((sum, r) => sum + r.estimatedLossEgp, 0);
-    const activeUnresolvedCount = cardRows.filter(
-      (r) => r.resolutionStatus !== 'resolved'
-    ).length;
+    const activeUnresolvedCount = cardRows.filter((r) => r.resolutionStatus !== 'resolved').length;
     const highSeverityCount = cardRows.filter((r) => r.severity === 'high').length;
 
     return {
@@ -572,7 +568,12 @@ export function LeakReportView() {
   const chartSeries = useMemo(() => {
     const byDate = new Map<
       string,
-      { date: string; volumeLostLiters: number; costEgp: number; events: number }
+      {
+        date: string;
+        volumeLostLiters: number;
+        costEgp: number;
+        events: number;
+      }
     >();
     for (const row of figureRows) {
       const existing = byDate.get(row.date) ?? {
@@ -587,6 +588,20 @@ export function LeakReportView() {
       byDate.set(row.date, existing);
     }
 
+    // days without an event are 0 (else the line joins the event days as if every day had them)
+    if (LIVE_DATA) {
+      const today = cairoTodayIso();
+      const end = figureDateRange.end && figureDateRange.end < today ? figureDateRange.end : today;
+      for (const day of daysBetween(figureDateRange.start, end)) {
+        if (!byDate.has(day))
+          byDate.set(day, {
+            date: day,
+            volumeLostLiters: 0,
+            costEgp: 0,
+            events: 0,
+          });
+      }
+    }
     const sorted = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
     const volume: TimeSeriesDataPoint[] = sorted.map((d) => ({
       date: d.date,
@@ -602,7 +617,7 @@ export function LeakReportView() {
     }));
 
     return { volume, events, cost };
-  }, [figureRows]);
+  }, [figureRows, figureDateRange]);
 
   // ---- Table Derived Data ----
   const tableVehicleOptions = useMemo(
@@ -828,8 +843,7 @@ export function LeakReportView() {
         sortable: true,
         render: (val) => {
           const sev = String(val);
-          const variant =
-            sev === 'high' ? 'danger' : sev === 'medium' ? 'warning' : 'info';
+          const variant = sev === 'high' ? 'danger' : sev === 'medium' ? 'warning' : 'info';
           return (
             <Badge variant={variant} size="sm" dot pulse={sev === 'high'}>
               {translateLeakLevel(sev, isAr)}
@@ -903,9 +917,7 @@ export function LeakReportView() {
                     );
                   }}
                   aria-label={
-                    isAr
-                      ? `مراجعة حادثة التسريب ${row.id}`
-                      : `Acknowledge leak incident ${row.id}`
+                    isAr ? `مراجعة حادثة التسريب ${row.id}` : `Acknowledge leak incident ${row.id}`
                   }
                   className="h-4 w-4 cursor-pointer rounded border-line text-ocean-strong accent-ocean-strong focus:ring-2 focus:ring-ocean focus:ring-offset-1"
                 />
@@ -925,7 +937,10 @@ export function LeakReportView() {
                   <Link
                     href={ROUTES.ALERTS}
                     onClick={() =>
-                      setFocusedRecord({ target: 'alert', id: row.linkedAlertId! })
+                      setFocusedRecord({
+                        target: 'alert',
+                        id: row.linkedAlertId!,
+                      })
                     }
                     className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-ocean-strong transition-colors hover:text-royal hover:underline"
                   >
@@ -985,8 +1000,8 @@ export function LeakReportView() {
         <h2 className="text-xl font-bold text-ink">{t.nav.leakReport}</h2>
         <p className="mt-1 text-sm text-ink-muted">
           {isAr
-            ? 'مراقبة تسريبات الوقود المشتبه بها والسحب غير المصرح به المكتشف عبر القواعد التلقائية ونماذج الذكاء الاصطناعي، مع تقدير الخسارة بالجنيه المصري ومتابعة المعالجة.'
-            : 'Monitor suspected fuel leaks and unauthorized drains detected by rule-based thresholds and ML sidecar models, with estimated EGP loss and resolution tracking.'}
+            ? 'نقص الوقود الذي رصدته فحوص نظام مراقبة الوقود (كل حالة تُثبت بمقارنة القياس مع بيانات GPS والمحرك قبل إرسالها)، مع تقدير الخسارة بالجنيه المصري ومتابعة المعالجة.'
+            : "Fuel losses found by the fuel monitor's checks (each one proven against the GPS and engine data before it is reported), with estimated EGP loss and resolution tracking."}
         </p>
       </div>
 

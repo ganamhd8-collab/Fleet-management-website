@@ -1292,8 +1292,8 @@ export function CostAnalysisView() {
               </div>
               <p className="mt-0.5 text-xs text-ink-muted">
                 {isAr
-                  ? `إجمالي تكلفة التزود، تكلفة الوقود المستهلك، التكلفة لكل كم (المستهدف ${currencyUnit} ${targetCostPerKm.toFixed(2)}${perKmUnit})، التكلفة لكل ساعة تشغيل (المستهدف ${currencyUnit} ${targetCostPerHour.toFixed(2)}${perHrUnit})، وهدر التوقف (${formatEgp(tableTotals.totalIdleWasteEgp, 0, lang)} إجمالي) والوفورات الممكنة لكل مركبة.`
-                  : `Total refueling cost, total fuel consumed cost, cost per kilometer (target ${currencyUnit} ${targetCostPerKm.toFixed(2)}${perKmUnit}), cost per operating hour (target ${currencyUnit} ${targetCostPerHour.toFixed(2)}${perHrUnit}), idle fuel waste (${formatEgp(tableTotals.totalIdleWasteEgp, 0, lang)} total), and recoverable savings per vehicle.`}
+                  ? `إجمالي تكلفة التزود، تكلفة الوقود المستهلك، التكلفة لكل كم (متوسط العام ${currencyUnit} ${targetCostPerKm.toFixed(2)}${perKmUnit})، التكلفة لكل ساعة تشغيل (متوسط العام ${currencyUnit} ${targetCostPerHour.toFixed(2)}${perHrUnit})، وهدر التوقف (${formatEgp(tableTotals.totalIdleWasteEgp, 0, lang)} إجمالي) والوفورات الممكنة لكل مركبة.`
+                  : `Total refueling cost, total fuel consumed cost, cost per kilometer (year average ${currencyUnit} ${targetCostPerKm.toFixed(2)}${perKmUnit}), cost per operating hour (year average ${currencyUnit} ${targetCostPerHour.toFixed(2)}${perHrUnit}), idle fuel waste (${formatEgp(tableTotals.totalIdleWasteEgp, 0, lang)} total), and recoverable savings per vehicle.`}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-3">

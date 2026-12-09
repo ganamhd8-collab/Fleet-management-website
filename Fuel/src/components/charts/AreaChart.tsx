@@ -98,11 +98,7 @@ function formatFullDateLabel(isoDate: string, lang: Language): string {
   }
 }
 
-function formatYAxisTick(
-  value: number,
-  valueType: AreaChartValueType,
-  lang: Language
-): string {
+function formatYAxisTick(value: number, valueType: AreaChartValueType, lang: Language): string {
   const isAr = lang === 'ar';
   const egp = isAr ? 'ج.م' : 'EGP';
   const kSuffix = isAr ? 'ألف' : 'k';
@@ -115,7 +111,7 @@ function formatYAxisTick(
   if (valueType === 'egp') {
     if (value >= 1000000) return `${egp} ${(value / 1000000).toFixed(1)}${mSuffix}`;
     if (value >= 1000) return `${egp} ${(value / 1000).toFixed(1)}${kSuffix}`;
-    return `${egp} ${Math.round(value)}`;
+    return `${egp} ${smallTick(value)}`;
   }
   if (valueType === 'egpPerKm') {
     return `${egp} ${value.toFixed(2)}`;
@@ -128,10 +124,16 @@ function formatYAxisTick(
   }
   if (valueType === 'hours') {
     if (value >= 1000) return `${(value / 1000).toFixed(1)}${kSuffix}`;
-    return isAr ? `${Math.round(value)} س` : `${Math.round(value)}h`;
+    return isAr ? `${smallTick(value)} س` : `${smallTick(value)}h`;
   }
   if (value >= 1000) return `${(value / 1000).toFixed(1)}${kSuffix}`;
-  return String(Math.round(value));
+  return smallTick(value);
+}
+
+/** Small axis values keep their decimals (a 0-1 count axis showed "0, 0, 1, 1, 1" from rounding 0.25 steps). */
+function smallTick(value: number): string {
+  if (Number.isInteger(value) || Math.abs(value) >= 10) return String(Math.round(value));
+  return String(Number(value.toFixed(2)));
 }
 
 function formatValueWithUnit(
@@ -147,13 +149,9 @@ function formatValueWithUnit(
     case 'egp':
       return formatEgp(value, 0, lang);
     case 'egpPerKm':
-      return isAr
-        ? `ج.م ${value.toFixed(2)}/كم`
-        : `EGP ${value.toFixed(2)}/km`;
+      return isAr ? `ج.م ${value.toFixed(2)}/كم` : `EGP ${value.toFixed(2)}/km`;
     case 'egpPerHr':
-      return isAr
-        ? `ج.م ${value.toFixed(2)}/ساعة`
-        : `EGP ${value.toFixed(2)}/hr`;
+      return isAr ? `ج.م ${value.toFixed(2)}/ساعة` : `EGP ${value.toFixed(2)}/hr`;
     case 'liters':
       return `${formatNumber(value)} ${units.ltr}`;
     case 'hours':
@@ -295,11 +293,7 @@ export function AreaChart({
           : undefined
       }
       loading={loading}
-      ariaLabel={
-        showTimeframeToggle
-          ? `${title} (${activeTimeframeLabel})`
-          : title
-      }
+      ariaLabel={showTimeframeToggle ? `${title} (${activeTimeframeLabel})` : title}
       className={className}
     >
       <div dir="ltr" className="w-full">
@@ -342,7 +336,12 @@ export function AreaChart({
               strokeWidth={2.5}
               fillOpacity={1}
               fill={`url(#${gradientId})`}
-              activeDot={{ r: 5, strokeWidth: 2, stroke: '#FFFFFF', fill: color }}
+              activeDot={{
+                r: 5,
+                strokeWidth: 2,
+                stroke: '#FFFFFF',
+                fill: color,
+              }}
             />
           </RechartsAreaChart>
         </ResponsiveContainer>
