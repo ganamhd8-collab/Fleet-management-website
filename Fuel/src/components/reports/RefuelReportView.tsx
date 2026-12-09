@@ -230,6 +230,7 @@ function RefuelFilterExportBar({
             }
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            vehicleSuggestions
             leftIcon={<Search className="h-4 w-4" />}
             wrapperClassName="w-full sm:w-56"
           />

@@ -244,6 +244,7 @@ function AnnualFilterExportBar({
             }
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            vehicleSuggestions
             leftIcon={<Search className="h-4 w-4" />}
             wrapperClassName="w-full sm:w-56"
           />
@@ -1043,6 +1044,7 @@ export function AnnualReportView() {
             }
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            vehicleSuggestions
             leftIcon={<Search className="h-4 w-4" />}
             wrapperClassName="w-full sm:w-56"
           />

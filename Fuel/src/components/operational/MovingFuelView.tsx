@@ -1428,6 +1428,7 @@ export function MovingFuelView() {
                   placeholder={t.fuelConsumption.searchPlaceholder}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  vehicleSuggestions
                   leftIcon={<Search className="h-4 w-4" />}
                   wrapperClassName="w-full sm:w-52"
                 />
