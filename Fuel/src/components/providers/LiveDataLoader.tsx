@@ -21,6 +21,11 @@ export function LiveDataLoader() {
           list.forEach((p) => registerVehicleAliases(p.vehicleNo, p.assignedDriver, p.deviceIMEI, p.driverId))
         )
         .catch(() => undefined);
+      // (the driver rate report has always named the driver, also on a server not yet updated)
+      api
+        .getDriverRateReport()
+        .then((rows) => rows.forEach((r) => registerVehicleAliases(r.vehicleNo, r.driverName, r.driverId)))
+        .catch(() => undefined);
     };
     run();
     const t = setInterval(run, 60_000);

@@ -244,6 +244,7 @@ export function ObjectRegisterView() {
                   placeholder={t.register.searchPlaceholder}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  vehicleSuggestions
                   leftIcon={<Search className="h-4 w-4" />}
                 />
               </div>

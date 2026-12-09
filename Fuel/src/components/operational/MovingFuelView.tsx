@@ -34,6 +34,7 @@ import {
   getDefaultTodayPeriod,
   toast,
   type DataTableColumn,
+  type MetricCardTrend,
   type SelectOption,
 } from '@/components/ui';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
@@ -297,6 +298,16 @@ function buildMetricTrendSeries(
   };
 }
 
+/** The period of the same length just before [start, end] ('yyyy-MM-ddTHH:mm' local times). */
+function previousPeriod(start: string, end: string): [string, string] | null {
+  const s = parseISO(start);
+  const e = parseISO(end);
+  if (!isValid(s) || !isValid(e) || e <= s) return null;
+  const ms = e.getTime() - s.getTime();
+  const fmt = (d: Date) => format(d, "yyyy-MM-dd'T'HH:mm");
+  return [fmt(new Date(s.getTime() - ms - 60_000)), fmt(new Date(s.getTime() - 60_000))];
+}
+
 /** Live data: the real figures of the chosen vehicles, one point per day (per month past 62 days). */
 function buildLiveMetricTrendSeries(rows: MovingVehicleRow[]): MetricTrendSeries {
   type B = { hours: number; km: number; fuel: number; refuels: number; refuelL: number };
@@ -536,6 +547,13 @@ export function MovingFuelView() {
     [cardStartDateTime, cardEndDateTime]
   );
 
+  // ---- The same-length period just before (for the cards' "vs previous period", live data only) ----
+  const prevCardPeriod = useMemo(() => previousPeriod(cardStartDateTime, cardEndDateTime), [cardStartDateTime, cardEndDateTime]);
+  const { data: prevCardData } = useSimulatedFetch(
+    () => (LIVE_DATA && prevCardPeriod ? fetchPeriodSnapshot(prevCardPeriod[0], prevCardPeriod[1]) : Promise.resolve(null)),
+    [prevCardPeriod?.[0], prevCardPeriod?.[1]]
+  );
+
   // ---- Independent data fetch for Trend Figures ----
   const {
     data: chartData,
@@ -636,6 +654,42 @@ export function MovingFuelView() {
       activeVehiclesLabel: `${cardScopedRows.length} / ${cardData.totalActiveVehicles}`,
     };
   }, [cardData, cardAllRows, cardScopedRows, cardGroup, cardVehicle]);
+
+  // real change vs the previous period of the same length (no badge when there is nothing to compare with)
+  const cardTrends = useMemo(() => {
+    const none = {} as Record<string, MetricCardTrend | undefined>;
+    if (!LIVE_DATA || !prevCardData) return none;
+    const prev = buildMovingRows(prevCardData).filter(
+      (row) => (cardGroup === 'all' || row.fleetGroup === cardGroup) && (cardVehicle === 'all' || row.vehicleNo === cardVehicle)
+    );
+    const sum = (f: (r: MovingVehicleRow) => number) => prev.reduce((acc, r) => acc + f(r), 0);
+    const p = {
+      operatingHours: sum((r) => r.operatingHours),
+      distance: sum((r) => r.distance),
+      fuel: sum((r) => r.fuel),
+      refuelCount: sum((r) => r.refuelCount),
+      totalRefueledLiters: sum((r) => r.totalRefueledLiters),
+    };
+    const pKmL = p.fuel > 0 ? p.distance / p.fuel : 0;
+    const pL100 = p.distance > 0 ? (p.fuel / p.distance) * 100 : 0;
+    const label = lang === 'ar' ? 'عن الفترة السابقة' : 'vs previous period';
+    const mk = (now: number, before: number): MetricCardTrend | undefined => {
+      if (!(before > 0)) return undefined;
+      const value = Number((((now - before) / before) * 100).toFixed(1));
+      return { value, direction: value >= 0 ? 'up' : 'down', label };
+    };
+    return {
+      operatingHours: mk(summaryMetrics.operatingHours, p.operatingHours),
+      distance: mk(summaryMetrics.distance, p.distance),
+      fuel: mk(summaryMetrics.fuel, p.fuel),
+      kmPerL: mk(summaryMetrics.efficiencyKmPerL, pKmL),
+      lPer100: mk(summaryMetrics.consumptionLPer100km, pL100),
+      refuelCount: mk(summaryMetrics.refuelCount, p.refuelCount),
+      refueled: mk(summaryMetrics.totalRefueledLiters, p.totalRefueledLiters),
+    };
+  }, [prevCardData, cardGroup, cardVehicle, summaryMetrics, lang]);
+  const liveOr = (key: string, sample: MetricCardTrend): MetricCardTrend | undefined =>
+    LIVE_DATA ? cardTrends[key] : sample;
 
   // ---- Trend Figures Derived Data ----
   const chartAllRows = useMemo(() => buildMovingRows(chartData), [chartData]);
@@ -1128,7 +1182,7 @@ export function MovingFuelView() {
               subtitle={t.fuelConsumption.operatingHoursSub}
               icon={<Timer className="h-6 w-6" />}
               color="primary"
-              trend={{ value: 4.2, direction: 'up', label: t.fuelConsumption.utilization }}
+              trend={liveOr('operatingHours', { value: 4.2, direction: 'up', label: t.fuelConsumption.utilization })}
             />
             <MetricCard
               title={t.fuelConsumption.distanceTraveled}
@@ -1136,7 +1190,7 @@ export function MovingFuelView() {
               subtitle={t.fuelConsumption.distanceTraveledSub}
               icon={<Route className="h-6 w-6" />}
               color="success"
-              trend={{ value: 6.1, direction: 'up', label: t.liveMonitoring.vsLastMonth }}
+              trend={liveOr('distance', { value: 6.1, direction: 'up', label: t.liveMonitoring.vsLastMonth })}
             />
             <MetricCard
               title={isAr ? 'إجمالي الوقود المستهلك' : 'Total Fuel Consumed'}
@@ -1148,7 +1202,7 @@ export function MovingFuelView() {
               }
               icon={<Flame className="h-6 w-6" />}
               color="danger"
-              trend={{ value: -1.8, direction: 'down', label: t.liveMonitoring.vsLastMonth }}
+              trend={liveOr('fuel', { value: -1.8, direction: 'down', label: t.liveMonitoring.vsLastMonth })}
             />
             <MetricCard
               title={isAr ? 'معدل الوقود (كم/لتر)' : 'Fuel Rate (km/L)'}
@@ -1156,7 +1210,7 @@ export function MovingFuelView() {
               subtitle={t.fuelConsumption.fuelEfficiencySub}
               icon={<Gauge className="h-6 w-6" />}
               color="info"
-              trend={{ value: 2.4, direction: 'up', label: t.fuelConsumption.efficiencyLabel }}
+              trend={liveOr('kmPerL', { value: 2.4, direction: 'up', label: t.fuelConsumption.efficiencyLabel })}
             />
             <MetricCard
               title={isAr ? 'معدل الوقود (لتر/100كم)' : 'Fuel Rate (L/100km)'}
@@ -1164,7 +1218,7 @@ export function MovingFuelView() {
               subtitle={`${t.fuelConsumption.fuelConsumptionSubPrefix} (${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr} ${t.fuelConsumption.totalSuffix})`}
               icon={<Fuel className="h-6 w-6" />}
               color="warning"
-              trend={{ value: -1.8, direction: 'down', label: t.fuelConsumption.per100km }}
+              trend={liveOr('lPer100', { value: -1.8, direction: 'down', label: t.fuelConsumption.per100km })}
             />
             <MetricCard
               title={isAr ? 'عدد عمليات التزود' : 'Refueling Count'}
@@ -1172,11 +1226,11 @@ export function MovingFuelView() {
               subtitle={
                 isAr
                   ? 'إجمالي عمليات التزود الموثّقة المسجّلة في الفترة المحددة'
-                  : 'Total verified refueling stops recorded in selected period'
+                  : 'Refuels detected by the fuel sensor in the selected period'
               }
               icon={<Droplets className="h-6 w-6" />}
               color="navy"
-              trend={{ value: 3.1, direction: 'up', label: isAr ? 'التزود' : 'refuels' }}
+              trend={liveOr('refuelCount', { value: 3.1, direction: 'up', label: isAr ? 'التزود' : 'refuels' })}
             />
             <MetricCard
               title={isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled'}
@@ -1188,11 +1242,11 @@ export function MovingFuelView() {
                     : `Avg ${formatNumber(summaryMetrics.totalRefueledLiters / summaryMetrics.refuelCount, 1)} ${t.common.ltr} per refuel`
                   : isAr
                     ? 'إجمالي كمية الوقود المضافة عبر عمليات التزود الموثّقة'
-                    : 'Total fuel volume added across verified refuel events'
+                    : 'Fuel added in the refuels detected by the sensor'
               }
               icon={<Fuel className="h-6 w-6" />}
               color="success"
-              trend={{ value: 2.9, direction: 'up', label: isAr ? 'الكمية' : 'volume' }}
+              trend={liveOr('refueled', { value: 2.9, direction: 'up', label: isAr ? 'الكمية' : 'volume' })}
             />
           </section>
         )}
@@ -1374,6 +1428,7 @@ export function MovingFuelView() {
                   placeholder={t.fuelConsumption.searchPlaceholder}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  vehicleSuggestions
                   leftIcon={<Search className="h-4 w-4" />}
                   wrapperClassName="w-full sm:w-52"
                 />

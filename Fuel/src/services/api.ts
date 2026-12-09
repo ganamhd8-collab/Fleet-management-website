@@ -83,6 +83,19 @@ const alertsData = alertsRaw as AlertsMockFile;
 const registerData = objectRegisterRaw as ObjectRegisterMockFile;
 
 export const api = {
+  // ---- Acknowledge (saved on the Fuel Monitor server, so it stays after reloads and shows in the app) ----
+  async acknowledgeAlerts(ids: string[], acknowledged = true): Promise<void> {
+    if (API_CONFIG.USE_MOCK || ids.length === 0) return;
+    const response = await fetch(`${API_CONFIG.BASE_URL}/alerts/acknowledge`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify({ ids, acknowledged }),
+    });
+    if (!response.ok) throw new Error(`Acknowledge failed (${response.status})`);
+  },
+
   // ---- Dashboard ----
   async getKPIs(filters?: Partial<FilterState>): Promise<KPICard[]> {
     if (API_CONFIG.USE_MOCK) {
