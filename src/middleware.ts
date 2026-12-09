@@ -67,7 +67,8 @@ function forwardGpsApi(request: NextRequest): NextResponse {
 /**
  * The fuel dashboard's data calls (/api/fuel/*) are forwarded to the Fuel Monitor server's website API
  * (FUEL_API_URL + /api/web/*) with its key (FUEL_API_KEY) added here, on the server, exactly like the GPS
- * calls above: the key never reaches the browser, only signed-in users are forwarded, read-only.
+ * calls above: the key never reaches the browser, only signed-in users are forwarded, read-only apart from
+ * acknowledging alerts.
  */
 const FUEL_API_PREFIX = "/api/fuel/";
 const DEFAULT_FUEL_API_URL = "https://fleetfuel-trial.duckdns.org";
@@ -77,7 +78,22 @@ function forwardFuelApi(request: NextRequest): NextResponse {
     NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
   if (!hasActiveSessionCookie(request)) return json(401, "Unauthorized");
-  if (request.method !== "GET") return json(405, "Method not allowed");
+  // Read-only, except acknowledging alerts (saved on the server so it stays after a reload). That POST must
+  // come from this site's own pages (same Origin), so another site cannot make a signed-in browser send it.
+  const isAck = request.nextUrl.pathname === `${FUEL_API_PREFIX}alerts/acknowledge`;
+  if (isAck && request.method === "POST") {
+    const origin = request.headers.get("origin");
+    const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || request.nextUrl.host;
+    let originHost = "";
+    try {
+      originHost = origin ? new URL(origin).host : "";
+    } catch {
+      originHost = "invalid";
+    }
+    if (origin && originHost !== host) return json(403, "Forbidden");
+  } else if (request.method !== "GET") {
+    return json(405, "Method not allowed");
+  }
 
   // The Fuel Monitor server shares the GPS server's key (both run on the same server), so the website needs no
   // extra secret; FUEL_API_URL / FUEL_API_KEY override these when set.
@@ -96,6 +112,7 @@ function forwardFuelApi(request: NextRequest): NextResponse {
   const headers = new Headers();
   headers.set("x-api-key", key);
   headers.set("accept", "application/json");
+  if (isAck) headers.set("content-type", "application/json");
   return NextResponse.rewrite(target, { request: { headers } });
 }
 

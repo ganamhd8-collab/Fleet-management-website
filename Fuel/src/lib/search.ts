@@ -25,22 +25,30 @@ export function normalizeSearch(text: string | number | null | undefined): strin
 export function registerVehicleAliases(vehicleNo: string, ...other: (string | null | undefined)[]) {
   const key = normalizeSearch(vehicleNo);
   if (!key) return;
-  const all = [aliases.get(key) ?? '', ...other.map(normalizeSearch)].filter(Boolean).join(' ');
-  aliases.set(key, all);
+  const add = (k: string, words: string[]) => {
+    // (a set: the names are registered again on every data reload)
+    const all = new Set([...(aliases.get(k) ?? '').split('|'), ...words].filter(Boolean));
+    aliases.set(k, Array.from(all).join('|'));
+  };
+  const names = other.map(normalizeSearch).filter(Boolean);
+  add(key, names);
   // the other way round too: a row that shows the driver's name is found by the plate
-  other.forEach((o) => {
-    const k = normalizeSearch(o);
-    if (k && k.length > 2) aliases.set(k, [aliases.get(k) ?? '', key].filter(Boolean).join(' '));
-  });
+  names.filter((n) => n.length > 2).forEach((n) => add(n, [key]));
 }
 
-/** True when the query is empty or found in any of the texts (or in what those texts are also known by). */
+/**
+ * True when the query is empty or every word of it is found in the texts (or in what they are also known
+ * by): "جامبو 1375" finds "١٣٧٥ جامبو", "عبدالعال" finds "عبد العال".
+ */
 export function matchesSearch(query: string, ...texts: (string | number | null | undefined)[]): boolean {
-  const q = normalizeSearch(query).replace(/ /g, '');
-  if (!q) return true;
-  // (spaces are ignored: "عبدالعال" finds "عبد العال")
-  return texts.some((t) => {
-    const n = normalizeSearch(t);
-    return (n + ' ' + (aliases.get(n) ?? '')).replace(/ /g, '').includes(q);
-  });
+  const words = normalizeSearch(query).split(' ').filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = texts
+    .map((t) => {
+      const n = normalizeSearch(t);
+      return n + ' ' + (aliases.get(n) ?? '').replace(/\|/g, ' ');
+    })
+    .join(' ');
+  const flat = hay.replace(/ /g, '');
+  return words.every((w) => hay.includes(w)) || flat.includes(words.join(''));
 }

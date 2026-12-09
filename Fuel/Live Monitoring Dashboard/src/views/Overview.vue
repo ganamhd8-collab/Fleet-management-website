@@ -2601,16 +2601,41 @@ function toggleFuelAlertPopover(kind) {
   openFuelAlertPopover.value = openFuelAlertPopover.value === kind ? null : kind;
 }
 
-function acknowledgeFuelAlert(alertId) {
-  persistentFuelAlerts.value = persistentFuelAlerts.value.filter(a => a.id !== alertId);
+// Acknowledging is saved on the Fuel Monitor server (the same alert on the fuel dashboard and in the app), so
+// the bell does not come back when the alerts are reloaded every minute. The alert stays in the list, marked.
+function saveFuelAcknowledgements(ids) {
+  if (!ids.length) return;
+  fetch('/api/fuel/alerts/acknowledge', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ ids, acknowledged: true }),
+  }).then(res => {
+    if (!res.ok) throw new Error(String(res.status));
+  }).catch(() => {
+    showToast(t('fuel.ackNotSaved'));
+  });
+}
+
+function markFuelAlertsAcknowledged(match) {
+  const ids = [];
+  persistentFuelAlerts.value = persistentFuelAlerts.value.map(a => {
+    if (a.acknowledged || !match(a)) return a;
+    ids.push(a.id);
+    return { ...a, acknowledged: true };
+  });
   persistFuelAlerts();
+  saveFuelAcknowledgements(ids.filter(id => String(id).startsWith('ALT-')));
   showToast(t('fuel.acknowledgedToast'));
 }
 
+function acknowledgeFuelAlert(alertId) {
+  markFuelAlertsAcknowledged(a => a.id === alertId);
+}
+
 function acknowledgeAllFuelAlerts(kind) {
-  persistentFuelAlerts.value = persistentFuelAlerts.value.filter(a => a.type !== kind);
-  persistFuelAlerts();
-  showToast(t('fuel.acknowledgedToast'));
+  markFuelAlertsAcknowledged(a => a.type === kind);
 }
 
 function extractRawFuelReading(raw) {
@@ -2744,14 +2769,14 @@ async function loadServerFuel() {
       return;
     }
     const map = {};
-    const known = new Set(persistentFuelAlerts.value.map(a => a.id));
+    // acknowledged here a moment ago (the server may not have it yet when this list was made)
+    const ackedHere = new Set(persistentFuelAlerts.value.filter(a => a.acknowledged).map(a => a.id));
     const incoming = [];
     for (const v of list) {
       const key = String(v.imei || '');
       if (!key) continue;
       map[key] = v;
       for (const a of v.alerts || []) {
-        if (known.has(a.id)) continue;
         incoming.push({
           id: a.id,
           type: a.type === 'refuel' ? 'refuel' : 'drop',
@@ -2761,7 +2786,7 @@ async function loadServerFuel() {
           prevText: '',
           currText: `${Number(a.liters || 0).toFixed(1)} ${t('fuel.litersUnit')}`,
           time: String(a.timestamp || '').replace('T', ' '),
-          acknowledged: !!a.acknowledged,
+          acknowledged: !!a.acknowledged || ackedHere.has(a.id),
         });
       }
     }
@@ -2769,10 +2794,11 @@ async function loadServerFuel() {
     serverFuelStatus.value = 'ready';
     vehicleListVersion.value++;
     refreshOpenPopupsForLanguage();
-    // only the server's alerts are kept (alerts the browser guessed before this change are dropped)
-    const serverOnly = persistentFuelAlerts.value.filter(a => String(a.id).startsWith('ALT-'));
-    if (incoming.length || serverOnly.length !== persistentFuelAlerts.value.length) {
-      persistentFuelAlerts.value = [...incoming, ...serverOnly].slice(0, 100);
+    // the list is the server's alerts of the last 24 h, as they are now (acknowledged or not)
+    const before = JSON.stringify(persistentFuelAlerts.value.map(a => [a.id, a.acknowledged]));
+    const after = JSON.stringify(incoming.map(a => [a.id, a.acknowledged]));
+    if (before !== after) {
+      persistentFuelAlerts.value = incoming.slice(0, 100);
       persistFuelAlerts();
     }
   } catch {

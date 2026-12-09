@@ -58,6 +58,19 @@ import { LIVE_DATA } from '@/lib/liveDefaults';
 import type { MobileUsageRow } from '@/types';
 import { matchesSearch } from '@/lib/search';
 
+/** Data amounts: under 1 GB in MB (a few days of fuel-unit data is tens of MB, which "0.0 GB" hid). */
+function formatData(gb: number, gbUnit: string): string {
+  const mbUnit = gbUnit === 'GB' ? 'MB' : 'ميجابايت';
+  if (gb > 0 && gb < 1) return `${Math.max(1, Math.round(gb * 1024))} ${mbUnit}`;
+  return `${gb.toFixed(2)} ${gbUnit}`;
+}
+
+function percentText(part: number, whole: number): number {
+  if (whole <= 0) return 0;
+  const p = (part / whole) * 100;
+  return p > 0 && p < 10 ? Number(p.toFixed(1)) : Math.round(p);
+}
+
 const PAGE_SIZE = 10;
 
 interface QuotaBarPoint {
@@ -101,7 +114,7 @@ function QuotaBarTooltip({
             {consumedLabel}
           </span>
           <span className="font-semibold text-ink">
-            {point.consumedGb.toFixed(2)} {gbUnit}
+            {formatData(point.consumedGb, gbUnit)}
           </span>
         </div>
         <div className="flex items-center justify-between gap-4">
@@ -110,7 +123,7 @@ function QuotaBarTooltip({
             {remainingLabel}
           </span>
           <span className="font-semibold text-ink">
-            {point.remainingGb.toFixed(2)} {gbUnit}
+            {formatData(point.remainingGb, gbUnit)}
           </span>
         </div>
         <div className="border-t border-line/70 pt-1 text-end text-[11px] font-semibold text-ocean-strong">
@@ -199,7 +212,7 @@ function DataLimitBarTooltip({
         <div className="flex items-center justify-between gap-4">
           <span className="text-ink-muted">{consumedLabel}</span>
           <span className="font-semibold text-ink">
-            {point.consumedGb.toFixed(2)} {gbUnit}
+            {formatData(point.consumedGb, gbUnit)}
           </span>
         </div>
         <div className="flex items-center justify-between gap-4">
@@ -211,7 +224,7 @@ function DataLimitBarTooltip({
         <div className="flex items-center justify-between gap-4 border-t border-line/70 pt-1">
           <span className="text-ink-muted">{remainingLabel}</span>
           <span className="font-semibold text-success-dark">
-            {point.remainingGb.toFixed(2)} {gbUnit}
+            {formatData(point.remainingGb, gbUnit)}
           </span>
         </div>
       </div>
@@ -276,9 +289,9 @@ function filterAndScaleMobileRows(
     })
     .map((row) => {
       const scaledUsed = Number(
-        Math.min(row.dataLimitGb, row.dataUsedGb * periodFactor).toFixed(2)
+        Math.min(row.dataLimitGb, row.dataUsedGb * periodFactor).toFixed(3)
       );
-      const scaledRemaining = Number(Math.max(0, row.dataLimitGb - scaledUsed).toFixed(2));
+      const scaledRemaining = Number(Math.max(0, row.dataLimitGb - scaledUsed).toFixed(3));
       return {
         ...row,
         dataUsedGb: scaledUsed,
@@ -617,7 +630,7 @@ export function MobileUsageReportView() {
     const totalDataUsedGb = cardRows.reduce((sum, r) => sum + r.dataUsedGb, 0);
     const totalDataRemainingGb = cardRows.reduce((sum, r) => sum + r.dataRemainingGb, 0);
     const dataUtilizationPercent =
-      totalDataLimitGb > 0 ? Math.round((totalDataUsedGb / totalDataLimitGb) * 100) : 0;
+      percentText(totalDataUsedGb, totalDataLimitGb);
     const nearLimitCount = cardRows.filter(
       (r) => r.dataLimitGb > 0 && (r.dataUsedGb / r.dataLimitGb) * 100 >= 85
     ).length;
@@ -687,7 +700,7 @@ export function MobileUsageReportView() {
         remainingGb: row.dataRemainingGb,
         limitGb: row.dataLimitGb,
         usedPercent:
-          row.dataLimitGb > 0 ? Math.round((row.dataUsedGb / row.dataLimitGb) * 100) : 0,
+          percentText(row.dataUsedGb, row.dataLimitGb),
       }))
       .sort((a, b) => b.usedPercent - a.usedPercent);
   }, [figureRows]);
@@ -775,17 +788,17 @@ export function MobileUsageReportView() {
       {
         key: 'dataUsedGb',
         header: t.mobileUsage.consumedGbSeries,
-        format: (val) => Number(val).toFixed(2),
+        format: (val) => Number(val).toFixed(3),
       },
       {
         key: 'dataRemainingGb',
         header: t.mobileUsage.remainingGbSeries,
-        format: (val) => Number(val).toFixed(2),
+        format: (val) => Number(val).toFixed(3),
       },
       {
         key: 'dataLimitGb',
         header: isAr ? 'حد البيانات (جيجابايت)' : 'Data Limit (GB)',
-        format: (val) => Number(val).toFixed(2),
+        format: (val) => Number(val).toFixed(3),
       },
       { key: 'planExpiryDate', header: t.mobileUsage.cols.planExpiry },
       {
@@ -925,14 +938,14 @@ export function MobileUsageReportView() {
         width: '260px',
         render: (_val, row) => {
           const pct =
-            row.dataLimitGb > 0 ? Math.round((row.dataUsedGb / row.dataLimitGb) * 100) : 0;
+            percentText(row.dataUsedGb, row.dataLimitGb);
           const barColor = pct >= 90 ? 'danger' : pct >= 75 ? 'warning' : 'primary';
 
           return (
             <div className="min-w-[210px] space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-ink">
-                  {row.dataUsedGb.toFixed(2)} {gbUnit} {t.mobileUsage.used}
+                  {formatData(row.dataUsedGb, gbUnit)} {t.mobileUsage.used}
                 </span>
                 <span
                   className={
@@ -959,7 +972,7 @@ export function MobileUsageReportView() {
               />
               <p className="text-[11px] text-ink-muted">
                 <span className="font-semibold text-success-dark">
-                  {row.dataRemainingGb.toFixed(2)} {gbUnit} {t.mobileUsage.remaining}
+                  {formatData(row.dataRemainingGb, gbUnit)} {t.mobileUsage.remaining}
                 </span>{' '}
                 ({t.mobileUsage.ofQuota} {row.dataLimitGb.toFixed(1)} {gbUnit})
               </p>
@@ -1233,7 +1246,7 @@ export function MobileUsageReportView() {
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
                   <span>
                     <strong className="text-ink">
-                      {kpis.totalDataUsedGb.toFixed(1)} {gbUnit}
+                      {formatData(kpis.totalDataUsedGb, gbUnit)}
                     </strong>{' '}
                     {t.mobileUsage.used} ({kpis.dataUtilizationPercent}%)
                   </span>
