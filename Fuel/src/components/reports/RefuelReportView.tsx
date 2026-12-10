@@ -53,6 +53,7 @@ import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import type { RefuelEventRow, RefuelResolutionStatus, TimeSeriesDataPoint } from '@/types';
 import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 10;
 
@@ -118,14 +119,14 @@ function filterRefuelRows(
     if (selectedVehicle !== 'all' && row.vehicleNo !== selectedVehicle) return false;
     if (q) {
       const matches =
-        row.vehicleNo.toLowerCase().includes(q) ||
-        row.fleetGroup.toLowerCase().includes(q) ||
-        translateFleetGroup(row.fleetGroup, lang).toLowerCase().includes(q) ||
-        row.stationName.toLowerCase().includes(q) ||
-        row.location.toLowerCase().includes(q) ||
-        row.receiptRef.toLowerCase().includes(q) ||
-        row.id.toLowerCase().includes(q) ||
-        (row.linkedAlertId?.toLowerCase().includes(q) ?? false);
+        matchesSearch(q, row.vehicleNo) ||
+        matchesSearch(q, row.fleetGroup) ||
+        matchesSearch(q, translateFleetGroup(row.fleetGroup, lang)) ||
+        matchesSearch(q, row.stationName) ||
+        matchesSearch(q, row.location) ||
+        matchesSearch(q, row.receiptRef) ||
+        matchesSearch(q, row.id) ||
+        matchesSearch(q, row.linkedAlertId);
       if (!matches) return false;
     }
     return true;
@@ -229,6 +230,7 @@ function RefuelFilterExportBar({
             }
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            vehicleSuggestions
             leftIcon={<Search className="h-4 w-4" />}
             wrapperClassName="w-full sm:w-56"
           />

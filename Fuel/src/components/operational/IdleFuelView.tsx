@@ -15,10 +15,12 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
+import { LIVE_DATA } from '@/lib/liveDefaults';
 import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { IdleFuelVehicle } from '@/types';
 import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 export function IdleFuelView() {
   const { t } = useTranslation();
@@ -34,7 +36,7 @@ export function IdleFuelView() {
     const q = searchQuery.trim().toLowerCase();
     const list = data?.vehicles ?? [];
     if (!q) return list;
-    return list.filter((v) => v.vehicleNo.toLowerCase().includes(q));
+    return list.filter((v) => matchesSearch(q, v.vehicleNo));
   }, [data, searchQuery]);
 
   const highWasteCount = useMemo(
@@ -132,7 +134,7 @@ export function IdleFuelView() {
             subtitle={t.idleFuel.idleHoursSub}
             icon={<Clock className="h-6 w-6" />}
             color="warning"
-            trend={{ value: -3.1, direction: 'down', label: t.liveMonitoring.vsLastMonth }}
+            trend={LIVE_DATA ? undefined : { value: -3.1, direction: 'down', label: t.liveMonitoring.vsLastMonth }}
           />
           <MetricCard
             title={t.idleFuel.idleFuelTitle}
@@ -140,7 +142,7 @@ export function IdleFuelView() {
             subtitle={t.idleFuel.idleFuelSub}
             icon={<Flame className="h-6 w-6" />}
             color="danger"
-            trend={{ value: -1.4, direction: 'down', label: t.idleFuel.wasteShare }}
+            trend={LIVE_DATA ? undefined : { value: -1.4, direction: 'down', label: t.idleFuel.wasteShare }}
           />
         </section>
       )}
@@ -160,6 +162,7 @@ export function IdleFuelView() {
               placeholder={t.idleFuel.searchPlaceholder}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              vehicleSuggestions
               leftIcon={<Search className="h-4 w-4" />}
               wrapperClassName="w-full sm:w-48"
             />

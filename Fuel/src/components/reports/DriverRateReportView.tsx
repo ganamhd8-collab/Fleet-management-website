@@ -53,7 +53,8 @@ import { translateFleetGroup, translateGroupOption, type Language } from '@/lib/
 import { cn, formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { DriverRateRow } from '@/types';
-import { FUEL_PRICE_EGP_PER_LITER } from '@/lib/liveDefaults';
+import { FUEL_PRICE_EGP_PER_LITER, LIVE_DATA } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 15;
 const DEFAULT_VEHICLE_GROUP = 'all';
@@ -103,29 +104,32 @@ function buildRankedDrivers(
   lang: Language
 ): RankedDriverRow[] {
   const q = searchQuery.trim().toLowerCase();
-  const periodScale = getPeriodScale(startDateTime, endDateTime);
+  // sample data: one month scaled to the period; live data: the server already sent this period's numbers
+  const periodScale = LIVE_DATA ? 1 : getPeriodScale(startDateTime, endDateTime);
+  const atLeast = (min: number, x: number) => (LIVE_DATA ? x : Math.max(min, x));
 
   const scaledFiltered = rows
     .filter((row) => {
       if (selectedGroup !== 'all' && row.fleetGroup !== selectedGroup) return false;
       if (q) {
         const matches =
-          row.driverName.toLowerCase().includes(q) ||
-          row.driverId.toLowerCase().includes(q) ||
-          row.vehicleNo.toLowerCase().includes(q) ||
-          row.fleetGroup.toLowerCase().includes(q) ||
-          translateFleetGroup(row.fleetGroup, lang).toLowerCase().includes(q);
+          matchesSearch(q, row.driverName) ||
+          matchesSearch(q, row.driverId) ||
+          matchesSearch(q, row.vehicleNo) ||
+          matchesSearch(q, row.fleetGroup) ||
+          matchesSearch(q, translateFleetGroup(row.fleetGroup, lang));
         if (!matches) return false;
       }
       return true;
     })
     .map((row) => {
-      const totalDistanceKm = Math.max(15, Math.round(row.totalDistanceKm * periodScale));
-      const totalFuelConsumedLiters = Math.max(
+      const totalDistanceKm = atLeast(15, Number((row.totalDistanceKm * periodScale).toFixed(1)));
+      const totalFuelConsumedLiters = atLeast(
         2.0,
         Number((row.totalFuelConsumedLiters * periodScale).toFixed(1))
       );
-      const efficiencyKmPerL = Number((totalDistanceKm / totalFuelConsumedLiters).toFixed(2));
+      const efficiencyKmPerL =
+        totalFuelConsumedLiters > 0 ? Number((totalDistanceKm / totalFuelConsumedLiters).toFixed(2)) : 0;
       const totalFuelCostEgp = Math.round(totalFuelConsumedLiters * FUEL_PRICE_EGP_PER_LITER);
       const costPerKmEgp =
         totalDistanceKm > 0 ? Number((totalFuelCostEgp / totalDistanceKm).toFixed(2)) : 0;
@@ -595,6 +599,7 @@ function DriverRateFilterExportBar({
             }
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            vehicleSuggestions
             leftIcon={<Search className="h-4 w-4" />}
             wrapperClassName="w-full sm:w-56"
           />
@@ -683,9 +688,30 @@ export function DriverRateReportView() {
     setTableEndDateTime(end);
   }, []);
 
-  const { data, loading, error, refetch } = useSimulatedFetch(() => api.getDriverRateReport(), []);
+  // live data: each section asks the server for its own days
+  const cardFetch = useSimulatedFetch(
+    () => api.getDriverRateReport({ startDate: cardStartDateTime, endDate: cardEndDateTime }),
+    [cardStartDateTime, cardEndDateTime]
+  );
+  const figureFetch = useSimulatedFetch(
+    () => api.getDriverRateReport({ startDate: figureStartDateTime, endDate: figureEndDateTime }),
+    [figureStartDateTime, figureEndDateTime]
+  );
+  const tableFetch = useSimulatedFetch(
+    () => api.getDriverRateReport({ startDate: tableStartDateTime, endDate: tableEndDateTime }),
+    [tableStartDateTime, tableEndDateTime]
+  );
+  const { data, loading } = cardFetch;
+  const error = cardFetch.error ?? figureFetch.error ?? tableFetch.error;
+  const refetch = () => {
+    cardFetch.refetch();
+    figureFetch.refetch();
+    tableFetch.refetch();
+  };
 
   const rawRows = useMemo(() => data ?? [], [data]);
+  const figureRows = useMemo(() => (LIVE_DATA ? figureFetch.data ?? [] : rawRows), [figureFetch.data, rawRows]);
+  const tableRowsRaw = useMemo(() => (LIVE_DATA ? tableFetch.data ?? [] : rawRows), [tableFetch.data, rawRows]);
 
   const groupOptions = useMemo<SelectOption[]>(
     () => [
@@ -719,14 +745,14 @@ export function DriverRateReportView() {
   const figureRankedDrivers = useMemo(
     () =>
       buildRankedDrivers(
-        rawRows,
+        figureRows,
         figureStartDateTime,
         figureEndDateTime,
         figureGroup,
         figureSearch,
         lang
       ),
-    [rawRows, figureStartDateTime, figureEndDateTime, figureGroup, figureSearch, lang]
+    [figureRows, figureStartDateTime, figureEndDateTime, figureGroup, figureSearch, lang]
   );
   const figureSummary = useMemo(
     () => computeDriverSummary(figureRankedDrivers),
@@ -745,14 +771,14 @@ export function DriverRateReportView() {
   const tableRankedDrivers = useMemo(
     () =>
       buildRankedDrivers(
-        rawRows,
+        tableRowsRaw,
         tableStartDateTime,
         tableEndDateTime,
         tableGroup,
         tableSearch,
         lang
       ),
-    [rawRows, tableStartDateTime, tableEndDateTime, tableGroup, tableSearch, lang]
+    [tableRowsRaw, tableStartDateTime, tableEndDateTime, tableGroup, tableSearch, lang]
   );
   const tableSummary = useMemo(
     () => computeDriverSummary(tableRankedDrivers),

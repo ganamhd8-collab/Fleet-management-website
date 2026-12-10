@@ -47,6 +47,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/lib/utils';
 import type { AlertItem, AlertType, TimeSeriesDataPoint } from '@/types';
 import { DEFAULT_DATE_RANGE, SNAPSHOT_TIME } from '@/lib/liveDefaults';
+import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 20;
 const MOCK_SNAPSHOT_TIME = SNAPSHOT_TIME;
@@ -222,11 +223,11 @@ function filterAlertsList(
     if (statusFilter !== 'all' && item.status !== statusFilter) return false;
 
     if (q) {
-      const matchesVehicle = item.vehicleNo.toLowerCase().includes(q);
+      const matchesVehicle = matchesSearch(q, item.vehicleNo);
       const matchesMessage =
-        item.message.toLowerCase().includes(q) ||
-        getAlertMessage(item, lang).toLowerCase().includes(q);
-      const matchesId = item.id.toLowerCase().includes(q);
+        matchesSearch(q, item.message) ||
+        matchesSearch(q, getAlertMessage(item, lang));
+      const matchesId = matchesSearch(q, item.id);
       if (!matchesVehicle && !matchesMessage && !matchesId) return false;
     }
     return true;
@@ -343,6 +344,7 @@ function AlertFilterBar({
             placeholder={searchPlaceholder}
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            vehicleSuggestions
             leftIcon={<Search className="h-4 w-4" />}
             wrapperClassName="w-full sm:w-56"
           />

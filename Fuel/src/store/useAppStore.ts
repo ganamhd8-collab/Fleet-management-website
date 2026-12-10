@@ -120,11 +120,28 @@ function computeNotifications(
   leakIncidents: LeakIncidentRow[],
   refuelEvents: RefuelEventRow[]
 ): Record<NotificationSectionKey, number> {
+  // live data: the badges count what the pages show by default (this month), so a number never points at
+  // alerts that are not on the screen; older ones are still listed when earlier dates are picked
+  const recent = (iso: string | undefined) => !LIVE_DATA || !iso || localDay(iso) >= BADGE_FROM;
   return {
-    alerts: alerts.filter((a) => a.status === 'unacknowledged').length,
-    leaks: leakIncidents.filter((l) => l.resolutionStatus !== 'resolved').length,
-    refuels: refuelEvents.filter((r) => r.resolutionStatus !== 'resolved').length,
+    alerts: alerts.filter((a) => a.status === 'unacknowledged' && recent(a.timestamp)).length,
+    leaks: leakIncidents.filter((l) => l.resolutionStatus !== 'resolved' && recent(l.date || l.timestamp)).length,
+    refuels: refuelEvents.filter((r) => r.resolutionStatus !== 'resolved' && recent(r.date || r.timestamp)).length,
   };
+}
+
+/** live data: alerts in the header bell / side badges = unacknowledged ones from this date on */
+export const BADGE_FROM = DEFAULT_DATE_RANGE.start;
+export const isBadgeAlert = (a: AlertItem) =>
+  a.status === 'unacknowledged' && (!LIVE_DATA || !a.timestamp || localDay(a.timestamp) >= BADGE_FROM);
+
+/** 'YYYY-MM-DD' of a time in the browser's own time zone (a plain date stays as it is) */
+function localDay(iso: string): string {
+  if (iso.length <= 10) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 /**
@@ -276,6 +293,50 @@ export interface AppState {
   resetFilters: () => void;
 }
 
+/**
+ * Acknowledgements are saved on the server (live data). Until the server has them, the data reload every
+ * minute must not undo a click: ALT-7, RFL-7 and LEAK-7 are the same alert (7), kept here for 2 minutes.
+ */
+const pendingAcks = new Map<string, { ack: boolean; until: number }>();
+const alertNumber = (id: string | undefined) => (id ?? '').split('-').pop() ?? '';
+
+function saveAcknowledgement(ids: (string | undefined)[], ack: boolean) {
+  const clean = ids.filter((x): x is string => Boolean(x));
+  if (!LIVE_DATA || isDemoMode() || clean.length === 0) return;
+  const until = Date.now() + 120_000;
+  clean.forEach((id) => pendingAcks.set(alertNumber(id), { ack, until }));
+  import('@/services/api')
+    .then(({ api }) => api.acknowledgeAlerts(clean, ack))
+    .catch((e) => {
+      console.warn('Acknowledgement was not saved on the server', e);
+      clean.forEach((id) => pendingAcks.delete(alertNumber(id)));
+      useAppStore.getState().loadLiveData().catch(() => undefined);
+    });
+}
+
+function applyPendingAcks(alerts: AlertItem[], leaks: LeakIncidentRow[], refuels: RefuelEventRow[]) {
+  const now = Date.now();
+  pendingAcks.forEach((v, k) => v.until < now && pendingAcks.delete(k));
+  if (pendingAcks.size === 0) return { alerts, leaks, refuels };
+  const ackOf = (id: string) => pendingAcks.get(alertNumber(id))?.ack;
+  return {
+    alerts: alerts.map((a) => {
+      const ack = ackOf(a.id);
+      return ack === undefined ? a : { ...a, status: (ack ? 'acknowledged' : 'unacknowledged') as AlertStatus };
+    }),
+    leaks: leaks.map((l) => {
+      const ack = ackOf(l.id);
+      return ack === undefined ? l : { ...l, resolutionStatus: (ack ? 'resolved' : 'unresolved') as LeakResolutionStatus };
+    }),
+    refuels: refuels.map((r) => {
+      const ack = ackOf(r.id);
+      return ack === undefined
+        ? r
+        : { ...r, resolutionStatus: (ack ? 'resolved' : 'unresolved') as RefuelResolutionStatus };
+    }),
+  };
+}
+
 export const useAppStore = create<AppState>((set) => ({
   // Sidebar
   sidebarCollapsed: false,
@@ -306,10 +367,12 @@ export const useAppStore = create<AppState>((set) => ({
     const [alerts, leaks, refuels] = await Promise.all([
       api.getAlerts(), api.getLeakReport(), api.getRefuelReport(),
     ]);
-    set(reconcileSynchronizedData(alerts, leaks, refuels));
+    const kept = applyPendingAcks(alerts, leaks, refuels);
+    set(reconcileSynchronizedData(kept.alerts, kept.leaks, kept.refuels));
   },
 
-  setAlertStatus: (alertId, status) =>
+  setAlertStatus: (alertId, status) => {
+    saveAcknowledgement([alertId], status === 'acknowledged');
     set((state) => {
       const targetAlert = state.alerts.find((a) => a.id === alertId);
       if (!targetAlert) return state;
@@ -362,9 +425,11 @@ export const useAppStore = create<AppState>((set) => ({
         refuelEvents: nextRefuels,
         sectionNotifications: computeNotifications(nextAlerts, nextLeaks, nextRefuels),
       };
-    }),
+    });
+  },
 
-  markAlertsAcknowledged: (ids) =>
+  markAlertsAcknowledged: (ids) => {
+    saveAcknowledgement(ids, true);
     set((state) => {
       if (ids.length === 0) return state;
       const idSet = new Set(ids);
@@ -400,9 +465,11 @@ export const useAppStore = create<AppState>((set) => ({
         refuelEvents: nextRefuels,
         sectionNotifications: computeNotifications(nextAlerts, nextLeaks, nextRefuels),
       };
-    }),
+    });
+  },
 
-  setLeakAcknowledged: (leakId, acknowledged) =>
+  setLeakAcknowledged: (leakId, acknowledged) => {
+    saveAcknowledgement([leakId], acknowledged);
     set((state) => {
       const targetLeak = state.leakIncidents.find((l) => l.id === leakId);
       if (!targetLeak) return state;
@@ -425,9 +492,11 @@ export const useAppStore = create<AppState>((set) => ({
         leakIncidents: nextLeaks,
         sectionNotifications: computeNotifications(nextAlerts, nextLeaks, state.refuelEvents),
       };
-    }),
+    });
+  },
 
-  setRefuelAcknowledged: (refuelId, acknowledged) =>
+  setRefuelAcknowledged: (refuelId, acknowledged) => {
+    saveAcknowledgement([refuelId], acknowledged);
     set((state) => {
       const targetRefuel = state.refuelEvents.find((r) => r.id === refuelId);
       if (!targetRefuel) return state;
@@ -450,7 +519,8 @@ export const useAppStore = create<AppState>((set) => ({
         refuelEvents: nextRefuels,
         sectionNotifications: computeNotifications(nextAlerts, state.leakIncidents, nextRefuels),
       };
-    }),
+    });
+  },
 
   triggerAlert: (alert) =>
     set((state) => {

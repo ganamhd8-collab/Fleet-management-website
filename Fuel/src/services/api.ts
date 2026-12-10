@@ -105,6 +105,19 @@ const alertsData = alertsRaw as AlertsMockFile;
 const registerData = objectRegisterRaw as ObjectRegisterMockFile;
 
 export const api = {
+  // ---- Acknowledge (saved on the Fuel Monitor server, so it stays after reloads and shows in the app) ----
+  async acknowledgeAlerts(ids: string[], acknowledged = true): Promise<void> {
+    if (shouldUseMock() || ids.length === 0) return;
+    const response = await fetch(`${API_CONFIG.BASE_URL}/alerts/acknowledge`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify({ ids, acknowledged }),
+    });
+    if (!response.ok) throw new Error(`Acknowledge failed (${response.status})`);
+  },
+
   // ---- Dashboard ----
   async getKPIs(filters?: Partial<FilterState>): Promise<KPICard[]> {
     if (shouldUseMock()) {
@@ -508,6 +521,8 @@ export const api = {
   // ---- Cost Analysis ----
   async getCostAnalysis(filters?: {
     period?: string;
+    start?: string;
+    end?: string;
     vehicleGroup?: string;
     vehicleNo?: string;
   }): Promise<CostAnalysisData> {
@@ -525,6 +540,8 @@ export const api = {
     }
     const query = new URLSearchParams();
     if (filters?.period && filters.period !== 'full_year') query.set('period', filters.period);
+    if (filters?.start) query.set('start', filters.start);
+    if (filters?.end) query.set('end', filters.end);
     if (filters?.vehicleGroup && filters.vehicleGroup !== 'all') {
       query.set('vehicleGroup', filters.vehicleGroup);
     }
@@ -692,6 +709,8 @@ export const api = {
   // ---- Driver Rate Report ----
   async getDriverRateReport(filters?: {
     vehicleGroup?: string;
+    startDate?: string;
+    endDate?: string;
   }): Promise<DriverRateRow[]> {
     if (shouldUseMock()) {
       await simulateDelay();
@@ -714,6 +733,8 @@ export const api = {
     if (filters?.vehicleGroup && filters.vehicleGroup !== 'all') {
       query.set('vehicleGroup', filters.vehicleGroup);
     }
+    if (filters?.startDate) query.set('startDate', filters.startDate);
+    if (filters?.endDate) query.set('endDate', filters.endDate);
     const qs = query.toString();
     return fetchFromApi<DriverRateRow[]>(`/reports/driver-rate${qs ? `?${qs}` : ''}`);
   },

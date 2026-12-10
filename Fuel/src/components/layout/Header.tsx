@@ -8,7 +8,7 @@ import { useTranslation } from '@/components/providers/LanguageProvider';
 import { useDemoMode } from '@/hooks/useDemoMode';
 import { ROUTES } from '@/lib/constants';
 import { getNavLabelByPath } from '@/lib/i18n';
-import { useAppStore } from '@/store/useAppStore';
+import { isBadgeAlert, useAppStore } from '@/store/useAppStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { cn } from '@/lib/utils';
 
@@ -25,7 +25,7 @@ export function Header() {
   const showLowFuelAlerts = useSettingsStore((s) => s.showLowFuelAlerts);
   const unreadAlertsCount = showNotificationBadges
     ? alerts.filter((a) => {
-        if (a.status !== 'unacknowledged') return false;
+        if (!isBadgeAlert(a)) return false;
         if (a.type === 'sudden_decrease' && !showLeakAlerts) return false;
         if (a.type === 'refuel' && !showRefuelAlerts) return false;
         if (a.type === 'low_level' && !showLowFuelAlerts) return false;
