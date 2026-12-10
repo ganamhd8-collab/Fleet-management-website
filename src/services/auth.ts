@@ -13,6 +13,8 @@ export interface User {
   name: string;
   company: string;
   role: string;
+  /** When true, all portal dashboards render isolated dummy/demo data and never call live client APIs. */
+  isDemo?: boolean;
 }
 
 export interface AuthResult {

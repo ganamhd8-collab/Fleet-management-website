@@ -9,6 +9,7 @@ const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/;
 export const SESSION_STORAGE_KEY = "awa_fleet_auth_session_v1";
 export const LEGACY_AUTH_STORAGE_KEY = "awa_fleet_auth_user";
 export const AUTH_COOKIE_NAME = "awa_fleet_session";
+export const AUTH_MODE_COOKIE_NAME = "awa_fleet_mode";
 export const AUTH_BROADCAST_CHANNEL = "awa_fleet_auth_channel";
 export const AUTH_LOGOUT_EVENT_KEY = "awa_fleet_auth_logout_event";
 

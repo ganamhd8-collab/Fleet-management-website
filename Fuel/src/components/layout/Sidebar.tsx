@@ -6,9 +6,11 @@ import { usePathname } from 'next/navigation';
 import {
   ChevronLeft,
   ChevronRight,
+  Truck,
   X,
 } from 'lucide-react';
 import { useTranslation } from '@/components/providers/LanguageProvider';
+import { useDemoMode } from '@/hooks/useDemoMode';
 import { NAV_ITEMS, ROUTES } from '@/lib/constants';
 import { getNavLabelByPath } from '@/lib/i18n';
 import { useAppStore } from '@/store/useAppStore';
@@ -42,6 +44,13 @@ function SidebarContent({
   const pathname = usePathname() ?? '/';
   const { lang, isRTL, t } = useTranslation();
   const isAr = lang === 'ar';
+  const isDemo = useDemoMode();
+  const brandName = isDemo ? (isAr ? 'النيل للوجستيات' : 'NileLine Logistics') : t.brand.name;
+  const brandSubtitle = isDemo
+    ? isAr
+      ? 'تحليلات الوقود'
+      : 'Fuel Analytics'
+    : t.brand.subtitle;
   const sectionNotifications = useAppStore((s) => s.sectionNotifications);
 
   const getNotificationForPath = (path: string): { count: number; label?: string } => {
@@ -103,24 +112,31 @@ function SidebarContent({
         >
           <span
             className={cn(
-              'flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line/70 bg-white px-1 py-0.5 shadow-sm',
-              isCollapsed && !isMobile ? 'h-9 w-11' : 'h-10 w-14'
+              'flex shrink-0 items-center justify-center overflow-hidden rounded-xl border shadow-sm',
+              isDemo
+                ? 'border-ocean/25 bg-primary-50 text-ocean-strong'
+                : 'border-line/70 bg-white px-1 py-0.5',
+              isCollapsed && !isMobile ? 'h-9 w-11' : isDemo ? 'h-10 w-10' : 'h-10 w-14'
             )}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={`${BASE_PATH}/live-monitoring-dashboard/fox-logo.png`}
-              alt={t.brand.name}
-              className="h-full w-full object-contain"
-            />
+            {isDemo ? (
+              <Truck className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={`${BASE_PATH}/live-monitoring-dashboard/fox-logo.png`}
+                alt={brandName}
+                className="h-full w-full object-contain"
+              />
+            )}
           </span>
           {!isCollapsed || isMobile ? (
             <div className="min-w-0">
               <span className="block truncate text-base font-bold leading-tight text-ink">
-                {t.brand.name}
+                {brandName}
               </span>
               <span className="block truncate text-[11px] font-medium text-ink-muted">
-                {t.brand.subtitle}
+                {brandSubtitle}
               </span>
             </div>
           ) : null}

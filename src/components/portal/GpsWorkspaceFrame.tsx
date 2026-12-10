@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/providers/LanguageProvider";
+import { useAuth } from "@/providers/AuthProvider";
 import { IconArrow, IconGlobe, serviceIcons } from "@/components/ui/Icons";
 import { ROUTES } from "@/config/routes";
 import type { ServiceDefinition } from "@/config/services";
@@ -41,20 +42,32 @@ interface GpsWorkspaceFrameProps {
 export default function GpsWorkspaceFrame({ service, title }: GpsWorkspaceFrameProps) {
   const router = useRouter();
   const { lang, t, toggle } = useLanguage();
+  const { user } = useAuth();
+  const isDemoAccount =
+    Boolean(user?.isDemo) ||
+    user?.id === "usr_002" ||
+    user?.email?.toLowerCase() === "demo@awafleet.com";
+  const workspaceMode: "demo" | "live" = isDemoAccount ? "demo" : "live";
   const otherLang = lang === "en" ? "ar" : "en";
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const langRef = useRef(lang);
   langRef.current = lang;
+  const modeRef = useRef<"demo" | "live">(workspaceMode);
+  modeRef.current = workspaceMode;
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
   const initialLangRef = useRef(lang);
-  const appendInitialLang = (baseUrl: string, targetLang: "en" | "ar"): string => {
+  const appendInitialParams = (
+    baseUrl: string,
+    targetLang: "en" | "ar",
+    mode: "demo" | "live"
+  ): string => {
     const sep = baseUrl.includes("?") ? "&" : "?";
-    return `${baseUrl}${sep}lang=${targetLang}`;
+    return `${baseUrl}${sep}lang=${targetLang}&mode=${mode}`;
   };
   const [frameSrc, setFrameSrc] = useState<string>(() =>
-    appendInitialLang(resolveGpsAppUrl(), initialLangRef.current)
+    appendInitialParams(resolveGpsAppUrl(), initialLangRef.current, workspaceMode)
   );
 
   const ServiceIcon = serviceIcons[service.icon];
@@ -74,11 +87,12 @@ export default function GpsWorkspaceFrame({ service, title }: GpsWorkspaceFrameP
     const targetOrigin = getExpectedFrameOrigin(frameSrc);
     if (!targetOrigin) return;
     win.postMessage({ type: "awa-language-sync", lang: targetLang }, targetOrigin);
+    win.postMessage({ type: "awa-mode-sync", mode: modeRef.current }, targetOrigin);
   };
 
   useEffect(() => {
-    setFrameSrc(appendInitialLang(resolveGpsAppUrl(), langRef.current));
-  }, []);
+    setFrameSrc(appendInitialParams(resolveGpsAppUrl(), langRef.current, workspaceMode));
+  }, [workspaceMode]);
 
   // Push main website language to embedded GPS iframe before paint whenever language changes or frame loads
   useLayoutEffect(() => {

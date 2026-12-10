@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
 import { useTranslation } from '@/components/providers/LanguageProvider';
+import { isDemoMode } from '@/lib/demoMode';
+import { useDemoMode } from '@/hooks/useDemoMode';
 import { cn } from '@/lib/utils';
 
 type DashboardLang = 'en' | 'ar';
@@ -45,11 +47,13 @@ const CONFIGURED_URL = process.env.NEXT_PUBLIC_GPS_DASHBOARD_URL?.trim() || '';
 function buildIframeUrl(
   baseUrl: string,
   lang: DashboardLang,
-  options?: { hideHeader?: boolean }
+  options?: { hideHeader?: boolean; mode?: 'demo' | 'live' }
 ): string {
+  const modeParam = options?.mode ?? (isDemoMode() ? 'demo' : 'live');
   try {
     const resolved = new URL(baseUrl, window.location.origin);
     resolved.searchParams.set('lang', lang);
+    resolved.searchParams.set('mode', modeParam);
     if (options?.hideHeader) {
       resolved.searchParams.set('hideHeader', '1');
     } else {
@@ -59,7 +63,7 @@ function buildIframeUrl(
   } catch {
     const sep = baseUrl.includes('?') ? '&' : '?';
     const extra = options?.hideHeader ? '&hideHeader=1' : '';
-    return `${baseUrl}${sep}lang=${lang}${extra}`;
+    return `${baseUrl}${sep}lang=${lang}&mode=${modeParam}${extra}`;
   }
 }
 
@@ -74,6 +78,7 @@ export function LiveMonitoringDashboardEmbed({
 }: LiveMonitoringDashboardEmbedProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const { lang: appLang } = useTranslation();
+  const demoMode = useDemoMode();
 
   const lang: DashboardLang = appLang === 'ar' ? 'ar' : 'en';
   const [sourceMode, setSourceMode] = useState<EmbedSourceMode>(
@@ -185,6 +190,10 @@ export function LiveMonitoringDashboardEmbed({
       if (!targetWindow || !expectedOrigin) return;
       targetWindow.postMessage(
         { type: 'awa-language-sync', lang: targetLang },
+        expectedOrigin
+      );
+      targetWindow.postMessage(
+        { type: 'awa-mode-sync', mode: isDemoMode() ? 'demo' : 'live' },
         expectedOrigin
       );
     },
@@ -452,9 +461,13 @@ export function LiveMonitoringDashboardEmbed({
                 id="awa-gps-frame"
                 src={iframeSrc}
                 title={
-                  isAr
-                    ? 'لوحة GPS للمراقبة المباشرة — شركة فوكس'
-                    : 'Fox Company Live Monitoring GPS Dashboard'
+                  demoMode
+                    ? isAr
+                      ? 'لوحة GPS للمراقبة المباشرة — النيل للوجستيات'
+                      : 'NileLine Logistics Live Monitoring GPS Dashboard'
+                    : isAr
+                      ? 'لوحة GPS للمراقبة المباشرة — شركة فوكس'
+                      : 'Fox Company Live Monitoring GPS Dashboard'
                 }
                 onLoad={() => {
                   setIframeLoaded(true);

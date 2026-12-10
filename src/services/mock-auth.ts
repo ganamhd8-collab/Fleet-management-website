@@ -1,6 +1,7 @@
 import { mockLogin } from "@/mocks/auth";
 import {
   AUTH_COOKIE_NAME,
+  AUTH_MODE_COOKIE_NAME,
   computeSessionIntegrity,
   generateSessionId,
   LEGACY_AUTH_STORAGE_KEY,
@@ -31,7 +32,8 @@ function isValidUser(value: unknown): value is User {
     candidate.email.length > 0 &&
     typeof candidate.name === "string" &&
     typeof candidate.company === "string" &&
-    typeof candidate.role === "string"
+    typeof candidate.role === "string" &&
+    (candidate.isDemo === undefined || typeof candidate.isDemo === "boolean")
   );
 }
 
@@ -59,6 +61,7 @@ function buildCanonicalPayload(session: Omit<StoredSession, "integrity">): strin
     session.user.name,
     session.user.company,
     session.user.role,
+    Boolean(session.user.isDemo),
     session.issuedAt,
   ]);
 }
@@ -79,12 +82,15 @@ function setSessionIndicatorCookie(session: StoredSession | null): void {
 
   if (!session) {
     document.cookie = `${AUTH_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax${secureFlag}`;
+    document.cookie = `${AUTH_MODE_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax${secureFlag}`;
     return;
   }
 
   // Store only an opaque non-PII session indicator for server middleware checks
   // (session cookie with no Max-Age: remains valid until explicit logout or browser close).
   document.cookie = `${AUTH_COOKIE_NAME}=${encodeURIComponent(session.sessionId)}; Path=/; SameSite=Lax${secureFlag}`;
+  const modeValue = session.user.isDemo ? "demo" : "live";
+  document.cookie = `${AUTH_MODE_COOKIE_NAME}=${modeValue}; Path=/; SameSite=Lax${secureFlag}`;
 }
 
 function writeStoredSession(session: StoredSession | null): void {

@@ -14,13 +14,19 @@ export default function PortalHeader() {
 
   const isFoxAccount =
     user?.id === "usr_003" || user?.email?.toLowerCase() === "fox@awafleet.com";
+  const isDemoAccount =
+    Boolean(user?.isDemo) ||
+    user?.id === "usr_002" ||
+    user?.email?.toLowerCase() === "demo@awafleet.com";
 
   const displayName = isFoxAccount
     ? t.portal.fleetBrand
-    : lang === "ar" && user?.id === "usr_001"
-      ? "أحمد حسن"
-      : lang === "ar" && user?.id === "usr_002"
-        ? "سارة إبراهيم"
+    : isDemoAccount
+      ? lang === "ar"
+        ? "أسطول النيل للوجستيات"
+        : "NileLine Logistics Fleet"
+      : lang === "ar" && user?.id === "usr_001"
+        ? "أحمد حسن"
         : (user?.name ?? "");
 
   const greetingSeparator = lang === "ar" ? "، " : ", ";

@@ -2388,6 +2388,18 @@ import { parseTrackTimestampMs } from '../utils/gpsReportAnalytics.js';
 import GpsReportsCenter from '../components/GpsReportsCenter.vue';
 import 'leaflet/dist/leaflet.css';
 import { currentLang, isRtl, setLanguage, t, getDashSectionTitle, getDashFieldLabel, localizeApiError } from '../i18n.js';
+import {
+  DEMO_ACCOUNT_OPTIONS,
+  DEMO_ROOT_NAME,
+  isDemoSession,
+  setDemoSessionMode,
+} from '../utils/demoMockData.js';
+
+const IS_DEMO_MODE = isDemoSession();
+const GPS_FAVORITES_STORAGE_KEY = IS_DEMO_MODE ? 'demo-gps-fleet-favorites' : 'gps-fleet-favorites';
+const GPS_HIDDEN_STORAGE_KEY = IS_DEMO_MODE ? 'demo-gps-fleet-hidden' : 'gps-fleet-hidden';
+const GPS_NAMES_STORAGE_KEY = IS_DEMO_MODE ? 'demo-gps-fleet-custom-names' : 'gps-fleet-custom-names';
+const GPS_ACCOUNT_OVERRIDES_KEY = IS_DEMO_MODE ? 'demo-ts-account-overrides' : 'ts-account-overrides';
 
 const TRUSTED_PARENT_ORIGINS = new Set([
   typeof window !== 'undefined' ? window.location.origin : '',
@@ -2419,6 +2431,8 @@ function handleParentLanguageMessage(event) {
     if (currentLang.value !== payload.lang) {
       switchLanguage(payload.lang);
     }
+  } else if (payload.type === 'awa-mode-sync' && (payload.mode === 'demo' || payload.mode === 'live')) {
+    setDemoSessionMode(payload.mode);
   }
 }
 
@@ -2458,8 +2472,8 @@ const vehicleListVersion = ref(0);
 const fleetFavorites = ref([]);
 const fleetHiddenVehicles = ref([]);
 try {
-  fleetFavorites.value = JSON.parse(localStorage.getItem('gps-fleet-favorites') || '[]');
-  fleetHiddenVehicles.value = JSON.parse(localStorage.getItem('gps-fleet-hidden') || '[]');
+  fleetFavorites.value = JSON.parse(localStorage.getItem(GPS_FAVORITES_STORAGE_KEY) || '[]');
+  fleetHiddenVehicles.value = JSON.parse(localStorage.getItem(GPS_HIDDEN_STORAGE_KEY) || '[]');
 } catch {
   fleetFavorites.value = [];
   fleetHiddenVehicles.value = [];
@@ -2479,7 +2493,7 @@ function toggleFleetFavorite(vehicle) {
   fleetFavorites.value = isFleetFavorite(vehicle)
     ? fleetFavorites.value.filter(item => item !== id)
     : [...fleetFavorites.value, id];
-  localStorage.setItem('gps-fleet-favorites', JSON.stringify(fleetFavorites.value));
+  localStorage.setItem(GPS_FAVORITES_STORAGE_KEY, JSON.stringify(fleetFavorites.value));
 }
 function isFleetVehicleHidden(vehicle) {
   return fleetHiddenVehicles.value.includes(fleetVehicleId(vehicle));
@@ -2489,13 +2503,13 @@ function toggleFleetVehicleVisibility(vehicle) {
   fleetHiddenVehicles.value = isFleetVehicleHidden(vehicle)
     ? fleetHiddenVehicles.value.filter(item => item !== id)
     : [...fleetHiddenVehicles.value, id];
-  localStorage.setItem('gps-fleet-hidden', JSON.stringify(fleetHiddenVehicles.value));
+  localStorage.setItem(GPS_HIDDEN_STORAGE_KEY, JSON.stringify(fleetHiddenVehicles.value));
   applyAccountFilter();
 }
 
 let savedFleetNames = {};
 try {
-  savedFleetNames = JSON.parse(localStorage.getItem('gps-fleet-custom-names') || '{}');
+  savedFleetNames = JSON.parse(localStorage.getItem(GPS_NAMES_STORAGE_KEY) || '{}');
 } catch {
   savedFleetNames = {};
 }
@@ -2744,19 +2758,21 @@ const selectedAccountName = ref('كل الحسابات');
 const accountTreeExpanded = ref(false);
 const accountParentExpanded = ref(true);
 
-const accountOptions = [
-  { target: 'fox.co', name: 'fox.co' },
-  { target: 'HK-Bus100', name: 'Bus100' },
-  { target: 'private200', name: 'خوارج' },
-  { target: 'M3000', name: 'البطاطس' },
-  { target: 'Egy200', name: 'ايجيبت تريد' },
-  { target: 'Captainx', name: 'Captainx' },
-  { target: 'Fox40', name: 'Fox40' },
-  { target: 'cam.fox', name: 'تسويق' },
-  { target: 'Sales.egy', name: 'Sales.egy' },
-  { target: 'egypt2026', name: 'المصرين' },
-  { target: 'softwfox', name: 'softwfox' },
-];
+const accountOptions = IS_DEMO_MODE
+  ? [...DEMO_ACCOUNT_OPTIONS]
+  : [
+      { target: 'fox.co', name: 'fox.co' },
+      { target: 'HK-Bus100', name: 'Bus100' },
+      { target: 'private200', name: 'خوارج' },
+      { target: 'M3000', name: 'البطاطس' },
+      { target: 'Egy200', name: 'ايجيبت تريد' },
+      { target: 'Captainx', name: 'Captainx' },
+      { target: 'Fox40', name: 'Fox40' },
+      { target: 'cam.fox', name: 'تسويق' },
+      { target: 'Sales.egy', name: 'Sales.egy' },
+      { target: 'egypt2026', name: 'المصرين' },
+      { target: 'softwfox', name: 'softwfox' },
+    ];
 
 function getAccountVehicleCount(target) {
   vehicleListVersion.value;
@@ -2782,9 +2798,10 @@ function getTracksolidMarkerIcon(vehicle = {}) {
   const imei = String(vehicle.imei || '').trim();
   const rawCategory = imei === JUMBO_SPECIAL_IMEI
     ? 'truck'
-    : Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
-      ? tracksolidDeviceIcons[imei]
-      : (vehicle.icon || vehicle.vehicleIcon || 'automobile');
+    : vehicle.vehicleType ||
+      (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
+        ? tracksolidDeviceIcons[imei]
+        : (vehicle.iconCategory || vehicle.vehicleIcon || vehicle.icon || 'automobile'));
   const category = normalizeEgyptianVehicleCategory(rawCategory);
 
   const rawDir = vehicle.heading ?? vehicle.course ?? vehicle.bearing ?? vehicle.direction;
@@ -2794,17 +2811,18 @@ function getTracksolidMarkerIcon(vehicle = {}) {
   const st = String(vehicle.status ?? '').trim().toLowerCase();
   const spd = Number(vehicle.speed);
   const statusKey =
-    st === '0' || st === 'offline'
-      ? 'offline'
-      : Number.isFinite(spd) && spd > 0
-        ? 'moving'
-        : String(vehicle.accStatus) === '1'
-          ? 'idle'
-          : 'stopped';
+    vehicle.hasAlert === true || st.includes('alert')
+      ? 'alert'
+      : st === '0' || st === 'offline'
+        ? 'offline'
+        : Number.isFinite(spd) && spd > 0
+          ? 'moving'
+          : String(vehicle.accStatus) === '1'
+            ? 'idle'
+            : 'stopped';
 
   const built = buildEgyptianVehicleSvg({ category, statusKey, heading });
-  const size = Math.max(built.width || 24, built.height || 36, 40);
-  const rawLabel = String(vehicle.name || vehicle.deviceName || imei || '');
+  const rawLabel = String((imei && savedFleetNames[imei]) || vehicle.name || vehicle.deviceName || imei || '');
   const safeLabel = rawLabel
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -2812,10 +2830,10 @@ function getTracksolidMarkerIcon(vehicle = {}) {
     .replace(/"/g, '&quot;');
   return L.divIcon({
     className: 'fleet-truck-marker',
-    html: `<div class="fleet-egyptian-marker-inner" style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 3px rgba(15,23,42,0.38));">${built.svg}</div><span class="ts-marker-label">${safeLabel}</span>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    popupAnchor: [0, -size / 2]
+    html: `<div class="ts-truck-zoom-wrap fleet-egyptian-marker-inner" style="width:${built.width}px;height:${built.height}px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 3px rgba(15,23,42,0.38));" data-truck-category="${built.category}" data-truck-status="${statusKey}" data-truck-heading="${Math.round(heading)}">${built.svg}</div><span class="ts-marker-label">${safeLabel}</span>`,
+    iconSize: [built.width, built.height],
+    iconAnchor: [Math.round(built.width / 2), Math.round(built.height / 2)],
+    popupAnchor: [0, -Math.round(built.height / 2) - 2]
   });
 }
 
@@ -4133,7 +4151,28 @@ function initMap() {
     })
     .catch(error => console.error('Governorates:', error));
 
+  function computeTruckZoomScale(zoom) {
+    const z = Number(zoom);
+    if (!Number.isFinite(z)) return 1;
+    if (z <= 7) return 0.82;
+    if (z <= 10) return 0.94;
+    if (z <= 14) return 1.0;
+    if (z <= 16) return 1.16;
+    return 1.3;
+  }
+
+  function updateTruckMarkerZoomScale() {
+    if (!mapInstance) return;
+    const scale = computeTruckZoomScale(mapInstance.getZoom());
+    const container = mapInstance.getContainer();
+    if (container) {
+      container.style.setProperty('--ts-truck-scale', String(scale));
+    }
+  }
+
   mapInstance.on('zoomend', updateGovernorateLabels);
+  mapInstance.on('zoomend', updateTruckMarkerZoomScale);
+  updateTruckMarkerZoomScale();
 
   tsMapLayers = {
     street: onlineStreetLayer,
@@ -4155,12 +4194,18 @@ function initMap() {
     'Arabic Governorate Names': governorateLabels
   }, { position: 'topright' }).addTo(mapInstance);
 
-  // Move to Cairo at a supported zoom when satellite imagery is selected
+  // Preserve exact map center & zoom when switching base layers (matches Fuel Live Monitoring map)
   mapInstance.on('baselayerchange', function (event) {
-    if (event.layer === earthViewLayer) {
-      mapInstance.setView([30.0444, 31.2357], 12);
-    }
+    const savedCenter = mapInstance.getCenter();
+    const savedZoom = mapInstance.getZoom();
+    activeBaseMap.value = event.layer === earthViewLayer ? 'satellite' : 'street';
+    mapInstance.setView(savedCenter, savedZoom, { animate: false });
   });
+
+  if (IS_DEMO_MODE) {
+    // Match the Fuel Live Monitoring map's Egypt fleet viewport cleanly
+    mapInstance.setView([30.42, 31.22], 8, { animate: false });
+  }
 
 }
 
@@ -4490,12 +4535,15 @@ function handleLeftRailClick(key) {
 // Local Account Display Overrides (Safe Browser Storage Only)
 const accountLocalOverrides = ref({});
 try {
-  accountLocalOverrides.value = JSON.parse(localStorage.getItem('ts-account-overrides') || '{}');
+  accountLocalOverrides.value = JSON.parse(localStorage.getItem(GPS_ACCOUNT_OVERRIDES_KEY) || '{}');
 } catch {
   accountLocalOverrides.value = {};
 }
 
 function getAccountDisplayName(target, fallbackName) {
+  if (IS_DEMO_MODE && target === 'fox.co') {
+    return accountLocalOverrides.value[target]?.displayName || DEMO_ROOT_NAME;
+  }
   return accountLocalOverrides.value[target]?.displayName || fallbackName || target;
 }
 
@@ -4510,14 +4558,16 @@ async function openAccountEditModal(targetAccount) {
   await ensureSubaccountsLoaded();
   const isRoot = targetAccount === 'fox.co';
   const apiRow = isRoot
-    ? { account: 'fox.co', name: 'fox.co', userId: '267789', parentId: '-', type: 8, language: 'ar', companyName: 'FOX.CO', phone: '', email: '', address: '', remark: '' }
+    ? IS_DEMO_MODE
+      ? { account: 'fox.co', name: DEMO_ROOT_NAME, userId: '410200', parentId: '-', type: 8, language: 'en', companyName: 'NileLine Logistics', phone: '', email: 'ops@nileline.eg', address: 'Cairo, Egypt', remark: 'Fleet Operations Account' }
+      : { account: 'fox.co', name: 'fox.co', userId: '267789', parentId: '-', type: 8, language: 'ar', companyName: 'FOX.CO', phone: '', email: '', address: '', remark: '' }
     : (subaccountsApiCache.value || []).find(a => a.account === targetAccount) ||
-      { account: targetAccount, name: accountOptions.find(o => o.target === targetAccount)?.name || targetAccount, userId: '-', parentId: '267789', type: targetAccount === 'cam.fox' ? 8 : 9, language: 'ar' };
+      { account: targetAccount, name: accountOptions.find(o => o.target === targetAccount)?.name || targetAccount, userId: '-', parentId: IS_DEMO_MODE ? '410200' : '267789', type: targetAccount === 'cam.fox' ? 8 : 9, language: IS_DEMO_MODE ? 'en' : 'ar' };
 
   const ov = accountLocalOverrides.value[targetAccount] || {};
   editingAccountModal.value = {
     loginAccount: apiRow.account,
-    parentAccount: isRoot ? 'Root Distributor' : 'fox.co (ID: 267789)',
+    parentAccount: isRoot ? 'Root Distributor' : IS_DEMO_MODE ? `${DEMO_ROOT_NAME} (ID: 410200)` : 'fox.co (ID: 267789)',
     userId: String(apiRow.userId || '-'),
     accountTypeLabel: Number(apiRow.type) === 8 ? 'Distributor' : 'End User',
     displayName: ov.displayName || apiRow.name || targetAccount,
@@ -4545,7 +4595,7 @@ function saveAccountEditModal() {
       remark: m.remark.trim(),
     },
   };
-  localStorage.setItem('ts-account-overrides', JSON.stringify(accountLocalOverrides.value));
+  localStorage.setItem(GPS_ACCOUNT_OVERRIDES_KEY, JSON.stringify(accountLocalOverrides.value));
   editingAccountModal.value = null;
   vehicleListVersion.value++;
   showToast(t('toast.accSaved'));
@@ -5143,9 +5193,11 @@ const tsCategoryToIconfont = {
 
 function getDeviceCategory(vehicle) {
   const imei = String(vehicle?.imei || '');
+  const vData = vehicle?.marker?.options?.vehicleData;
+  if (vData?.vehicleType) return vData.vehicleType;
   return Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
     ? tracksolidDeviceIcons[imei]
-    : (vehicle?.marker?.options?.vehicleData?.icon || vehicle?.marker?.options?.vehicleData?.vehicleIcon || 'automobile');
+    : (vData?.icon || vData?.vehicleIcon || 'automobile');
 }
 
 function getDeviceIconClass(vehicle) {
@@ -6300,7 +6352,9 @@ function exportInventoryCsv() {
 
 const accPageQuery = ref('');
 const filteredSubaccountRows = computed(() => {
-  const rootRow = { account: 'fox.co', name: 'fox.co', userId: '267789', type: 8, language: 'ar', phone: '', email: '' };
+  const rootRow = IS_DEMO_MODE
+    ? { account: 'fox.co', name: DEMO_ROOT_NAME, userId: '410200', type: 8, language: 'en', phone: '', email: 'ops@nileline.eg' }
+    : { account: 'fox.co', name: 'fox.co', userId: '267789', type: 8, language: 'ar', phone: '', email: '' };
   const apiList = subaccountsApiCache.value || accountOptions.filter(o => o.target !== 'fox.co').map(o => ({
     account: o.target,
     name: o.name,
@@ -7680,6 +7734,15 @@ function exportCustomerVehiclesCsv() {
 .fleet-truck-marker {
   background: transparent;
   border: 0;
+}
+:deep(.ts-truck-zoom-wrap) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(var(--ts-truck-scale, 1));
+  transform-origin: center center;
+  transition: transform 0.16s ease;
+  filter: drop-shadow(0 2px 3.5px rgba(15, 23, 42, 0.42));
 }
 .fleet-truck-marker-inner {
   width: 42px;

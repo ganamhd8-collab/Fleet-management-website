@@ -7,7 +7,8 @@ import { useTranslation } from '@/components/providers/LanguageProvider';
 import { Card, DataTable, ErrorState, Skeleton, type DataTableColumn } from '@/components/ui';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import { ROUTES } from '@/lib/constants';
-import { formatCurrency, formatNumber } from '@/lib/utils';
+import { formatCurrency, formatEgp, formatNumber } from '@/lib/utils';
+import { useDemoMode } from '@/hooks/useDemoMode';
 import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import type { VehicleSummary } from '@/types';
@@ -18,7 +19,8 @@ export interface VehicleSummaryTableProps {
 
 export function VehicleSummaryTable({ onDataLoaded }: VehicleSummaryTableProps) {
   const filters = useAppStore((s) => s.filters);
-  const { t } = useTranslation();
+  const { lang, t } = useTranslation();
+  const isDemo = useDemoMode();
 
   const { data, loading, error, refetch } = useSimulatedFetch(async () => {
     const result = await api.getVehicleSummary(filters);
@@ -72,11 +74,13 @@ export function VehicleSummaryTable({ onDataLoaded }: VehicleSummaryTableProps) 
         align: 'right',
         sortable: true,
         render: (val) => (
-          <span className="font-semibold text-ink">{formatCurrency(Number(val))}</span>
+          <span className="font-semibold text-ink">
+            {isDemo ? formatEgp(Number(val), 0, lang) : formatCurrency(Number(val))}
+          </span>
         ),
       },
     ],
-    [t]
+    [t, isDemo, lang]
   );
 
   return (

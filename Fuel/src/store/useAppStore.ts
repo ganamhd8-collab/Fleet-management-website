@@ -6,6 +6,7 @@ import leakReportRaw from '@/mockData/leakReport.json';
 import refuelReportRaw from '@/mockData/refuelReport.json';
 import vehiclesRaw from '@/mockData/vehicles.json';
 import { DEFAULT_DATE_RANGE, FUEL_PRICE_EGP_PER_LITER, LIVE_DATA } from '@/lib/liveDefaults';
+import { isDemoMode, mapDemoVehicleNo } from '@/lib/demoMode';
 import type {
   AlertItem,
   AlertStatus,
@@ -30,10 +31,16 @@ export interface FocusedRecord {
 const DEFAULT_EGP_PER_LITER = FUEL_PRICE_EGP_PER_LITER;
 
 const vehicleGroupLookup: Record<string, string> = Object.fromEntries(
-  ((vehiclesRaw as VehicleSummary[]) ?? []).map((v) => [
-    v.vehicleNo,
-    v.fleetGroup ?? 'Heavy Vehicles',
-  ])
+  ((vehiclesRaw as VehicleSummary[]) ?? []).flatMap((v) => {
+    const group = v.fleetGroup ?? 'Heavy Vehicles';
+    const demoPlate = mapDemoVehicleNo(v.vehicleNo);
+    return demoPlate !== v.vehicleNo
+      ? [
+          [v.vehicleNo, group],
+          [demoPlate, group],
+        ]
+      : [[v.vehicleNo, group]];
+  })
 );
 
 function parseLitersFromMessage(message: string, fallback: number): number {
@@ -294,7 +301,7 @@ export const useAppStore = create<AppState>((set) => ({
   focusedRecord: null,
 
   loadLiveData: async () => {
-    if (!LIVE_DATA) return;
+    if (!LIVE_DATA && !isDemoMode()) return;
     const { api } = await import('@/services/api');
     const [alerts, leaks, refuels] = await Promise.all([
       api.getAlerts(), api.getLeakReport(), api.getRefuelReport(),

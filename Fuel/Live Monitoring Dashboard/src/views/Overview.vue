@@ -2556,13 +2556,22 @@ import tracksolidDeviceIcons from '../assets/tracksolid-device-icons.json';
 import { buildEgyptianVehicleSvg } from '../utils/egyptianVehicleIcons.js';
 import 'leaflet/dist/leaflet.css';
 import { currentLang, isRtl, setLanguage, t, getDashSectionTitle, getDashFieldLabel, localizeApiError } from '../i18n.js';
+import {
+  DEMO_MAIN_ACCOUNT_ID,
+  DEMO_MAIN_ACCOUNT_NAME,
+  DEMO_SUBGROUPS,
+  isDemoSession,
+  setDemoSessionMode,
+} from '../utils/demoMockData.js';
+
+const IS_DEMO_MODE = isDemoSession();
 
 
 // =====================================================================
 // FOX FUEL GAUGE (REAL DATA ONLY) & PERSISTENT FUEL ALERTS
 // =====================================================================
-const FUEL_CAPACITIES_KEY = 'fox-vehicle-tank-capacities';
-const FUEL_ALERTS_KEY = 'fox-fuel-alerts';
+const FUEL_CAPACITIES_KEY = IS_DEMO_MODE ? 'demo-vehicle-tank-capacities' : 'fox-vehicle-tank-capacities';
+const FUEL_ALERTS_KEY = IS_DEMO_MODE ? 'demo-fuel-alerts' : 'fox-fuel-alerts';
 
 const vehicleTankCapacities = ref({});
 try {
@@ -2757,7 +2766,7 @@ async function loadServerFuel() {
           type: a.type === 'refuel' ? 'refuel' : 'drop',
           imei: key,
           vehicleName: String(savedFleetNames[key] || v.vehicleNo || key),
-          accountName: 'Fox',
+          accountName: IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox',
           prevText: '',
           currText: `${Number(a.liters || 0).toFixed(1)} ${t('fuel.litersUnit')}`,
           time: String(a.timestamp || '').replace('T', ' '),
@@ -2976,6 +2985,8 @@ function handleParentLanguageMessage(event) {
     if (currentLang.value !== payload.lang) {
       switchLanguage(payload.lang);
     }
+  } else if (payload.type === 'awa-mode-sync' && (payload.mode === 'demo' || payload.mode === 'live')) {
+    setDemoSessionMode(payload.mode);
   }
 }
 
@@ -3071,15 +3082,15 @@ const filteredAccounts = computed(() => {
   );
 });
 
-const FOX_FLEET_ACCOUNT_ID = 'fox-company-fleet';
+const FOX_FLEET_ACCOUNT_ID = IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_ID : 'fox-company-fleet';
 const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
 const JUMBO_ACTIVE_IMEI = '863379051098618';
 const JUMBO_INACTIVE_IMEI = '353701092524020';
 const JUMBO_DISPLAY_NAME = 'نبيل عبد العال (جامبو)';
 
-const CUSTOM_ACCOUNTS_KEY = 'awa_custom_accounts_v1';
-const CUSTOM_SUBGROUPS_KEY = 'awa_custom_subgroups_v1';
-const CUSTOM_MEMBERS_KEY = 'awa_custom_members_v1';
+const CUSTOM_ACCOUNTS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_accounts_v1' : 'awa_custom_accounts_v1';
+const CUSTOM_SUBGROUPS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_subgroups_v1' : 'awa_custom_subgroups_v1';
+const CUSTOM_MEMBERS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_members_v1' : 'awa_custom_members_v1';
 
 function loadStoredJsonArray(key) {
   try {
@@ -3449,9 +3460,11 @@ const selectedAccountName = ref('كل الحسابات');
 const accountTreeExpanded = ref(false);
 const accountParentExpanded = ref(true);
 
-const accountOptions = [
-  { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo' },
-];
+const accountOptions = IS_DEMO_MODE
+  ? [...DEMO_SUBGROUPS]
+  : [
+      { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo' },
+    ];
 
 function getAccountVehicleCount(target) {
   vehicleListVersion.value;
@@ -3651,8 +3664,9 @@ function applyAccountFilter() {
   if (playbackActive.value) return;
 
   const isJumboMode =
-    selectedAccount.value === FOX_FLEET_JUMBO_TARGET ||
-    (selectedAccount.value === 'all' && activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID);
+    !IS_DEMO_MODE &&
+    (selectedAccount.value === FOX_FLEET_JUMBO_TARGET ||
+      (selectedAccount.value === 'all' && activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID));
 
   realVehicleMarkers.forEach(marker => {
     const accountVisible = !isJumboMode && (
@@ -4131,35 +4145,47 @@ async function loadOtherAccountVehicles() {
     const data = await response.json();
     lastSingleVehicleFetchAt = Date.now();
     const rawList = Array.isArray(data.result) ? data.result : [];
-    const vehicles = rawList
-      .filter(v => {
-        const imei = String(v?.imei || '').trim();
-        return imei === JUMBO_ACTIVE_IMEI && imei !== JUMBO_INACTIVE_IMEI;
-      })
-      .map(v => ({
-        ...v,
-        rawDeviceName: v.deviceName || '',
-        imei: JUMBO_ACTIVE_IMEI,
-        account: FOX_FLEET_JUMBO_TARGET,
-        accountName: 'Jumbo',
-        deviceName: JUMBO_DISPLAY_NAME,
-      }));
+    const vehicles = IS_DEMO_MODE
+      ? rawList.map(v => ({
+          ...v,
+          rawDeviceName: v.deviceName || '',
+          imei: String(v.imei || '').trim(),
+          account: v.account || DEMO_SUBGROUPS[0].target,
+          accountName: v.accountName || DEMO_SUBGROUPS[0].name,
+          deviceName: v.deviceName || v.plateNumber || String(v.imei || ''),
+        }))
+      : rawList
+          .filter(v => {
+            const imei = String(v?.imei || '').trim();
+            return imei === JUMBO_ACTIVE_IMEI && imei !== JUMBO_INACTIVE_IMEI;
+          })
+          .map(v => ({
+            ...v,
+            rawDeviceName: v.deviceName || '',
+            imei: JUMBO_ACTIVE_IMEI,
+            account: FOX_FLEET_JUMBO_TARGET,
+            accountName: 'Jumbo',
+            deviceName: JUMBO_DISPLAY_NAME,
+          }));
 
     const currentKeys = new Set();
+    const nextInventory = {};
 
     vehicles.forEach(vehicle => {
       const lat = Number(vehicle.lat);
       const lng = Number(vehicle.lng);
-      const imei = JUMBO_ACTIVE_IMEI;
+      const imei = IS_DEMO_MODE ? String(vehicle.imei || '').trim() : JUMBO_ACTIVE_IMEI;
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (!imei || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
-      const account = FOX_FLEET_JUMBO_TARGET;
+      const account = IS_DEMO_MODE ? (vehicle.account || DEMO_SUBGROUPS[0].target) : FOX_FLEET_JUMBO_TARGET;
       const key = account + ':' + imei;
       currentKeys.add(key);
       recordSessionTrackPoint(key, lat, lng, vehicle.gpsTime);
-      appendLivePointToDailyRoute(vehicle);
-      evaluateVehicleFuelTelemetry(vehicle, imei, 'Jumbo');
+      if (!IS_DEMO_MODE || imei === DEMO_SUBGROUPS[0].target) {
+        appendLivePointToDailyRoute(vehicle);
+      }
+      evaluateVehicleFuelTelemetry(vehicle, imei, vehicle.accountName || 'Jumbo');
 
       let marker = otherAccountMarkers.find(item => item.options.vehicleImei === imei);
 
@@ -4205,20 +4231,22 @@ async function loadOtherAccountVehicles() {
         otherAccountMarkers.push(marker);
       }
 
-      // Sync single-vehicle inventory map cleanly
-      allDevicesInventoryMap.value = {
-        [imei]: {
-          imei,
-          deviceName: JUMBO_DISPLAY_NAME,
-          mcType: vehicle.mcType || 'GT06N',
-          account: FOX_FLEET_JUMBO_TARGET,
-          accountName: 'Jumbo',
-          deviceGroup: 'Jumbo',
-          status: 'NORMAL',
-        },
+      // Sync vehicle inventory map cleanly
+      nextInventory[imei] = {
+        imei,
+        deviceName: IS_DEMO_MODE ? (vehicle.deviceName || imei) : JUMBO_DISPLAY_NAME,
+        mcType: vehicle.mcType || 'GT06N',
+        account,
+        accountName: vehicle.accountName || 'Jumbo',
+        deviceGroup: vehicle.accountName || 'Jumbo',
+        status: 'NORMAL',
       };
-      inventoryFetchedOnce = true;
     });
+
+    if (Object.keys(nextInventory).length > 0) {
+      allDevicesInventoryMap.value = nextInventory;
+      inventoryFetchedOnce = true;
+    }
 
     otherAccountMarkers = otherAccountMarkers.filter(marker => {
       if (!currentKeys.has(marker.options.vehicleKey)) {
@@ -5698,6 +5726,10 @@ function initMap() {
     mapInstance.setView(savedCenter, savedZoom, { animate: false });
   });
 
+  if (IS_DEMO_MODE) {
+    mapInstance.setView([30.42, 31.22], 8, { animate: false });
+  }
+
 }
 
 function zoomIn() {
@@ -5731,10 +5763,10 @@ const mainAccountSearch = ref('');
 
 const activeMainAccountName = computed(() => {
   if (activeMainAccountId.value === 'fox.co') {
-    return getAccountDisplayName('fox.co', 'fox.co');
+    return IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : getAccountDisplayName('fox.co', 'fox.co');
   }
   if (activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID) {
-    return 'Fox Company Fleet';
+    return IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox Company Fleet';
   }
   const customAcc = customMainAccounts.value.find(a => a.id === activeMainAccountId.value);
   return customAcc ? customAcc.name : activeMainAccountId.value;
@@ -5748,6 +5780,9 @@ function getSubgroupsForMainAccount(mainAccId) {
     return [...accountOptions, ...customSubs];
   }
   if (mainAccId === FOX_FLEET_ACCOUNT_ID) {
+    if (IS_DEMO_MODE) {
+      return [...DEMO_SUBGROUPS, ...customSubs];
+    }
     return [
       { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo', isBuiltInJumbo: true },
       ...customSubs,
@@ -5786,7 +5821,7 @@ const filteredMainAccounts = computed(() => {
   const list = [
     {
       id: FOX_FLEET_ACCOUNT_ID,
-      name: 'Fox Company Fleet',
+      name: IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox Company Fleet',
       subgroupCount: getSubgroupsForMainAccount(FOX_FLEET_ACCOUNT_ID).length,
       vehicleCount: getMainAccountVehicleCount(FOX_FLEET_ACCOUNT_ID),
     },
@@ -6491,6 +6526,9 @@ try {
 }
 
 function getAccountDisplayName(target, fallbackName) {
+  if (IS_DEMO_MODE && target === 'fox.co') {
+    return accountLocalOverrides.value[target]?.displayName || DEMO_MAIN_ACCOUNT_NAME;
+  }
   return accountLocalOverrides.value[target]?.displayName || fallbackName || target;
 }
 
@@ -8254,7 +8292,15 @@ function exportInventoryCsv() {
 
 const accPageQuery = ref('');
 const filteredSubaccountRows = computed(() => {
-  const rootRow = { account: FOX_FLEET_ACCOUNT_ID, name: 'Fox Company Fleet', userId: 'fox-fleet', type: 8, language: 'ar', phone: '', email: '' };
+  const rootRow = {
+    account: FOX_FLEET_ACCOUNT_ID,
+    name: IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox Company Fleet',
+    userId: IS_DEMO_MODE ? 'demo-fleet' : 'fox-fleet',
+    type: 8,
+    language: IS_DEMO_MODE ? 'en' : 'ar',
+    phone: '',
+    email: '',
+  };
   const subList = getSubgroupsForMainAccount(FOX_FLEET_ACCOUNT_ID).map(o => ({
     account: o.target,
     name: o.name,

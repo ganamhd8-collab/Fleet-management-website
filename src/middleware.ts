@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ROUTES } from "@/config/routes";
-import { AUTH_COOKIE_NAME, getSafeRedirectPath } from "@/lib/security";
+import {
+  AUTH_COOKIE_NAME,
+  AUTH_MODE_COOKIE_NAME,
+  getSafeRedirectPath,
+} from "@/lib/security";
 
 /**
  * Validates the presence and basic format of the session indicator cookie.
@@ -29,6 +33,10 @@ function hasActiveSessionCookie(request: NextRequest): boolean {
   return sessionId.length >= 8;
 }
 
+function isDemoSessionCookie(request: NextRequest): boolean {
+  return request.cookies.get(AUTH_MODE_COOKIE_NAME)?.value === "demo";
+}
+
 /**
  * The GPS map's data calls (/api/tracksolid/*, /api/geocode/*) are forwarded to the GPS API server
  * (GPS_API_URL, e.g. https://gps-api.awafleetguards.com) with its key (GPS_API_KEY) added here, on the
@@ -42,6 +50,7 @@ function forwardGpsApi(request: NextRequest): NextResponse {
     NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
   if (!hasActiveSessionCookie(request)) return json(401, "Unauthorized");
+  if (isDemoSessionCookie(request)) return json(403, "Demo session uses simulated data only");
   if (request.method !== "GET") return json(405, "Method not allowed");
 
   const base = process.env.GPS_API_URL?.trim();
@@ -77,6 +86,7 @@ function forwardFuelApi(request: NextRequest): NextResponse {
     NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
   if (!hasActiveSessionCookie(request)) return json(401, "Unauthorized");
+  if (isDemoSessionCookie(request)) return json(403, "Demo session uses simulated data only");
   if (request.method !== "GET") return json(405, "Method not allowed");
 
   // The Fuel Monitor server shares the GPS server's key (both run on the same server), so the website needs no

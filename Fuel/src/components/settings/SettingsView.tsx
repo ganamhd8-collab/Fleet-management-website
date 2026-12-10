@@ -16,6 +16,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Select, toast } from '@/comp
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { resolveDateRangeForPreset } from '@/components/providers/SettingsProvider';
 import { FUEL_PRICE_EGP_PER_LITER, LIVE_DATA } from '@/lib/liveDefaults';
+import { useDemoMode } from '@/hooks/useDemoMode';
 import { useAppStore } from '@/store/useAppStore';
 import {
   useSettingsStore,
@@ -70,6 +71,7 @@ function ToggleRow({ id, label, description, checked, onChange }: ToggleRowProps
 export function SettingsView() {
   const { lang, setLanguage } = useTranslation();
   const isAr = lang === 'ar';
+  const isDemo = useDemoMode();
 
   const setSidebarCollapsed = useAppStore((s) => s.setSidebarCollapsed);
   const setDateRange = useAppStore((s) => s.setDateRange);
@@ -549,8 +551,8 @@ export function SettingsView() {
             <Badge variant="neutral" size="sm">
               {isAr ? 'التوقيت: القاهرة (Africa/Cairo)' : 'Timezone: Africa/Cairo'}
             </Badge>
-            <Badge variant={LIVE_DATA ? 'success' : 'warning'} size="sm">
-              {LIVE_DATA
+            <Badge variant={LIVE_DATA || isDemo ? 'success' : 'warning'} size="sm">
+              {LIVE_DATA || isDemo
                 ? (isAr ? 'بيانات مباشرة' : 'Live API')
                 : (isAr ? 'بيانات تجريبية' : 'Sample Mode')}
             </Badge>

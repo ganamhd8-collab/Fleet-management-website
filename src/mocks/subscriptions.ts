@@ -28,12 +28,11 @@ function buildEntitlements(activeIds: ReadonlySet<ServiceId>): SubscriptionEntit
 }
 
 const SUBSCRIBED_SERVICE_IDS = new Set<ServiceId>(["gps", "fuel"]);
-const UNSUBSCRIBED_SERVICE_IDS = new Set<ServiceId>();
 
 /**
  * Predefined per-user subscription entitlements:
  * - usr_001 (admin@awafleet.com): Subscribed to Real-Time GPS Tracking & Intelligent Fuel Monitoring
- * - usr_002 (demo@awafleet.com):  Not subscribed to either available service
+ * - usr_002 (demo@awafleet.com):  Demo Plan — Subscribed to GPS & Fuel (renders isolated dummy data)
  * - usr_003 (fox@awafleet.com):   Subscribed to Real-Time GPS Tracking & Intelligent Fuel Monitoring
  */
 export const MOCK_SUBSCRIPTIONS: Readonly<Record<string, UserSubscription>> = {
@@ -44,8 +43,8 @@ export const MOCK_SUBSCRIPTIONS: Readonly<Record<string, UserSubscription>> = {
   },
   usr_002: {
     userId: "usr_002",
-    plan: "Unsubscribed",
-    subscriptions: buildEntitlements(UNSUBSCRIBED_SERVICE_IDS),
+    plan: "Demo Plan",
+    subscriptions: buildEntitlements(SUBSCRIBED_SERVICE_IDS),
   },
   usr_003: {
     userId: "usr_003",
