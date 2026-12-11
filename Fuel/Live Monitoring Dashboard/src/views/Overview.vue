@@ -392,6 +392,24 @@
             </div>
           </div>
 
+          <!-- Non-blocking Live Sync / Last-Known Position Notice -->
+          <div
+            v-if="liveSyncBanner"
+            class="ts-live-sync-banner"
+            :class="'is-' + liveSyncBanner.severity"
+            role="status"
+            aria-live="polite"
+            data-testid="live-sync-banner"
+          >
+            <div class="ts-live-sync-banner-head">
+              <span class="ts-live-sync-badge">{{ liveSyncBanner.badge }}</span>
+              <span v-if="liveSyncBanner.gpsTimeDisplay" class="ts-live-sync-time" dir="ltr">
+                GPS: {{ liveSyncBanner.gpsTimeDisplay }}
+              </span>
+            </div>
+            <div class="ts-live-sync-reason">{{ liveSyncBanner.reasonText }}</div>
+          </div>
+
           <!-- Organized Subgroup / Group Accordions (Sticky headers when browsing multiple subgroups) -->
           <div class="ts-group-container">
             <div class="ts-devices-scroll fleet-vehicle-list">
@@ -2554,6 +2572,12 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import tracksolidDeviceIcons from '../assets/tracksolid-device-icons.json';
 import { buildEgyptianVehicleSvg } from '../utils/egyptianVehicleIcons.js';
+import {
+  loadLastValidVehicleSnapshot,
+  saveLastValidVehicleSnapshot,
+  resolveDeviceLocationUpdate,
+  formatLiveSyncBanner,
+} from '../utils/liveVehiclePersistence.js';
 import 'leaflet/dist/leaflet.css';
 import { currentLang, isRtl, setLanguage, t, getDashSectionTitle, getDashFieldLabel, localizeApiError } from '../i18n.js';
 
@@ -3875,6 +3899,9 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
   const statusInfo = getPopupVehicleStatusInfo(vehicle);
   const fuelInfo = getVehicleFuelInfo(vehicle, vehicle.imei);
   const fuelTankHtml = buildPopupFuelTankHtml(fuelInfo);
+  const stalePillHtml = vehicle._isStale
+    ? `<span class="ts-popup-stale-pill">${isRtl.value ? 'آخر موقع معروف • غير مباشر' : 'Last Known • Not Live'}</span>`
+    : '';
 
   return `
     <div class="ts-leaflet-popup" dir="${dirAttr}">
@@ -3886,7 +3913,7 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
       <div class="ts-popup-rows">
         <div><span>${t('popup.account')}</span> <strong>${account}</strong></div>
         <div><span>${t('popup.driverVehicle')}</span> <strong class="ts-popup-driver-val">${driverName}${plateHtml}</strong></div>
-        <div><span>${t('popup.vehicleStatus')}</span> <strong class="ts-popup-pill ${statusInfo.cls}">${statusInfo.label}</strong></div>
+        <div><span>${t('popup.vehicleStatus')}</span> <strong class="ts-popup-pill ${statusInfo.cls}">${statusInfo.label}</strong>${stalePillHtml}</div>
         <div><span>${t('popup.currentSpeed')}</span> <strong dir="ltr">${speedText}</strong></div>
         <div><span>${t('popup.address')}</span> <strong dir="auto">${address}</strong></div>
         <div><span>${t('popup.lastGpsUpdate')}</span> <strong dir="ltr">${gpsTime}</strong></div>
@@ -4113,128 +4140,177 @@ function clearOtherAccountMarkers() {
   otherAccountMarkers = [];
 }
 
+const liveSyncState = ref({
+  freshness: 'loading',
+  source: null,
+  reason: null,
+  retryAfterSeconds: null,
+  lastGpsTime: null,
+  cachedAt: null,
+});
+
+const liveSyncBanner = computed(() =>
+  formatLiveSyncBanner(liveSyncState.value, isRtl.value, addTwoHoursToGpsTime)
+);
+
+function upsertOtherAccountVehicleMarker(vehicle, { fromLivePoll = false } = {}) {
+  if (!vehicle || !mapInstance) return null;
+  const lat = Number(vehicle.lat);
+  const lng = Number(vehicle.lng);
+  const imei = JUMBO_ACTIVE_IMEI;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || isZeroCoords(lat, lng)) return null;
+
+  const account = FOX_FLEET_JUMBO_TARGET;
+  const key = account + ':' + imei;
+
+  if (fromLivePoll && !vehicle._isStale) {
+    recordSessionTrackPoint(key, lat, lng, vehicle.gpsTime);
+    appendLivePointToDailyRoute(vehicle);
+    evaluateVehicleFuelTelemetry(vehicle, imei, 'Jumbo');
+  }
+
+  let marker = otherAccountMarkers.find(item => item.options.vehicleImei === imei);
+
+  if (marker) {
+    marker.setLatLng([lat, lng]);
+    marker.options.vehicleKey = key;
+    marker.options.vehicleAccount = account;
+    marker.options.vehicleData = vehicle;
+    marker.setIcon(createTruckIcon(vehicle));
+    if (marker.isPopupOpen && marker.isPopupOpen()) {
+      marker.setPopupContent(
+        buildOtherAccountPopup(vehicle, marker.options.vehicleAddress || null)
+      );
+    }
+  } else {
+    marker = L.marker([lat, lng], {
+      icon: createTruckIcon(vehicle),
+      vehicleKey: key,
+      vehicleImei: imei,
+      vehicleAccount: account,
+      vehicleData: vehicle,
+    }).bindPopup(buildOtherAccountPopup(vehicle));
+
+    marker.addTo(mapInstance);
+
+    marker.on('click', () => {
+      focusVehicleByMarker(marker);
+    });
+
+    marker.on('mouseover', () => {
+      startOtherAccountVehicleRefresh(marker);
+    });
+
+    marker.on('mouseout', () => {
+      stopOtherAccountVehicleRefresh(marker);
+    });
+
+    marker.on('popupopen', () => {
+      loadOtherAccountVehicleAddress(marker);
+    });
+
+    otherAccountMarkers.push(marker);
+  }
+
+  allDevicesInventoryMap.value = {
+    [imei]: {
+      imei,
+      deviceName: JUMBO_DISPLAY_NAME,
+      mcType: vehicle.mcType || 'GT06N',
+      account: FOX_FLEET_JUMBO_TARGET,
+      accountName: 'Jumbo',
+      deviceGroup: 'Jumbo',
+      status: 'NORMAL',
+    },
+  };
+  inventoryFetchedOnce = true;
+  return marker;
+}
+
+function hydrateLastKnownJumboVehicle() {
+  if (!mapInstance || !showOtherAccountVehicles.value) return;
+  if (getJumboActiveMarker()) return;
+  const snapshot = loadLastValidVehicleSnapshot(JUMBO_ACTIVE_IMEI);
+  if (!snapshot || !snapshot.vehicle) return;
+
+  upsertOtherAccountVehicleMarker(snapshot.vehicle, { fromLivePoll: false });
+  liveSyncState.value = {
+    freshness: 'stale',
+    source: 'local-storage',
+    reason: 'local_cache_hydrating',
+    retryAfterSeconds: null,
+    lastGpsTime: snapshot.vehicle.gpsTime || null,
+    cachedAt: snapshot.savedAt || null,
+  };
+  applyAccountFilter();
+  vehicleListVersion.value++;
+}
+
 async function loadOtherAccountVehicles() {
   if (otherAccountRefreshBusy || !mapInstance || !showOtherAccountVehicles.value) return;
 
   otherAccountRefreshBusy = true;
+
+  const existingMarker = getJumboActiveMarker();
+  const existingVehicle = existingMarker?.options?.vehicleData || null;
 
   try {
     const response = await fetch(
       gpsApiUrl('/api/tracksolid/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI))
     );
 
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || ('Request failed: ' + response.status));
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) {
+      lastSingleVehicleFetchAt = Date.now();
     }
 
-    const data = await response.json();
-    lastSingleVehicleFetchAt = Date.now();
-    const rawList = Array.isArray(data.result) ? data.result : [];
-    const vehicles = rawList
-      .filter(v => {
-        const imei = String(v?.imei || '').trim();
-        return imei === JUMBO_ACTIVE_IMEI && imei !== JUMBO_INACTIVE_IMEI;
-      })
-      .map(v => ({
-        ...v,
-        rawDeviceName: v.deviceName || '',
-        imei: JUMBO_ACTIVE_IMEI,
-        account: FOX_FLEET_JUMBO_TARGET,
-        accountName: 'Jumbo',
-        deviceName: JUMBO_DISPLAY_NAME,
-      }));
-
-    const currentKeys = new Set();
-
-    vehicles.forEach(vehicle => {
-      const lat = Number(vehicle.lat);
-      const lng = Number(vehicle.lng);
-      const imei = JUMBO_ACTIVE_IMEI;
-
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-
-      const account = FOX_FLEET_JUMBO_TARGET;
-      const key = account + ':' + imei;
-      currentKeys.add(key);
-      recordSessionTrackPoint(key, lat, lng, vehicle.gpsTime);
-      appendLivePointToDailyRoute(vehicle);
-      evaluateVehicleFuelTelemetry(vehicle, imei, 'Jumbo');
-
-      let marker = otherAccountMarkers.find(item => item.options.vehicleImei === imei);
-
-      if (marker) {
-        marker.setLatLng([lat, lng]);
-        marker.options.vehicleKey = key;
-        marker.options.vehicleAccount = account;
-        marker.options.vehicleData = vehicle;
-        marker.setIcon(createTruckIcon(vehicle));
-        if (marker.isPopupOpen && marker.isPopupOpen()) {
-          marker.setPopupContent(
-            buildOtherAccountPopup(vehicle, marker.options.vehicleAddress || null)
-          );
-        }
-      } else {
-        marker = L.marker([lat, lng], {
-          icon: createTruckIcon(vehicle),
-          vehicleKey: key,
-          vehicleImei: imei,
-          vehicleAccount: account,
-          vehicleData: vehicle,
-        }).bindPopup(buildOtherAccountPopup(vehicle));
-        if (!isZeroCoords(lat, lng)) {
-          marker.addTo(mapInstance);
-        }
-
-        marker.on('click', () => {
-          focusVehicleByMarker(marker);
-        });
-
-        marker.on('mouseover', () => {
-          startOtherAccountVehicleRefresh(marker);
-        });
-
-        marker.on('mouseout', () => {
-          stopOtherAccountVehicleRefresh(marker);
-        });
-
-        marker.on('popupopen', () => {
-          loadOtherAccountVehicleAddress(marker);
-        });
-
-        otherAccountMarkers.push(marker);
-      }
-
-      // Sync single-vehicle inventory map cleanly
-      allDevicesInventoryMap.value = {
-        [imei]: {
-          imei,
-          deviceName: JUMBO_DISPLAY_NAME,
-          mcType: vehicle.mcType || 'GT06N',
-          account: FOX_FLEET_JUMBO_TARGET,
-          accountName: 'Jumbo',
-          deviceGroup: 'Jumbo',
-          status: 'NORMAL',
-        },
-      };
-      inventoryFetchedOnce = true;
+    const resolution = resolveDeviceLocationUpdate({
+      responseOk: response.ok,
+      responseStatus: response.status,
+      payload: data,
+      networkError: false,
+      expectedImei: JUMBO_ACTIVE_IMEI,
+      inactiveImei: JUMBO_INACTIVE_IMEI,
+      existingVehicle,
+      accountTarget: FOX_FLEET_JUMBO_TARGET,
+      displayName: JUMBO_DISPLAY_NAME,
     });
 
-    otherAccountMarkers = otherAccountMarkers.filter(marker => {
-      if (!currentKeys.has(marker.options.vehicleKey)) {
-        if (otherAccountSelectedVehicleMarker === marker) {
-          stopOtherAccountVehicleRefresh(marker);
-        }
-        if (mapInstance && mapInstance.hasLayer(marker)) {
-          mapInstance.removeLayer(marker);
-        }
-        return false;
+    if (resolution.vehicle) {
+      upsertOtherAccountVehicleMarker(resolution.vehicle, {
+        fromLivePoll: resolution.syncState.freshness === 'live',
+      });
+      if (resolution.shouldPersist) {
+        saveLastValidVehicleSnapshot(resolution.vehicle, JUMBO_ACTIVE_IMEI);
       }
-      return true;
-    });
+    }
 
+    liveSyncState.value = resolution.syncState;
     applyAccountFilter();
+
+    if (!response.ok) {
+      console.error(
+        'TrackSolid single-vehicle live update error:',
+        data?.error || ('Request failed: ' + response.status)
+      );
+    }
   } catch (error) {
+    const resolution = resolveDeviceLocationUpdate({
+      responseOk: false,
+      responseStatus: 0,
+      payload: null,
+      networkError: true,
+      expectedImei: JUMBO_ACTIVE_IMEI,
+      inactiveImei: JUMBO_INACTIVE_IMEI,
+      existingVehicle,
+      accountTarget: FOX_FLEET_JUMBO_TARGET,
+      displayName: JUMBO_DISPLAY_NAME,
+    });
+    if (resolution.vehicle) {
+      upsertOtherAccountVehicleMarker(resolution.vehicle, { fromLivePoll: false });
+    }
+    liveSyncState.value = resolution.syncState;
+    applyAccountFilter();
     console.error('TrackSolid single-vehicle live update error:', error.message);
   } finally {
     vehicleListVersion.value++;
@@ -5245,6 +5321,7 @@ function handleLiveVisibilityChange() {
 
 onMounted(() => {
   initMap();
+  hydrateLastKnownJumboVehicle();
   selectAccount('all');
   ensureInventoryLoaded();
   loadDailyGpsRoute({ reason: 'init' });
@@ -14198,6 +14275,54 @@ function exportCustomerVehiclesCsv() {
   color: #1e40af;
   font-size: 11.5px;
   line-height: 1.45;
+}
+.ts-live-sync-banner {
+  margin: 6px 10px 4px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+.ts-live-sync-banner.is-error {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.ts-live-sync-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.ts-live-sync-badge {
+  font-weight: 700;
+  font-size: 11px;
+}
+.ts-live-sync-time {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+.ts-live-sync-reason {
+  font-size: 11px;
+  opacity: 0.95;
+}
+:deep(.ts-popup-stale-pill) {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
 }
 </style>
 
