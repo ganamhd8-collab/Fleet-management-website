@@ -229,14 +229,14 @@ const messages = {
     'pb.search': 'Search',
     'pb.reset': 'Reset',
     'pb.pts': '{count} pts',
-    'pb.noPoints': 'No real historical GPS points returned by TrackSolid for this time range & filter.',
+    'pb.noPoints': 'No real historical GPS points returned by ProTrack for this time range & filter.',
     'pb.firstFix': 'First fix (UTC+2)',
     'pb.lastFix': 'Last fix (UTC+2)',
     'pb.calcDistance': 'Calc. distance*',
     'pb.calcAvgSpeed': 'Calc. avg speed*',
     'pb.detectedStops': 'Detected stops*',
     'pb.detectedTrips': 'Detected trips*',
-    'pb.disclaimer': '*Points, timestamps, speeds, directions & ignition come directly from TrackSolid (jimi.device.track.list). Distance, avg speed, stops & trips are calculated locally from those real points. Cloud push alarms are not included in this endpoint.',
+    'pb.disclaimer': '*Points, timestamps, speeds, directions & ignition come directly from the ProTrack GPS tracker (stored by the fuel server). Distance, avg speed, stops & trips are calculated locally from those real points. Cloud push alarms are not included in this endpoint.',
     'pb.details': 'Details',
     'pb.hideDetails': 'Hide Details',
     'pb.exportCsv': 'Export CSV',
@@ -943,14 +943,14 @@ const messages = {
     'pb.search': 'بحث',
     'pb.reset': 'إعادة تعيين',
     'pb.pts': '{count} نقطة',
-    'pb.noPoints': 'لا توجد نقاط GPS تاريخية حقيقية من TrackSolid لهذه الفترة والتصفية.',
+    'pb.noPoints': 'لا توجد نقاط GPS تاريخية حقيقية من ProTrack لهذه الفترة والتصفية.',
     'pb.firstFix': 'أول نقطة (UTC+2)',
     'pb.lastFix': 'آخر نقطة (UTC+2)',
     'pb.calcDistance': 'المسافة المحسوبة*',
     'pb.calcAvgSpeed': 'متوسط السرعة المحسوب*',
     'pb.detectedStops': 'التوقفات المرصودة*',
     'pb.detectedTrips': 'الرحلات المرصودة*',
-    'pb.disclaimer': '*النقاط والأوقات والسرعات والاتجاه وحالة المحرك مأخوذة مباشرة من TrackSolid (jimi.device.track.list). المسافة ومتوسط السرعة والتوقفات والرحلات محسوبة محلياً من هذه النقاط الحقيقية. تنبيهات السحابة غير مشمولة في هذه الخدمة.',
+    'pb.disclaimer': '*النقاط والأوقات والسرعات والاتجاه وحالة المحرك مأخوذة من جهاز تتبع ProTrack (المحفوظة على سيرفر الوقود). المسافة ومتوسط السرعة والتوقفات والرحلات محسوبة محلياً من هذه النقاط الحقيقية. تنبيهات السحابة غير مشمولة في هذه الخدمة.',
     'pb.details': 'التفاصيل',
     'pb.hideDetails': 'إخفاء التفاصيل',
     'pb.exportCsv': 'تصدير CSV',
@@ -1473,16 +1473,16 @@ export function localizeApiError(rawMsg) {
 
   const lower = msg.toLowerCase();
   if (lower.includes('historical track cooldown is active')) {
-    return 'فترة التهدئة لطلبات المسار التاريخي في TrackSolid نشطة حالياً. يرجى الانتظار ثم إعادة المحاولة.';
+    return 'فترة التهدئة لطلبات المسار التاريخي في ProTrack نشطة حالياً. يرجى الانتظار ثم إعادة المحاولة.';
   }
   if (lower.includes('rate limit reached for historical track')) {
-    return 'تم الوصول للحد المسموح لطلبات المسار التاريخي في TrackSolid. يرجى الانتظار قبل إعادة المحاولة.';
+    return 'تم الوصول للحد المسموح لطلبات المسار التاريخي في ProTrack. يرجى الانتظار قبل إعادة المحاولة.';
   }
   if (lower.includes('rate-limit cooldown is active') || lower.includes('rate limit reached')) {
-    return 'تم الوصول للحد المسموح لطلبات TrackSolid مؤقتاً. يرجى الانتظار قبل إعادة المحاولة.';
+    return 'تم الوصول للحد المسموح لطلبات ProTrack مؤقتاً. يرجى الانتظار قبل إعادة المحاولة.';
   }
   if (lower.includes('could not retrieve historical gps track')) {
-    return 'تعذر جلب المسار التاريخي من TrackSolid.';
+    return 'تعذر جلب المسار التاريخي من ProTrack.';
   }
   const maxDaysMatch = msg.match(/maximum track query range is (\d+) days/i);
   if (maxDaysMatch) {

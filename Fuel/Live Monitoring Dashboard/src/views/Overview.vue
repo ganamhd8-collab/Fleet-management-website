@@ -2509,7 +2509,7 @@
               {{
                 isRtl
                   ? `الفترة تتجاوز 7 أيام — سيتم جلب البيانات على ${exportGpsRangeMeta.chunkCount} طلبات متتالية (7 أيام كحد أقصى لكل طلب) دون حذف أي سجلات.`
-                  : `Selected range exceeds TrackSolid's 7-day per-request limit — will fetch in ${exportGpsRangeMeta.chunkCount} sequential chunks without omitting records.`
+                  : `Selected range exceeds the 7-day per-request limit — will fetch in ${exportGpsRangeMeta.chunkCount} sequential chunks without omitting records.`
               }}
             </div>
           </div>
@@ -2697,7 +2697,7 @@ function extractRawFuelReading(raw) {
 
 // Explicit hardware device mapping: GPS Tracker IMEI -> Fuel Sensor IMEI (same physical vehicle)
 const GPS_TO_FUEL_SENSOR_IMEI = Object.freeze({
-  '863379051098618': '865116081389155', // نبيل عبد العال (جامبو)
+  '865116081389155': '865116081389155', // نبيل عبد العال (جامبو): the same ProTrack tracker as the fuel server
 });
 
 function resolveFuelSensorImei(gpsImei) {
@@ -3134,7 +3134,8 @@ const filteredAccounts = computed(() => {
 
 const FOX_FLEET_ACCOUNT_ID = IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_ID : 'fox-company-fleet';
 const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
-const JUMBO_ACTIVE_IMEI = '863379051098618';
+// نبيل's truck: the ProTrack tracker the fuel server reads (the map no longer uses TrackSolid)
+const JUMBO_ACTIVE_IMEI = '865116081389155';
 const JUMBO_INACTIVE_IMEI = '353701092524020';
 const JUMBO_DISPLAY_NAME = 'نبيل عبد العال (جامبو)';
 
@@ -3640,7 +3641,7 @@ function createTruckIcon(vehicle = {}) {
     .replace(/"/g, '&quot;');
 
   // Preserve Uncle Nabil's approved white rigid Jumbo box truck (IMEI 863379051098618) 100% unchanged!
-  const isUncleNabilJumbo = imei === '863379051098618' || !imei;
+  const isUncleNabilJumbo = imei === '865116081389155' || imei === '863379051098618' || !imei;
 
   if (!isUncleNabilJumbo) {
     const customRec = customMembers.value.find(m => String(m.imei || '').trim() === imei);
@@ -4082,7 +4083,7 @@ async function refreshOtherAccountVehicle(marker) {
 
     const response = await fetch(
       gpsApiUrl(
-        '/api/tracksolid/other-account-device-location?account=' +
+        '/api/fuel/gps/other-account-device-location?account=' +
         encodeURIComponent(account) +
         '&imei=' + encodeURIComponent(imei)
       )
@@ -4299,7 +4300,7 @@ async function loadOtherAccountVehicles() {
 
   try {
     const response = await fetch(
-      gpsApiUrl('/api/tracksolid/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI))
+      gpsApiUrl('/api/fuel/gps/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI))
     );
 
     const data = await response.json().catch(() => ({}));
@@ -4570,7 +4571,7 @@ async function refreshSelectedVehicle(marker) {
     const imei = marker.options.vehicleImei;
 
     const response = await fetch(
-      gpsApiUrl(`/api/tracksolid/device-location?imei=${encodeURIComponent(imei)}`)
+      gpsApiUrl(`/api/fuel/gps/device-location?imei=${encodeURIComponent(imei)}`)
     );
 
     if (!response.ok) {
@@ -4726,7 +4727,7 @@ const barDataLabelsPlugin = {
 };
 
 // --- Daily GPS Route (IMEI 863379051098618) & Export GPS Report (GPS Data ONLY) ---
-const DAILY_ROUTE_IMEI = '863379051098618';
+const DAILY_ROUTE_IMEI = '865116081389155';   // the ProTrack tracker (was TrackSolid 863379051098618)
 const DAILY_ROUTE_VEHICLE_NAME = 'نبيل عبد العال (جامبو)';
 const CAIRO_TIMEZONE = 'Africa/Cairo';
 const TRACKSOLID_MAX_CHUNK_MS = (7 * 24 * 60 * 60 - 60) * 1000; // Strictly within 7-day API limit per request
@@ -4878,7 +4879,7 @@ async function fetchTrackSolidHistoryRange(imei, startUtcDate, endUtcDate, onPro
       beginTime: chunk.beginTime,
       endTime: chunk.endTime,
     });
-    const res = await fetch(`/api/tracksolid/device-track?${qs.toString()}`, {
+    const res = await fetch(`/api/fuel/gps/device-track?${qs.toString()}`, {
       credentials: 'same-origin',
       cache: 'no-store',
     });
@@ -6600,7 +6601,7 @@ async function ensureSubaccountsLoaded() {
   if (subaccountsApiCache.value || subaccountsLoading.value) return;
   subaccountsLoading.value = true;
   try {
-    const res = await fetch(gpsApiUrl('/api/tracksolid/subaccounts'));
+    const res = await fetch(gpsApiUrl('/api/fuel/gps/subaccounts'));
     if (res.ok) {
       const json = await res.json();
       if (Array.isArray(json.result)) {
@@ -8260,7 +8261,7 @@ async function loadHistoricalTrack() {
   playbackVehicleImei.value = v.imei;
 
   try {
-    const url = gpsApiUrl(`/api/tracksolid/device-track?imei=${encodeURIComponent(v.imei)}&beginTime=${encodeURIComponent(beginUtc)}&endTime=${encodeURIComponent(endUtc)}`);
+    const url = gpsApiUrl(`/api/fuel/gps/device-track?imei=${encodeURIComponent(v.imei)}&beginTime=${encodeURIComponent(beginUtc)}&endTime=${encodeURIComponent(endUtc)}`);
     const res = await fetch(url);
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {

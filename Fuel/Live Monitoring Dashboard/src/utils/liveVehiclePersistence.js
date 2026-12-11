@@ -101,7 +101,7 @@ function markExistingAsStale(existingVehicle, reason, source = 'memory') {
 }
 
 /**
- * Pure state transition for GET /api/tracksolid/device-location responses and errors.
+ * Pure state transition for GET /api/fuel/gps/device-location responses and errors.
  * Guarantees that temporary API failures, empty responses, or invalid coordinates
  * never erase an existing valid vehicle position and never fabricate fake records.
  */
@@ -278,17 +278,17 @@ export function formatLiveSyncBanner(syncState, isRtl, formatGpsTimeFn = v => v)
     case 'rate_limit_1006':
       reasonText = isRtl
         ? (hasRetry
-            ? `حد طلبات TrackSolid مؤقت (429) — إعادة المحاولة خلال ${retrySec} ثانية.`
-            : 'حد طلبات TrackSolid مؤقت (429) — جارٍ إعادة المحاولة تلقائياً.')
+            ? `حد طلبات خادم GPS مؤقت (429) — إعادة المحاولة خلال ${retrySec} ثانية.`
+            : 'حد طلبات خادم GPS مؤقت (429) — جارٍ إعادة المحاولة تلقائياً.')
         : (hasRetry
-            ? `TrackSolid rate limit (429) — retrying in ${retrySec}s.`
-            : 'TrackSolid rate limit (429) — retrying automatically.');
+            ? `GPS rate limit (429) — retrying in ${retrySec}s.`
+            : 'GPS rate limit (429) — retrying automatically.');
       break;
     case 'upstream_502':
     case 'upstream_error':
       reasonText = isRtl
-        ? 'تعذر الاتصال بخادم TrackSolid مؤقتاً (502) — جارٍ إعادة المحاولة تلقائياً.'
-        : 'Temporary TrackSolid upstream error (502) — retrying automatically.';
+        ? 'تعذر الاتصال بخادم GPS مؤقتاً (502) — جارٍ إعادة المحاولة تلقائياً.'
+        : 'Temporary GPS server error (502) — retrying automatically.';
       break;
     case 'empty_response':
     case 'empty_upstream_result':
