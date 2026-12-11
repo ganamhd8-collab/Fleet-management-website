@@ -950,8 +950,8 @@ export function MonthlyReportView() {
       title={t.nav.monthlyReport}
       subtitle={
         isAr
-          ? `تحليلات شهرية تفصيلية حسب الرحلات المكتملة في ${localizedSelectedMonth} — يمكنك التصفية حسب الشهر والسنة أو مجموعة المركبات أو مركبة محددة.`
-          : `Trip-based monthly analytics for ${localizedSelectedMonth} — each row represents a completed trip, filtered by month/year, vehicle group, or specific vehicle.`
+          ? `تحليلات ${localizedSelectedMonth} — صف لكل مركبة لكل يوم مكتمل (اليوم الحالي يظهر بعد انتهائه)، مع التصفية حسب الشهر والسنة أو مجموعة المركبات أو مركبة محددة.`
+          : `${localizedSelectedMonth} — one row per vehicle per finished day (today is added once it ends), filtered by month/year, vehicle group, or specific vehicle.`
       }
       onExport={tableExport.exportCSV}
       onExportJSON={tableExport.exportJSON}

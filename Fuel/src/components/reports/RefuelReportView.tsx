@@ -52,7 +52,7 @@ import { formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import type { RefuelEventRow, RefuelResolutionStatus, TimeSeriesDataPoint } from '@/types';
-import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
+import { DEFAULT_DATE_RANGE, LIVE_DATA, daysBetween, cairoTodayIso } from '@/lib/liveDefaults';
 import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 10;
@@ -89,8 +89,7 @@ function buildRefuelVehicleOptions(
   allInGroupLabel: string,
   lang: Language
 ): SelectOption[] {
-  const pool =
-    selectedGroup === 'all' ? rows : rows.filter((r) => r.fleetGroup === selectedGroup);
+  const pool = selectedGroup === 'all' ? rows : rows.filter((r) => r.fleetGroup === selectedGroup);
   const names = Array.from(new Set(pool.map((r) => r.vehicleNo))).sort();
   return [
     {
@@ -224,9 +223,7 @@ function RefuelFilterExportBar({
           <Input
             aria-label={isAr ? 'بحث في عمليات التزود' : 'Search refuel events'}
             placeholder={
-              isAr
-                ? 'ابحث بالمركبة أو المحطة أو الموقع...'
-                : 'Search vehicle, station, location...'
+              isAr ? 'ابحث بالمركبة أو المحطة أو الموقع...' : 'Search vehicle, station, location...'
             }
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
@@ -349,7 +346,10 @@ export function RefuelReportView() {
         header: isAr ? 'سعر اللتر (ج.م/لتر)' : 'Unit Price (EGP/L)',
         format: (val) => Number(val).toFixed(2),
       },
-      { key: 'totalCostEgp', header: isAr ? 'التكلفة الإجمالية (ج.م)' : 'Total Cost (EGP)' },
+      {
+        key: 'totalCostEgp',
+        header: isAr ? 'التكلفة الإجمالية (ج.م)' : 'Total Cost (EGP)',
+      },
       {
         key: 'tankBeforePercent',
         header: isAr ? 'الخزان قبل (%)' : 'Tank Before (%)',
@@ -398,9 +398,7 @@ export function RefuelReportView() {
     const totalEvents = cardRows.length;
     const totalCostEgp = cardRows.reduce((sum, r) => sum + r.totalCostEgp, 0);
     const avgUnitPrice = totalVolume > 0 ? totalCostEgp / totalVolume : 0;
-    const activeUnresolvedCount = cardRows.filter(
-      (r) => r.resolutionStatus !== 'resolved'
-    ).length;
+    const activeUnresolvedCount = cardRows.filter((r) => r.resolutionStatus !== 'resolved').length;
 
     return {
       totalVolume,
@@ -448,6 +446,20 @@ export function RefuelReportView() {
       byDate.set(row.date, existing);
     }
 
+    // days without an event are 0 (else the line joins the event days as if every day had them)
+    if (LIVE_DATA) {
+      const today = cairoTodayIso();
+      const end = figureDateRange.end && figureDateRange.end < today ? figureDateRange.end : today;
+      for (const day of daysBetween(figureDateRange.start, end)) {
+        if (!byDate.has(day))
+          byDate.set(day, {
+            date: day,
+            volumeLiters: 0,
+            costEgp: 0,
+            events: 0,
+          });
+      }
+    }
     const sorted = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
     const volume: TimeSeriesDataPoint[] = sorted.map((d) => ({
       date: d.date,
@@ -463,7 +475,7 @@ export function RefuelReportView() {
     }));
 
     return { volume, events, cost };
-  }, [figureRows]);
+  }, [figureRows, figureDateRange]);
 
   // ---- Table Derived Data ----
   const tableVehicleOptions = useMemo(
@@ -681,11 +693,19 @@ export function RefuelReportView() {
       {
         key: 'receiptRef',
         header: isAr ? 'الإيصال' : 'Receipt',
-        render: (val) => (
-          <Badge variant="neutral" size="sm" icon={<Receipt className="h-3 w-3" />}>
-            <span className="font-mono text-[11px]">{String(val)}</span>
-          </Badge>
-        ),
+        render: (val) =>
+          val ? (
+            <Badge variant="neutral" size="sm" icon={<Receipt className="h-3 w-3" />}>
+              <span className="font-mono text-[11px]">{String(val)}</span>
+            </Badge>
+          ) : (
+            <span
+              className="text-xs text-ink-muted"
+              title={isAr ? 'لا يوجد إيصال مسجل' : 'No receipt recorded'}
+            >
+              —
+            </span>
+          ),
       },
       {
         key: 'linkedAlertId',
@@ -713,9 +733,7 @@ export function RefuelReportView() {
                     );
                   }}
                   aria-label={
-                    isAr
-                      ? `مراجعة عملية التزود ${row.id}`
-                      : `Acknowledge refuel event ${row.id}`
+                    isAr ? `مراجعة عملية التزود ${row.id}` : `Acknowledge refuel event ${row.id}`
                   }
                   className="h-4 w-4 cursor-pointer rounded border-line text-ocean-strong accent-ocean-strong focus:ring-2 focus:ring-ocean focus:ring-offset-1"
                 />
@@ -735,7 +753,10 @@ export function RefuelReportView() {
                   <Link
                     href={ROUTES.ALERTS}
                     onClick={() =>
-                      setFocusedRecord({ target: 'alert', id: row.linkedAlertId! })
+                      setFocusedRecord({
+                        target: 'alert',
+                        id: row.linkedAlertId!,
+                      })
                     }
                     className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-ocean-strong transition-colors hover:text-royal hover:underline"
                   >
@@ -802,8 +823,8 @@ export function RefuelReportView() {
         <h2 className="text-xl font-bold text-ink">{t.nav.refuelReport}</h2>
         <p className="mt-1 text-sm text-ink-muted">
           {isAr
-            ? 'تتبّع عمليات التزود بالوقود الموثّقة ومواقع المحطات والكمية المضافة وتكلفة التزود بالجنيه المصري وارتفاع مستوى الخزان قبل وبعد كل تعبئة.'
-            : 'Track verified refueling events, station locations, volume added, EGP refuel cost, and tank level jumps before vs. after each fill-up.'}
+            ? 'تتبّع عمليات التزود التي رصدها حساس الوقود ومواقعها والكمية المضافة وتكلفة التزود بالجنيه المصري وارتفاع مستوى الخزان قبل وبعد كل تعبئة.'
+            : 'Track the refuels detected by the fuel sensor, where they happened, volume added, EGP refuel cost, and tank level jumps before vs. after each fill-up.'}
         </p>
       </div>
 
@@ -877,8 +898,8 @@ export function RefuelReportView() {
                 </p>
                 <p className="mt-2 text-xs text-ink-muted">
                   {isAr
-                    ? 'الوقود الموثّق المضاف خلال الفترة المحددة'
-                    : 'Verified fuel added across selected period'}
+                    ? 'الوقود المضاف خلال الفترة المحددة كما قاسه الحساس'
+                    : 'Fuel added in the selected period, as measured by the sensor'}
                 </p>
               </div>
 
@@ -897,8 +918,8 @@ export function RefuelReportView() {
                 </p>
                 <p className="mt-2 text-xs text-ink-muted">
                   {isAr
-                    ? 'عمليات التعبئة المسجّلة المطابقة للفلاتر'
-                    : 'Logged station fill-ups matching filters'}
+                    ? 'عمليات التزود التي رصدها الحساس والمطابقة للفلاتر'
+                    : 'Refuels detected by the sensor, matching the filters'}
                 </p>
               </div>
 
@@ -1009,8 +1030,8 @@ export function RefuelReportView() {
                 title={isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled Volume'}
                 subtitle={
                   isAr
-                    ? 'حجم الوقود الموثّق المضاف يوميًا (لتر)'
-                    : 'Daily verified fuel volume added (Liters)'
+                    ? 'حجم الوقود المضاف يوميًا كما قاسه الحساس (لتر)'
+                    : 'Fuel added per day, as measured by the sensor (Liters)'
                 }
                 data={chartSeries.volume}
                 color="#2A7EBD"
@@ -1032,9 +1053,7 @@ export function RefuelReportView() {
               <AreaChart
                 title={isAr ? 'إجمالي تكلفة التزود' : 'Total Refuel Cost'}
                 subtitle={
-                  isAr
-                    ? 'إجمالي تكلفة التزود اليومية (ج.م)'
-                    : 'Daily total refueling cost (EGP)'
+                  isAr ? 'إجمالي تكلفة التزود اليومية (ج.م)' : 'Daily total refueling cost (EGP)'
                 }
                 data={chartSeries.cost}
                 color="#1E6A4C"
@@ -1100,8 +1119,8 @@ export function RefuelReportView() {
               title={isAr ? 'سجل عمليات التزود بالوقود' : 'Refuel Events Log'}
               subtitle={
                 isAr
-                  ? `عرض ${tableRows.length} عملية تزود موثّقة مع مستويات الخزان قبل وبعد التعبئة وتنبيهات الوقود المرتبطة.`
-                  : `Showing ${tableRows.length} verified refueling ${tableRows.length === 1 ? 'event' : 'events'} with tank levels before/after refueling and linked Fuel Alerts.`
+                  ? `عرض ${tableRows.length} عملية تزود رصدها الحساس مع مستويات الخزان قبل وبعد التعبئة وتنبيهات الوقود المرتبطة.`
+                  : `Showing ${tableRows.length} detected refueling ${tableRows.length === 1 ? 'event' : 'events'} with tank levels before/after refueling and linked Fuel Alerts.`
               }
               noPadding
             >

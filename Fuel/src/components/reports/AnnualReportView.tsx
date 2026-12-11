@@ -923,8 +923,8 @@ export function AnnualReportView() {
       title={isAr ? t.nav.annualReport : 'Yearly Fuel Report'}
       subtitle={
         isAr
-          ? `تحليلات سنوية تفصيلية حسب الرحلات المكتملة (${selectedYearLabel}) — يمكنك التصفية حسب السنة أو مجموعة المركبات أو مركبة محددة.`
-          : `Trip-based yearly analytics (${selectedYearLabel}) — each row represents a completed trip, filtered by year, vehicle group, or specific vehicle.`
+          ? `تحليلات سنة ${selectedYearLabel} — صف لكل مركبة لكل يوم مكتمل (اليوم الحالي يظهر بعد انتهائه)، مع التصفية حسب السنة أو مجموعة المركبات أو مركبة محددة.`
+          : `${selectedYearLabel} — one row per vehicle per finished day (today is added once it ends), filtered by year, vehicle group, or specific vehicle.`
       }
       onExport={tableExport.exportCSV}
       onExportJSON={tableExport.exportJSON}

@@ -799,8 +799,8 @@ export function DailyReportView() {
       title={t.nav.dailyReport}
       subtitle={
         isAr
-          ? 'تحليلات يومية تفصيلية لكل رحلة — يمثل كل صف رحلة مكتملة، مع إمكانية التصفية حسب اليوم أو مجموعة المركبات أو مركبة محددة.'
-          : 'Trip-by-trip daily analytics — each row represents a single completed trip, filtered by day, vehicle group, or specific vehicle.'
+          ? 'تقرير اليوم (من 12 صباحًا إلى 12 صباحًا) — صف لكل مركبة لكل يوم مكتمل، من أول حركة إلى آخر حركة، مع التصفية حسب اليوم أو مجموعة المركبات أو مركبة محددة.'
+          : 'The day from midnight to midnight — one row per vehicle per finished day (first to last drive), filtered by day, vehicle group, or specific vehicle.'
       }
       onExport={exportCSV}
       onExportJSON={exportJSON}
