@@ -9,6 +9,7 @@ const API_URL =
 
 let cachedToken = null;
 let tokenExpiresAt = 0;
+let tokenRequestInProgress = null;
 
 function md5(value) {
   return crypto.createHash('md5').update(value, 'utf8').digest('hex').toUpperCase();
@@ -64,6 +65,10 @@ async function getToken() {
     return cachedToken;
   }
 
+  if (tokenRequestInProgress) {
+    return tokenRequestInProgress;
+  }
+
   const userId = process.env.TRACKSOLID_USER_ID;
   const passwordMd5 = process.env.TRACKSOLID_USER_PWD_MD5;
 
@@ -71,16 +76,27 @@ async function getToken() {
     throw new Error('TrackSolid account credentials are missing in server/.env');
   }
 
-  const result = await post('jimi.oauth.token.get', {
+  tokenRequestInProgress = post('jimi.oauth.token.get', {
     user_id: userId,
     user_pwd_md5: passwordMd5,
     expires_in: 7200,
-  });
+  })
+    .then(result => {
+      cachedToken = result;
+      tokenExpiresAt = Date.now() + 110 * 60 * 1000;
+      return cachedToken;
+    })
+    .finally(() => {
+      tokenRequestInProgress = null;
+    });
 
-  cachedToken = result;
-  tokenExpiresAt = Date.now() + 110 * 60 * 1000;
+  return tokenRequestInProgress;
+}
 
-  return cachedToken;
+function _resetTokenCacheForTests() {
+  cachedToken = null;
+  tokenExpiresAt = 0;
+  tokenRequestInProgress = null;
 }
 
 
@@ -182,5 +198,6 @@ module.exports = {
   listDeviceLocations,
   getDeviceLocation,
   getDeviceTrack,
+  _resetTokenCacheForTests,
 };
 
