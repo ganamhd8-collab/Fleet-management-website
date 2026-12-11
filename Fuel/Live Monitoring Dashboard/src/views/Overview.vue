@@ -4219,11 +4219,9 @@ function upsertOtherAccountVehicleMarker(vehicle, { fromLivePoll = false, syncIn
     marker.options.vehicleAccount = account;
     marker.options.vehicleData = vehicle;
     marker.setIcon(createTruckIcon(vehicle));
-    if (marker.isPopupOpen && marker.isPopupOpen()) {
-      marker.setPopupContent(
-        buildOtherAccountPopup(vehicle, marker.options.vehicleAddress || null)
-      );
-    }
+    marker.setPopupContent(
+      buildOtherAccountPopup(vehicle, marker.options.vehicleAddress || null)
+    );
   } else {
     marker = L.marker([lat, lng], {
       icon: createTruckIcon(vehicle),
@@ -4413,6 +4411,10 @@ async function loadOtherAccountVehicles() {
       );
     }
   } catch (error) {
+    if (IS_DEMO_MODE) {
+      console.error('TrackSolid demo vehicles update error:', error.message);
+      return;
+    }
     const resolution = resolveDeviceLocationUpdate({
       responseOk: false,
       responseStatus: 0,

@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import {
   LAST_VALID_JUMBO_STORAGE_KEY,
   hasValidVehicleCoordinates,
@@ -11,6 +9,9 @@ import {
   resolveDeviceLocationUpdate,
   formatLiveSyncBanner,
 } from '../src/utils/liveVehiclePersistence.js';
+
+const require = createRequire(import.meta.url);
+const { createDeviceLocationHandler } = require('../server/api/device-location-handler.js');
 
 const JUMBO_IMEI = '863379051098618';
 const INACTIVE_IMEI = '353701092524020';
@@ -328,22 +329,187 @@ test('Recovery: backend stale:true payload displays as stale, then live 200 clea
 });
 
 // ---------------------------------------------------------------------------
-// 5. Part B Backend Handler Verification (http-server.js)
+// 5. Part B Backend Runtime Handler Tests (/api/tracksolid/device-location)
 // ---------------------------------------------------------------------------
-test('Part B http-server.js contains stale-cache fallback and non-poisoning cache guards', () => {
-  const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const serverSource = fs.readFileSync(
-    path.resolve(__dirname, '../server/api/http-server.js'),
-    'utf8'
-  );
+function createHandlerHarness(getDeviceLocation, { startNow = 1_700_000_000_000 } = {}) {
+  let now = startNow;
+  let cooldownUntil = 0;
+  const cache = new Map();
+  const requests = new Map();
+  const handler = createDeviceLocationHandler({
+    getDeviceLocation,
+    cache,
+    requests,
+    cacheTtlMs: 25 * 1000,
+    cooldownMs: 15 * 60 * 1000,
+    getCooldownUntil: () => cooldownUntil,
+    setCooldownUntil: ts => {
+      cooldownUntil = ts;
+    },
+    nowFn: () => now,
+  });
 
-  assert.match(serverSource, /function hasValidSingleVehicleLocationPayload/);
-  assert.match(serverSource, /staleReason:\s*'cooldown_1006'/);
-  assert.match(serverSource, /staleReason:\s*'empty_upstream_result'/);
-  assert.match(serverSource, /staleReason:\s*is1006 \? 'rate_limit_1006' : 'upstream_error'/);
+  async function invoke(imei = JUMBO_IMEI) {
+    let statusCode = 200;
+    let body = null;
+    const req = { query: { imei } };
+    const res = {
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json(payload) {
+        body = payload;
+        return this;
+      },
+    };
+    await handler(req, res);
+    return { statusCode, body };
+  }
 
-  // Verify fresh-cache check executes BEFORE cooldown check so warm cache is never blocked by 429
-  const freshCacheIdx = serverSource.indexOf('if (hasValidCached && now - cached.time < SINGLE_VEHICLE_CACHE_TTL)');
-  const cooldownIdx = serverSource.indexOf('if (now < bus100LocationsCooldownUntil)', freshCacheIdx);
-  assert.ok(freshCacheIdx > 0 && cooldownIdx > freshCacheIdx);
+  return {
+    invoke,
+    cache,
+    advanceMs(ms) {
+      now += ms;
+    },
+  };
+}
+
+test('Part B runtime: fresh cache under 25s serves cached:true, stale:false without extra upstream calls', async () => {
+  let upstreamCalls = 0;
+  const h = createHandlerHarness(async () => {
+    upstreamCalls++;
+    return { result: [SAMPLE_LIVE_VEHICLE] };
+  });
+
+  const first = await h.invoke();
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.body.cached, false);
+  assert.equal(first.body.stale, false);
+  assert.equal(upstreamCalls, 1);
+
+  h.advanceMs(10_000); // 10s < 25s TTL
+  const second = await h.invoke();
+  assert.equal(second.statusCode, 200);
+  assert.equal(second.body.cached, true);
+  assert.equal(second.body.stale, false);
+  assert.equal(second.body.result[0].lat, 30.0444);
+  assert.equal(upstreamCalls, 1);
+});
+
+test('Part B runtime: 1006 rate limit and cooldown WITH valid cache returns 200 stale fallback', async () => {
+  let upstreamCalls = 0;
+  let mode = 'live';
+  const h = createHandlerHarness(async () => {
+    upstreamCalls++;
+    if (mode === '1006') {
+      throw new Error('TrackSolid API error 1006: rate limit exceeded');
+    }
+    return { result: [SAMPLE_LIVE_VEHICLE] };
+  });
+
+  await h.invoke(); // warm valid cache
+  assert.equal(upstreamCalls, 1);
+
+  // Expire 25s fresh TTL and hit 1006
+  h.advanceMs(30_000);
+  mode = '1006';
+  const on1006 = await h.invoke();
+  assert.equal(on1006.statusCode, 200);
+  assert.equal(on1006.body.cached, true);
+  assert.equal(on1006.body.stale, true);
+  assert.equal(on1006.body.staleReason, 'rate_limit_1006');
+  assert.equal(on1006.body.retryAfterSeconds, 900);
+  assert.equal(on1006.body.result[0].lat, 30.0444);
+  assert.ok(on1006.body.cachedAt);
+  assert.equal(upstreamCalls, 2);
+
+  // Subsequent call during 15-min cooldown must NOT hit upstream and returns cooldown_1006
+  h.advanceMs(60_000);
+  const duringCooldown = await h.invoke();
+  assert.equal(duringCooldown.statusCode, 200);
+  assert.equal(duringCooldown.body.cached, true);
+  assert.equal(duringCooldown.body.stale, true);
+  assert.equal(duringCooldown.body.staleReason, 'cooldown_1006');
+  assert.equal(duringCooldown.body.retryAfterSeconds, 840);
+  assert.equal(upstreamCalls, 2);
+});
+
+test('Part B runtime: 1006 rate limit and cooldown WITHOUT valid cache returns 429', async () => {
+  let upstreamCalls = 0;
+  const h = createHandlerHarness(async () => {
+    upstreamCalls++;
+    throw new Error('TrackSolid API error 1006: rate limit exceeded');
+  });
+
+  const first = await h.invoke();
+  assert.equal(first.statusCode, 429);
+  assert.equal(first.body.retryAfterSeconds, 900);
+  assert.equal(upstreamCalls, 1);
+
+  h.advanceMs(10_000);
+  const second = await h.invoke();
+  assert.equal(second.statusCode, 429);
+  assert.equal(second.body.retryAfterSeconds, 890);
+  assert.equal(upstreamCalls, 1);
+});
+
+test('Part B runtime: upstream 502 error WITH and WITHOUT valid cache', async () => {
+  // Without cache -> 502
+  const cold = createHandlerHarness(async () => {
+    throw new Error('upstream socket timeout');
+  });
+  const coldRes = await cold.invoke();
+  assert.equal(coldRes.statusCode, 502);
+  assert.equal(coldRes.body.error, 'Could not retrieve vehicle location');
+
+  // With valid cache -> 200 stale upstream_error
+  let fail = false;
+  const warm = createHandlerHarness(async () => {
+    if (fail) throw new Error('upstream socket timeout');
+    return { result: [SAMPLE_LIVE_VEHICLE] };
+  });
+  await warm.invoke();
+  warm.advanceMs(30_000);
+  fail = true;
+  const warmRes = await warm.invoke();
+  assert.equal(warmRes.statusCode, 200);
+  assert.equal(warmRes.body.cached, true);
+  assert.equal(warmRes.body.stale, true);
+  assert.equal(warmRes.body.staleReason, 'upstream_error');
+  assert.equal(warmRes.body.result[0].lat, 30.0444);
+  assert.ok(warmRes.body.cachedAt);
+});
+
+test('Part B runtime: empty upstream result and invalid (0,0) coords distinguish staleReason and never overwrite valid cache', async () => {
+  let nextPayload = { result: [SAMPLE_LIVE_VEHICLE] };
+  const h = createHandlerHarness(async () => nextPayload);
+
+  // Warm cache with valid coordinates
+  const initial = await h.invoke();
+  assert.equal(initial.statusCode, 200);
+  assert.equal(initial.body.stale, false);
+
+  // 1) Empty upstream result -> empty_upstream_result, cache untouched
+  h.advanceMs(30_000);
+  nextPayload = { result: [] };
+  const emptyRes = await h.invoke();
+  assert.equal(emptyRes.statusCode, 200);
+  assert.equal(emptyRes.body.cached, true);
+  assert.equal(emptyRes.body.stale, true);
+  assert.equal(emptyRes.body.staleReason, 'empty_upstream_result');
+  assert.equal(emptyRes.body.result[0].lat, 30.0444);
+  assert.equal(h.cache.get(JUMBO_IMEI).result.result[0].lat, 30.0444);
+
+  // 2) Invalid (0,0) coordinates -> invalid_coords, cache still untouched
+  h.advanceMs(30_000);
+  nextPayload = { result: [{ ...SAMPLE_LIVE_VEHICLE, lat: 0, lng: 0 }] };
+  const zeroRes = await h.invoke();
+  assert.equal(zeroRes.statusCode, 200);
+  assert.equal(zeroRes.body.cached, true);
+  assert.equal(zeroRes.body.stale, true);
+  assert.equal(zeroRes.body.staleReason, 'invalid_coords');
+  assert.equal(zeroRes.body.result[0].lat, 30.0444);
+  assert.equal(h.cache.get(JUMBO_IMEI).result.result[0].lat, 30.0444);
 });
