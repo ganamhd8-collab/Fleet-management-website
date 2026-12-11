@@ -64,7 +64,7 @@ export default function PortalServiceView({ service }: PortalServiceViewProps) {
   return (
     <section
       aria-labelledby="portal-service-heading"
-      className="container flex min-h-[calc(100vh-84px)] flex-col items-center justify-center py-16 text-center"
+      className="container flex min-h-screen flex-col items-center justify-center py-16 text-center"
     >
       {/* Colored Brand Accent Bar */}
       <div

@@ -3,11 +3,12 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, Globe, Menu, Settings } from 'lucide-react';
+import { Bell, Globe, Menu, Settings, Truck } from 'lucide-react';
 import { useTranslation } from '@/components/providers/LanguageProvider';
+import { useDemoMode } from '@/hooks/useDemoMode';
 import { ROUTES } from '@/lib/constants';
 import { getNavLabelByPath } from '@/lib/i18n';
-import { useAppStore } from '@/store/useAppStore';
+import { isBadgeAlert, useAppStore } from '@/store/useAppStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { cn } from '@/lib/utils';
 
@@ -24,7 +25,7 @@ export function Header() {
   const showLowFuelAlerts = useSettingsStore((s) => s.showLowFuelAlerts);
   const unreadAlertsCount = showNotificationBadges
     ? alerts.filter((a) => {
-        if (a.status !== 'unacknowledged') return false;
+        if (!isBadgeAlert(a)) return false;
         if (a.type === 'sudden_decrease' && !showLeakAlerts) return false;
         if (a.type === 'refuel' && !showRefuelAlerts) return false;
         if (a.type === 'low_level' && !showLowFuelAlerts) return false;
@@ -33,6 +34,10 @@ export function Header() {
     : 0;
   const { lang, setLanguage, t } = useTranslation();
   const isAr = lang === 'ar';
+  const isDemo = useDemoMode();
+  const brandName = isDemo ? (isAr ? 'النيل للوجستيات' : 'NileLine Logistics') : t.brand.name;
+  const brandManager = isDemo ? (isAr ? 'النيل للوجستيات' : 'NileLine Logistics') : t.brand.fleetManager;
+  const brandOps = isDemo ? (isAr ? 'عمليات الأسطول' : 'Fleet Operations') : t.brand.operations;
 
   const pageTitle = getNavLabelByPath(pathname, lang);
 
@@ -52,15 +57,19 @@ export function Header() {
 
         <Link
           href={ROUTES.LIVE_MONITORING}
-          aria-label={t.brand.name}
+          aria-label={brandName}
           className="flex h-8 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line/70 bg-white px-1 py-0.5 shadow-sm md:hidden"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={`${BASE_PATH}/live-monitoring-dashboard/fox-logo.png`}
-            alt={t.brand.name}
-            className="h-full w-full object-contain"
-          />
+          {isDemo ? (
+            <Truck className="h-4 w-4 text-ocean-strong" aria-hidden="true" />
+          ) : (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={`${BASE_PATH}/live-monitoring-dashboard/fox-logo.png`}
+              alt={brandName}
+              className="h-full w-full object-contain"
+            />
+          )}
         </Link>
 
         <h1 className="truncate text-lg font-semibold text-ink sm:text-xl">
@@ -151,17 +160,23 @@ export function Header() {
         </Link>
 
         <div className="flex items-center gap-2.5 border-s border-line ps-3">
-          <div className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line/70 bg-white px-1 py-0.5 shadow-sm">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={`${BASE_PATH}/live-monitoring-dashboard/fox-logo.png`}
-              alt={t.brand.name}
-              className="h-full w-full object-contain"
-            />
-          </div>
+          {isDemo ? (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-ocean/25 bg-primary-50 text-ocean-strong shadow-sm">
+              <Truck className="h-4 w-4" aria-hidden="true" />
+            </div>
+          ) : (
+            <div className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line/70 bg-white px-1 py-0.5 shadow-sm">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`${BASE_PATH}/live-monitoring-dashboard/fox-logo.png`}
+                alt={brandName}
+                className="h-full w-full object-contain"
+              />
+            </div>
+          )}
           <div className="hidden text-start sm:block">
-            <p className="text-sm font-medium leading-none text-ink">{t.brand.fleetManager}</p>
-            <p className="mt-1 text-xs leading-none text-ink-muted">{t.brand.operations}</p>
+            <p className="text-sm font-medium leading-none text-ink">{brandManager}</p>
+            <p className="mt-1 text-xs leading-none text-ink-muted">{brandOps}</p>
           </div>
         </div>
       </div>

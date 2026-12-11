@@ -14,6 +14,18 @@ import refuelReportRaw from '@/mockData/refuelReport.json';
 import leakReportRaw from '@/mockData/leakReport.json';
 import mobileUsageReportRaw from '@/mockData/mobileUsageReport.json';
 import driverRateReportRaw from '@/mockData/driverRateReport.json';
+import {
+  isDemoMode,
+  mapDemoDriverName,
+  mapDemoImei,
+  mapDemoVehicleNo,
+  rebaseDemoIsoDate,
+  rebaseDemoMonthLabel,
+  rebaseDemoTimestamp,
+  rebaseDemoYear,
+  sanitizeDemoText,
+} from '@/lib/demoMode';
+import { cairoTodayIso, LAST_FULL_DAY } from '@/lib/liveDefaults';
 import type {
   AbnormalAlert,
   AlertItem,
@@ -46,8 +58,18 @@ export const API_CONFIG = {
   USE_MOCK: process.env.NEXT_PUBLIC_USE_MOCK !== 'false',
   // Live: the website forwards /api/fuel/* to the Fuel Monitor server with its key (host middleware.ts)
   BASE_URL: process.env.NEXT_PUBLIC_API_URL || '/api/fuel',
-  MOCK_DELAY_MS: 450,
+  MOCK_DELAY_MS: 320,
 } as const;
+
+function shouldUseMock(): boolean {
+  return API_CONFIG.USE_MOCK || isDemoMode();
+}
+
+function demoRecentTimestamp(index: number): string {
+  const minutesAgo = 12 + index * 37;
+  const d = new Date(Date.now() - minutesAgo * 60_000);
+  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
 
 const simulateDelay = (ms: number = API_CONFIG.MOCK_DELAY_MS): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,21 +105,60 @@ const alertsData = alertsRaw as AlertsMockFile;
 const registerData = objectRegisterRaw as ObjectRegisterMockFile;
 
 export const api = {
+  // ---- Acknowledge (saved on the Fuel Monitor server, so it stays after reloads and shows in the app) ----
+  async acknowledgeAlerts(ids: string[], acknowledged = true): Promise<void> {
+    if (shouldUseMock() || ids.length === 0) return;
+    const response = await fetch(`${API_CONFIG.BASE_URL}/alerts/acknowledge`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify({ ids, acknowledged }),
+    });
+    if (!response.ok) throw new Error(`Acknowledge failed (${response.status})`);
+  },
+
   // ---- Dashboard ----
   async getKPIs(filters?: Partial<FilterState>): Promise<KPICard[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      return (kpisRaw as KPICard[]).map((item) => ({ ...item }));
+      const demo = isDemoMode();
+      return (kpisRaw as KPICard[]).map((item) => {
+        if (!demo) return { ...item };
+        if (item.id === 'total-fuel-cost') {
+          return {
+            ...item,
+            value: 1870540,
+            formattedValue: 'EGP 1,870,540',
+            unit: 'EGP',
+          };
+        }
+        if (item.id === 'total-vehicles') {
+          return {
+            ...item,
+            value: 20,
+            formattedValue: '20 Active Vehicles',
+          };
+        }
+        return { ...item };
+      });
     }
     return fetchFromApi<KPICard[]>(`/kpis${buildQueryString(filters)}`);
   },
 
   async getChartsData(filters?: Partial<FilterState>): Promise<ChartsData> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
+      const demo = isDemoMode();
       const data = chartsDataRaw as ChartsData;
-      let consumptionTrend = data.consumptionTrend.map((d) => ({ ...d }));
-      let costTrend = data.costTrend.map((d) => ({ ...d }));
+      let consumptionTrend = data.consumptionTrend.map((d) => ({
+        ...d,
+        date: demo ? rebaseDemoIsoDate(d.date) : d.date,
+      }));
+      let costTrend = data.costTrend.map((d) => ({
+        ...d,
+        date: demo ? rebaseDemoIsoDate(d.date) : d.date,
+      }));
 
       if (filters?.dateRange?.start && filters?.dateRange?.end) {
         const { start, end } = filters.dateRange;
@@ -124,9 +185,12 @@ export const api = {
   },
 
   async getVehicleSummary(filters?: Partial<FilterState>): Promise<VehicleSummary[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      let rows = (vehiclesRaw as VehicleSummary[]).map((v) => ({ ...v }));
+      const demo = isDemoMode();
+      let rows = (vehiclesRaw as VehicleSummary[]).map((v) =>
+        demo ? { ...v, vehicleNo: mapDemoVehicleNo(v.vehicleNo) } : { ...v }
+      );
       if (filters?.vehicleGroup && filters.vehicleGroup !== 'all') {
         rows = rows.filter((v) => v.fleetGroup === filters.vehicleGroup);
       }
@@ -141,12 +205,24 @@ export const api = {
   },
 
   async getAbnormalAlerts(filters?: Partial<FilterState>): Promise<AbnormalAlert[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      let rows = alertsData.abnormalAlerts.map((a) => ({ ...a }));
+      const demo = isDemoMode();
+      let rows = alertsData.abnormalAlerts.map((a) =>
+        demo
+          ? {
+              ...a,
+              vehicleNo: mapDemoVehicleNo(a.vehicleNo),
+              date: rebaseDemoIsoDate(a.date),
+            }
+          : { ...a }
+      );
       if (filters?.dateRange?.start && filters?.dateRange?.end) {
         const { start, end } = filters.dateRange;
-        rows = rows.filter((a) => a.date >= start && a.date <= end);
+        const filtered = rows.filter((a) => a.date >= start && a.date <= end);
+        if (filtered.length > 0 || !demo) {
+          rows = filtered;
+        }
       }
       return rows;
     }
@@ -160,12 +236,39 @@ export const api = {
     vehicleGroup?: string;
     vehicleNo?: string;
   }): Promise<DailyReportRow[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
+      const demo = isDemoMode();
       // Trip-based rule: only log and include analytical data once a trip is completed
       let rows = (dailyReportRaw as DailyReportRow[])
         .filter((r) => r.tripStatus === 'completed')
-        .map((r) => ({ ...r }));
+        .map((r) => {
+          if (!demo) return { ...r };
+          const nextDate = rebaseDemoIsoDate(r.date, { anchorToYesterday: true });
+          const nextVehicle = mapDemoVehicleNo(r.name);
+          return {
+            ...r,
+            date: nextDate,
+            name: nextVehicle,
+            deviceId: mapDemoImei(r.deviceId),
+            invoiceRef: r.invoiceRef.replace(/2025-05\d\d/, nextDate),
+          };
+        });
+      if (demo) {
+        // Ensure today's date also has completed trips if the user selects today in the date picker
+        const todayIso = cairoTodayIso();
+        if (todayIso !== LAST_FULL_DAY) {
+          const latestRows = rows.filter((r) => r.date === LAST_FULL_DAY).slice(0, 8);
+          const todayRows = latestRows.map((r, idx) => ({
+            ...r,
+            index: rows.length + idx + 1,
+            tripId: `TRP-${todayIso.replace(/-/g, '')}-${String(idx + 1).padStart(3, '0')}`,
+            date: todayIso,
+            invoiceRef: `INV-${todayIso}-${String(idx + 1).padStart(2, '0')}`,
+          }));
+          rows = [...todayRows, ...rows];
+        }
+      }
       if (filters?.day) {
         rows = rows.filter((r) => r.date === filters.day);
       }
@@ -197,12 +300,23 @@ export const api = {
     vehicleGroup?: string;
     vehicleNo?: string;
   }): Promise<MonthlyReportRow[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
+      const demo = isDemoMode();
       // Trip-based rule: only log and include analytical data once a trip is completed
       let rows = (monthlyReportRaw as MonthlyReportRow[])
         .filter((r) => r.tripStatus === 'completed' && r.completedTrips > 0)
-        .map((r) => ({ ...r }));
+        .map((r) =>
+          demo
+            ? {
+                ...r,
+                name: mapDemoVehicleNo(r.name),
+                deviceId: mapDemoImei(r.deviceId),
+                month: rebaseDemoMonthLabel(r.month),
+                remarks: sanitizeDemoText(r.remarks),
+              }
+            : { ...r }
+        );
       if (filters?.month) {
         rows = rows.filter((r) => r.month === filters.month);
       }
@@ -230,15 +344,22 @@ export const api = {
     vehicleGroup?: string;
     vehicleNo?: string;
   }): Promise<AnnualReportRow[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
+      const demo = isDemoMode();
       // Trip-based rule: only log and include analytical data once a trip is completed
       let rows = (annualReportRaw as AnnualReportRow[])
         .filter((r) => r.tripStatus === 'completed' && r.completedTrips > 0)
-        .map((r) => ({
-          ...r,
-          monthlyTrend: [...r.monthlyTrend],
-        }));
+        .map((r) => {
+          const nextYear = demo ? rebaseDemoYear(r.year) : r.year;
+          return {
+            ...r,
+            objectId: demo ? mapDemoVehicleNo(r.objectId) : r.objectId,
+            year: nextYear,
+            invoiceRef: demo ? r.invoiceRef.replace(String(r.year), String(nextYear)) : r.invoiceRef,
+            monthlyTrend: [...r.monthlyTrend],
+          };
+        });
       if (filters?.year && filters.year !== 'all') {
         rows = rows.filter((r) => String(r.year) === filters.year);
       }
@@ -263,24 +384,30 @@ export const api = {
 
   // ---- Operational ----
   async getIdleFuelData(filters?: Partial<FilterState>): Promise<IdleFuelData> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
+      const demo = isDemoMode();
       const data = idleFuelRaw as IdleFuelData;
       return {
         ...data,
-        vehicles: data.vehicles.map((v) => ({ ...v })),
+        vehicles: data.vehicles.map((v) =>
+          demo ? { ...v, vehicleNo: mapDemoVehicleNo(v.vehicleNo) } : { ...v }
+        ),
       };
     }
     return fetchFromApi<IdleFuelData>(`/operational/idle-fuel${buildQueryString(filters)}`);
   },
 
   async getMovingFuelData(filters?: Partial<FilterState>): Promise<MovingFuelData> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
+      const demo = isDemoMode();
       const data = movingFuelRaw as MovingFuelData;
       return {
         ...data,
-        vehicles: data.vehicles.map((v) => ({ ...v })),
+        vehicles: data.vehicles.map((v) =>
+          demo ? { ...v, vehicleNo: mapDemoVehicleNo(v.vehicleNo) } : { ...v }
+        ),
       };
     }
     return fetchFromApi<MovingFuelData>(`/operational/moving-fuel${buildQueryString(filters)}`);
@@ -293,12 +420,33 @@ export const api = {
     vehicleNos?: string[];
     status?: 'online' | 'offline';
   }): Promise<LiveMonitoringData> {
-    if (API_CONFIG.USE_MOCK) {
-      await simulateDelay(350);
+    if (shouldUseMock()) {
+      await simulateDelay(250);
+      const demo = isDemoMode();
       const data = liveMonitoringRaw as LiveMonitoringData;
+      const vehicles = data.vehicles.map((v, idx) =>
+        demo
+          ? {
+              ...v,
+              vehicleNo: mapDemoVehicleNo(v.vehicleNo),
+              assignedDriver: mapDemoDriverName(v.assignedDriver),
+              lastPing: v.isOnline ? demoRecentTimestamp(idx) : rebaseDemoTimestamp(v.lastPing),
+            }
+          : { ...v }
+      );
+      if (demo) {
+        const onlineCount = vehicles.filter((v) => v.isOnline).length;
+        return {
+          totalActiveVehicles: vehicles.length,
+          totalDrivers: vehicles.length,
+          onlineCount,
+          offlineCount: vehicles.length - onlineCount,
+          vehicles,
+        };
+      }
       return {
         ...data,
-        vehicles: data.vehicles.map((v) => ({ ...v })),
+        vehicles,
       };
     }
     const query = new URLSearchParams();
@@ -321,23 +469,46 @@ export const api = {
 
   // ---- Alerts & Object Register ----
   async getAlerts(filters?: Partial<FilterState>): Promise<AlertItem[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      return alertsData.alerts.map((a) => ({ ...a }));
+      const demo = isDemoMode();
+      return alertsData.alerts.map((a, idx) =>
+        demo
+          ? {
+              ...a,
+              vehicleNo: mapDemoVehicleNo(a.vehicleNo),
+              timestamp: idx < 8 ? demoRecentTimestamp(idx) : rebaseDemoTimestamp(a.timestamp),
+              message: sanitizeDemoText(a.message),
+              planExpiryDate: a.planExpiryDate
+                ? rebaseDemoIsoDate(a.planExpiryDate)
+                : a.planExpiryDate,
+            }
+          : { ...a }
+      );
     }
     return fetchFromApi<AlertItem[]>(`/alerts${buildQueryString(filters)}`);
   },
 
   async getVehicleProfiles(): Promise<VehicleProfile[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      return registerData.vehicleProfiles.map((p) => ({ ...p }));
+      const demo = isDemoMode();
+      return registerData.vehicleProfiles.map((p) =>
+        demo
+          ? {
+              ...p,
+              vehicleNo: mapDemoVehicleNo(p.vehicleNo),
+              deviceIMEI: mapDemoImei(p.deviceIMEI),
+              assignedDriver: mapDemoDriverName(p.assignedDriver),
+            }
+          : { ...p }
+      );
     }
     return fetchFromApi<VehicleProfile[]>('/register/vehicles');
   },
 
   async getTankConfigs(): Promise<FuelTankConfig[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
       return registerData.tankConfigs.map((c) => ({
         ...c,
@@ -350,20 +521,27 @@ export const api = {
   // ---- Cost Analysis ----
   async getCostAnalysis(filters?: {
     period?: string;
+    start?: string;
+    end?: string;
     vehicleGroup?: string;
     vehicleNo?: string;
   }): Promise<CostAnalysisData> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
+      const demo = isDemoMode();
       const data = costAnalysisRaw as CostAnalysisData;
       return {
         ...data,
         monthlyTrends: data.monthlyTrends.map((m) => ({ ...m })),
-        vehicles: data.vehicles.map((v) => ({ ...v })),
+        vehicles: data.vehicles.map((v) =>
+          demo ? { ...v, vehicleNo: mapDemoVehicleNo(v.vehicleNo) } : { ...v }
+        ),
       };
     }
     const query = new URLSearchParams();
     if (filters?.period && filters.period !== 'full_year') query.set('period', filters.period);
+    if (filters?.start) query.set('start', filters.start);
+    if (filters?.end) query.set('end', filters.end);
     if (filters?.vehicleGroup && filters.vehicleGroup !== 'all') {
       query.set('vehicleGroup', filters.vehicleGroup);
     }
@@ -381,9 +559,21 @@ export const api = {
     vehicleGroup?: string;
     vehicleNo?: string;
   }): Promise<RefuelEventRow[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      let rows = (refuelReportRaw as RefuelEventRow[]).map((r) => ({ ...r }));
+      const demo = isDemoMode();
+      let rows = (refuelReportRaw as RefuelEventRow[]).map((r) =>
+        demo
+          ? {
+              ...r,
+              date: rebaseDemoIsoDate(r.date),
+              timestamp: rebaseDemoTimestamp(r.timestamp),
+              vehicleNo: mapDemoVehicleNo(r.vehicleNo),
+              driverName: mapDemoDriverName(r.driverName),
+              location: sanitizeDemoText(r.location),
+            }
+          : { ...r }
+      );
       if (filters?.startDate) {
         rows = rows.filter((r) => r.date >= filters.startDate!);
       }
@@ -418,9 +608,21 @@ export const api = {
     vehicleGroup?: string;
     vehicleNo?: string;
   }): Promise<LeakIncidentRow[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      let rows = (leakReportRaw as LeakIncidentRow[]).map((r) => ({ ...r }));
+      const demo = isDemoMode();
+      let rows = (leakReportRaw as LeakIncidentRow[]).map((r) =>
+        demo
+          ? {
+              ...r,
+              date: rebaseDemoIsoDate(r.date),
+              timestamp: rebaseDemoTimestamp(r.timestamp),
+              vehicleNo: mapDemoVehicleNo(r.vehicleNo),
+              location: sanitizeDemoText(r.location),
+              notes: sanitizeDemoText(r.notes),
+            }
+          : { ...r }
+      );
       if (filters?.startDate) {
         rows = rows.filter((r) => r.date >= filters.startDate!);
       }
@@ -459,9 +661,20 @@ export const api = {
     modemStatus?: string;
     deviceType?: string;
   }): Promise<MobileUsageRow[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      let rows = (mobileUsageReportRaw as MobileUsageRow[]).map((r) => ({ ...r }));
+      const demo = isDemoMode();
+      let rows = (mobileUsageReportRaw as MobileUsageRow[]).map((r, idx) =>
+        demo
+          ? {
+              ...r,
+              vehicleNo: mapDemoVehicleNo(r.vehicleNo),
+              deviceImei: mapDemoImei(r.deviceImei),
+              planExpiryDate: rebaseDemoIsoDate(r.planExpiryDate),
+              lastSync: demoRecentTimestamp(idx),
+            }
+          : { ...r }
+      );
       if (filters?.vehicleGroup && filters.vehicleGroup !== 'all') {
         rows = rows.filter((r) => r.fleetGroup === filters.vehicleGroup);
       }
@@ -496,10 +709,21 @@ export const api = {
   // ---- Driver Rate Report ----
   async getDriverRateReport(filters?: {
     vehicleGroup?: string;
+    startDate?: string;
+    endDate?: string;
   }): Promise<DriverRateRow[]> {
-    if (API_CONFIG.USE_MOCK) {
+    if (shouldUseMock()) {
       await simulateDelay();
-      let rows = (driverRateReportRaw as DriverRateRow[]).map((r) => ({ ...r }));
+      const demo = isDemoMode();
+      let rows = (driverRateReportRaw as DriverRateRow[]).map((r) =>
+        demo
+          ? {
+              ...r,
+              vehicleNo: mapDemoVehicleNo(r.vehicleNo),
+              driverName: mapDemoDriverName(r.driverName),
+            }
+          : { ...r }
+      );
       if (filters?.vehicleGroup && filters.vehicleGroup !== 'all') {
         rows = rows.filter((r) => r.fleetGroup === filters.vehicleGroup);
       }
@@ -509,6 +733,8 @@ export const api = {
     if (filters?.vehicleGroup && filters.vehicleGroup !== 'all') {
       query.set('vehicleGroup', filters.vehicleGroup);
     }
+    if (filters?.startDate) query.set('startDate', filters.startDate);
+    if (filters?.endDate) query.set('endDate', filters.endDate);
     const qs = query.toString();
     return fetchFromApi<DriverRateRow[]>(`/reports/driver-rate${qs ? `?${qs}` : ''}`);
   },

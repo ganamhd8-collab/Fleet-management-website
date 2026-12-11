@@ -25,6 +25,7 @@ import { useTranslation } from '@/components/providers/LanguageProvider';
 import { Badge, Button, ErrorState, Select, toast } from '@/components/ui';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import { LIVE_DATA, cairoTodayIso } from '@/lib/liveDefaults';
+import { isDemoMode } from '@/lib/demoMode';
 import {
   translateFleetGroup,
   translateKpiSubtitle,
@@ -106,7 +107,7 @@ export function LiveMonitoringView() {
   const [liveDay, setLiveDay] = useState<string>(() => cairoTodayIso());
   const [liveTick, setLiveTick] = useState(0);
   useEffect(() => {
-    if (!LIVE_DATA) return;
+    if (!LIVE_DATA || isDemoMode()) return;
     let minutes = 0;
     const timer = setInterval(() => {
       minutes += 1;

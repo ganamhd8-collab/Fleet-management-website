@@ -2,15 +2,18 @@
 
 import React, { useEffect } from 'react';
 import { DICTIONARY, LANGUAGE_STORAGE_KEY, type Language } from '@/lib/i18n';
+import { isDemoMode, setDemoModeSession } from '@/lib/demoMode';
 import { useAppStore } from '@/store/useAppStore';
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const language = useAppStore((s) => s.language);
   const setLanguage = useAppStore((s) => s.setLanguage);
 
-  // Hydrate initial language from ?lang=, parent website key, or Fuel's saved key
+  // Hydrate initial language & workspace mode from ?lang= / ?mode=, parent website key, or Fuel's saved key
   useEffect(() => {
     try {
+      // Persist ?mode=demo or ?mode=live immediately on mount
+      isDemoMode();
       const qLang = new URLSearchParams(window.location.search).get('lang');
       if (qLang === 'ar' || qLang === 'en') {
         setLanguage(qLang);
@@ -41,6 +44,11 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         (payload.lang === 'en' || payload.lang === 'ar')
       ) {
         setLanguage(payload.lang);
+      } else if (
+        payload.type === 'awa-mode-sync' &&
+        (payload.mode === 'demo' || payload.mode === 'live')
+      ) {
+        setDemoModeSession(payload.mode);
       }
     };
 

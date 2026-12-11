@@ -20,6 +20,7 @@ import { api } from '@/services/api';
 import { cn } from '@/lib/utils';
 import type { FuelTankConfig, VehicleProfile } from '@/types';
 import { FLEET_DRIVERS, VehicleFormPanel } from './VehicleFormPanel';
+import { matchesSearch } from '@/lib/search';
 
 function getVehicleTypeBadgeVariant(type: string): BadgeVariant {
   switch (type) {
@@ -112,13 +113,13 @@ export function ObjectRegisterView() {
     if (!q) return profiles;
     return profiles.filter((p) => {
       return (
-        p.vehicleNo.toLowerCase().includes(q) ||
-        p.assignedDriver.toLowerCase().includes(q) ||
-        p.fleetGroup.toLowerCase().includes(q) ||
-        translateFleetGroup(p.fleetGroup, lang).toLowerCase().includes(q) ||
-        p.deviceIMEI.includes(q) ||
-        p.vehicleType.toLowerCase().includes(q) ||
-        translateVehicleType(p.vehicleType, lang).toLowerCase().includes(q)
+        matchesSearch(q, p.vehicleNo) ||
+        matchesSearch(q, p.assignedDriver) ||
+        matchesSearch(q, p.fleetGroup) ||
+        matchesSearch(q, translateFleetGroup(p.fleetGroup, lang)) ||
+        matchesSearch(q, p.deviceIMEI) ||
+        matchesSearch(q, p.vehicleType) ||
+        matchesSearch(q, translateVehicleType(p.vehicleType, lang))
       );
     });
   }, [profiles, searchQuery, lang]);
@@ -243,6 +244,7 @@ export function ObjectRegisterView() {
                   placeholder={t.register.searchPlaceholder}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  vehicleSuggestions
                   leftIcon={<Search className="h-4 w-4" />}
                 />
               </div>

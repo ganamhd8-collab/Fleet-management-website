@@ -4,7 +4,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/providers/LanguageProvider";
-import { IconArrow, serviceIcons } from "@/components/ui/Icons";
+import { useAuth } from "@/providers/AuthProvider";
+import { IconArrow, IconGlobe, serviceIcons } from "@/components/ui/Icons";
 import { ROUTES } from "@/config/routes";
 import type { ServiceDefinition } from "@/config/services";
 
@@ -40,20 +41,33 @@ interface GpsWorkspaceFrameProps {
 
 export default function GpsWorkspaceFrame({ service, title }: GpsWorkspaceFrameProps) {
   const router = useRouter();
-  const { lang, t } = useLanguage();
+  const { lang, t, toggle } = useLanguage();
+  const { user } = useAuth();
+  const isDemoAccount =
+    Boolean(user?.isDemo) ||
+    user?.id === "usr_002" ||
+    user?.email?.toLowerCase() === "demo@awafleet.com";
+  const workspaceMode: "demo" | "live" = isDemoAccount ? "demo" : "live";
+  const otherLang = lang === "en" ? "ar" : "en";
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const langRef = useRef(lang);
   langRef.current = lang;
+  const modeRef = useRef<"demo" | "live">(workspaceMode);
+  modeRef.current = workspaceMode;
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
   const initialLangRef = useRef(lang);
-  const appendInitialLang = (baseUrl: string, targetLang: "en" | "ar"): string => {
+  const appendInitialParams = (
+    baseUrl: string,
+    targetLang: "en" | "ar",
+    mode: "demo" | "live"
+  ): string => {
     const sep = baseUrl.includes("?") ? "&" : "?";
-    return `${baseUrl}${sep}lang=${targetLang}`;
+    return `${baseUrl}${sep}lang=${targetLang}&mode=${mode}`;
   };
   const [frameSrc, setFrameSrc] = useState<string>(() =>
-    appendInitialLang(resolveGpsAppUrl(), initialLangRef.current)
+    appendInitialParams(resolveGpsAppUrl(), initialLangRef.current, workspaceMode)
   );
 
   const ServiceIcon = serviceIcons[service.icon];
@@ -73,11 +87,12 @@ export default function GpsWorkspaceFrame({ service, title }: GpsWorkspaceFrameP
     const targetOrigin = getExpectedFrameOrigin(frameSrc);
     if (!targetOrigin) return;
     win.postMessage({ type: "awa-language-sync", lang: targetLang }, targetOrigin);
+    win.postMessage({ type: "awa-mode-sync", mode: modeRef.current }, targetOrigin);
   };
 
   useEffect(() => {
-    setFrameSrc(appendInitialLang(resolveGpsAppUrl(), langRef.current));
-  }, []);
+    setFrameSrc(appendInitialParams(resolveGpsAppUrl(), langRef.current, workspaceMode));
+  }, [workspaceMode]);
 
   // Push main website language to embedded GPS iframe before paint whenever language changes or frame loads
   useLayoutEffect(() => {
@@ -121,7 +136,7 @@ export default function GpsWorkspaceFrame({ service, title }: GpsWorkspaceFrameP
       className={
         isFullscreen
           ? "fixed inset-0 z-[70] flex h-dvh w-screen flex-col bg-[#eff2f7]"
-          : "flex h-[calc(100dvh-80px)] w-full flex-col bg-[#eff2f7] md:h-[calc(100dvh-84px)]"
+          : "flex h-dvh w-full flex-col bg-[#eff2f7]"
       }
     >
       {/* Compact Portal Top Bar */}
@@ -146,31 +161,43 @@ export default function GpsWorkspaceFrame({ service, title }: GpsWorkspaceFrameP
           <h1 className="truncate text-sm font-bold text-ink sm:text-base">{title}</h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsFullscreen((prev) => !prev)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-ink hover:bg-offwhite sm:text-sm"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="h-3.5 w-3.5 shrink-0"
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={t.nav.switchLabel}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-ink hover:bg-offwhite sm:text-sm"
           >
-            {isFullscreen ? (
-              <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
-            ) : (
-              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
-            )}
-          </svg>
-          <span className="hidden sm:inline">
-            {isFullscreen ? t.portal.exitFullscreen : t.portal.fullscreen}
-          </span>
-        </button>
+            <IconGlobe className="h-3.5 w-3.5 shrink-0" />
+            <span lang={otherLang}>{t.nav.switchTo}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-ink hover:bg-offwhite sm:text-sm"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="h-3.5 w-3.5 shrink-0"
+            >
+              {isFullscreen ? (
+                <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
+              ) : (
+                <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+              )}
+            </svg>
+            <span className="hidden sm:inline">
+              {isFullscreen ? t.portal.exitFullscreen : t.portal.fullscreen}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Embedded GPS Application Stage */}

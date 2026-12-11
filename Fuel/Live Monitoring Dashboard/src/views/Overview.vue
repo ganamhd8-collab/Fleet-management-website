@@ -2580,13 +2580,22 @@ import {
 } from '../utils/liveVehiclePersistence.js';
 import 'leaflet/dist/leaflet.css';
 import { currentLang, isRtl, setLanguage, t, getDashSectionTitle, getDashFieldLabel, localizeApiError } from '../i18n.js';
+import {
+  DEMO_MAIN_ACCOUNT_ID,
+  DEMO_MAIN_ACCOUNT_NAME,
+  DEMO_SUBGROUPS,
+  isDemoSession,
+  setDemoSessionMode,
+} from '../utils/demoMockData.js';
+
+const IS_DEMO_MODE = isDemoSession();
 
 
 // =====================================================================
 // FOX FUEL GAUGE (REAL DATA ONLY) & PERSISTENT FUEL ALERTS
 // =====================================================================
-const FUEL_CAPACITIES_KEY = 'fox-vehicle-tank-capacities';
-const FUEL_ALERTS_KEY = 'fox-fuel-alerts';
+const FUEL_CAPACITIES_KEY = IS_DEMO_MODE ? 'demo-vehicle-tank-capacities' : 'fox-vehicle-tank-capacities';
+const FUEL_ALERTS_KEY = IS_DEMO_MODE ? 'demo-fuel-alerts' : 'fox-fuel-alerts';
 
 const vehicleTankCapacities = ref({});
 try {
@@ -2625,16 +2634,41 @@ function toggleFuelAlertPopover(kind) {
   openFuelAlertPopover.value = openFuelAlertPopover.value === kind ? null : kind;
 }
 
-function acknowledgeFuelAlert(alertId) {
-  persistentFuelAlerts.value = persistentFuelAlerts.value.filter(a => a.id !== alertId);
+// Acknowledging is saved on the Fuel Monitor server (the same alert on the fuel dashboard and in the app), so
+// the bell does not come back when the alerts are reloaded every minute. The alert stays in the list, marked.
+function saveFuelAcknowledgements(ids) {
+  if (!ids.length) return;
+  fetch('/api/fuel/alerts/acknowledge', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ ids, acknowledged: true }),
+  }).then(res => {
+    if (!res.ok) throw new Error(String(res.status));
+  }).catch(() => {
+    showToast(t('fuel.ackNotSaved'));
+  });
+}
+
+function markFuelAlertsAcknowledged(match) {
+  const ids = [];
+  persistentFuelAlerts.value = persistentFuelAlerts.value.map(a => {
+    if (a.acknowledged || !match(a)) return a;
+    ids.push(a.id);
+    return { ...a, acknowledged: true };
+  });
   persistFuelAlerts();
+  saveFuelAcknowledgements(ids.filter(id => String(id).startsWith('ALT-')));
   showToast(t('fuel.acknowledgedToast'));
 }
 
+function acknowledgeFuelAlert(alertId) {
+  markFuelAlertsAcknowledged(a => a.id === alertId);
+}
+
 function acknowledgeAllFuelAlerts(kind) {
-  persistentFuelAlerts.value = persistentFuelAlerts.value.filter(a => a.type !== kind);
-  persistFuelAlerts();
-  showToast(t('fuel.acknowledgedToast'));
+  markFuelAlertsAcknowledged(a => a.type === kind);
 }
 
 function extractRawFuelReading(raw) {
@@ -2768,24 +2802,24 @@ async function loadServerFuel() {
       return;
     }
     const map = {};
-    const known = new Set(persistentFuelAlerts.value.map(a => a.id));
+    // acknowledged here a moment ago (the server may not have it yet when this list was made)
+    const ackedHere = new Set(persistentFuelAlerts.value.filter(a => a.acknowledged).map(a => a.id));
     const incoming = [];
     for (const v of list) {
       const key = String(v.imei || '');
       if (!key) continue;
       map[key] = v;
       for (const a of v.alerts || []) {
-        if (known.has(a.id)) continue;
         incoming.push({
           id: a.id,
           type: a.type === 'refuel' ? 'refuel' : 'drop',
           imei: key,
           vehicleName: String(savedFleetNames[key] || v.vehicleNo || key),
-          accountName: 'Fox',
+          accountName: IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox',
           prevText: '',
           currText: `${Number(a.liters || 0).toFixed(1)} ${t('fuel.litersUnit')}`,
           time: String(a.timestamp || '').replace('T', ' '),
-          acknowledged: !!a.acknowledged,
+          acknowledged: !!a.acknowledged || ackedHere.has(a.id),
         });
       }
     }
@@ -2793,10 +2827,11 @@ async function loadServerFuel() {
     serverFuelStatus.value = 'ready';
     vehicleListVersion.value++;
     refreshOpenPopupsForLanguage();
-    // only the server's alerts are kept (alerts the browser guessed before this change are dropped)
-    const serverOnly = persistentFuelAlerts.value.filter(a => String(a.id).startsWith('ALT-'));
-    if (incoming.length || serverOnly.length !== persistentFuelAlerts.value.length) {
-      persistentFuelAlerts.value = [...incoming, ...serverOnly].slice(0, 100);
+    // the list is the server's alerts of the last 24 h, as they are now (acknowledged or not)
+    const before = JSON.stringify(persistentFuelAlerts.value.map(a => [a.id, a.acknowledged]));
+    const after = JSON.stringify(incoming.map(a => [a.id, a.acknowledged]));
+    if (before !== after) {
+      persistentFuelAlerts.value = incoming.slice(0, 100);
       persistFuelAlerts();
     }
   } catch {
@@ -3000,6 +3035,8 @@ function handleParentLanguageMessage(event) {
     if (currentLang.value !== payload.lang) {
       switchLanguage(payload.lang);
     }
+  } else if (payload.type === 'awa-mode-sync' && (payload.mode === 'demo' || payload.mode === 'live')) {
+    setDemoSessionMode(payload.mode);
   }
 }
 
@@ -3095,15 +3132,15 @@ const filteredAccounts = computed(() => {
   );
 });
 
-const FOX_FLEET_ACCOUNT_ID = 'fox-company-fleet';
+const FOX_FLEET_ACCOUNT_ID = IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_ID : 'fox-company-fleet';
 const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
 const JUMBO_ACTIVE_IMEI = '863379051098618';
 const JUMBO_INACTIVE_IMEI = '353701092524020';
 const JUMBO_DISPLAY_NAME = 'نبيل عبد العال (جامبو)';
 
-const CUSTOM_ACCOUNTS_KEY = 'awa_custom_accounts_v1';
-const CUSTOM_SUBGROUPS_KEY = 'awa_custom_subgroups_v1';
-const CUSTOM_MEMBERS_KEY = 'awa_custom_members_v1';
+const CUSTOM_ACCOUNTS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_accounts_v1' : 'awa_custom_accounts_v1';
+const CUSTOM_SUBGROUPS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_subgroups_v1' : 'awa_custom_subgroups_v1';
+const CUSTOM_MEMBERS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_members_v1' : 'awa_custom_members_v1';
 
 function loadStoredJsonArray(key) {
   try {
@@ -3473,9 +3510,11 @@ const selectedAccountName = ref('كل الحسابات');
 const accountTreeExpanded = ref(false);
 const accountParentExpanded = ref(true);
 
-const accountOptions = [
-  { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo' },
-];
+const accountOptions = IS_DEMO_MODE
+  ? [...DEMO_SUBGROUPS]
+  : [
+      { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo' },
+    ];
 
 function getAccountVehicleCount(target) {
   vehicleListVersion.value;
@@ -3675,8 +3714,9 @@ function applyAccountFilter() {
   if (playbackActive.value) return;
 
   const isJumboMode =
-    selectedAccount.value === FOX_FLEET_JUMBO_TARGET ||
-    (selectedAccount.value === 'all' && activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID);
+    !IS_DEMO_MODE &&
+    (selectedAccount.value === FOX_FLEET_JUMBO_TARGET ||
+      (selectedAccount.value === 'all' && activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID));
 
   realVehicleMarkers.forEach(marker => {
     const accountVisible = !isJumboMode && (
@@ -4153,20 +4193,22 @@ const liveSyncBanner = computed(() =>
   formatLiveSyncBanner(liveSyncState.value, isRtl.value, addTwoHoursToGpsTime)
 );
 
-function upsertOtherAccountVehicleMarker(vehicle, { fromLivePoll = false } = {}) {
+function upsertOtherAccountVehicleMarker(vehicle, { fromLivePoll = false, syncInventory = true } = {}) {
   if (!vehicle || !mapInstance) return null;
   const lat = Number(vehicle.lat);
   const lng = Number(vehicle.lng);
-  const imei = JUMBO_ACTIVE_IMEI;
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || isZeroCoords(lat, lng)) return null;
+  const imei = IS_DEMO_MODE ? String(vehicle.imei || '').trim() : JUMBO_ACTIVE_IMEI;
+  if (!imei || !Number.isFinite(lat) || !Number.isFinite(lng) || isZeroCoords(lat, lng)) return null;
 
-  const account = FOX_FLEET_JUMBO_TARGET;
+  const account = IS_DEMO_MODE ? (vehicle.account || DEMO_SUBGROUPS[0].target) : FOX_FLEET_JUMBO_TARGET;
   const key = account + ':' + imei;
 
   if (fromLivePoll && !vehicle._isStale) {
     recordSessionTrackPoint(key, lat, lng, vehicle.gpsTime);
-    appendLivePointToDailyRoute(vehicle);
-    evaluateVehicleFuelTelemetry(vehicle, imei, 'Jumbo');
+    if (!IS_DEMO_MODE || imei === DEMO_SUBGROUPS[0].target) {
+      appendLivePointToDailyRoute(vehicle);
+    }
+    evaluateVehicleFuelTelemetry(vehicle, imei, vehicle.accountName || 'Jumbo');
   }
 
   let marker = otherAccountMarkers.find(item => item.options.vehicleImei === imei);
@@ -4212,22 +4254,25 @@ function upsertOtherAccountVehicleMarker(vehicle, { fromLivePoll = false } = {})
     otherAccountMarkers.push(marker);
   }
 
-  allDevicesInventoryMap.value = {
-    [imei]: {
-      imei,
-      deviceName: JUMBO_DISPLAY_NAME,
-      mcType: vehicle.mcType || 'GT06N',
-      account: FOX_FLEET_JUMBO_TARGET,
-      accountName: 'Jumbo',
-      deviceGroup: 'Jumbo',
-      status: 'NORMAL',
-    },
-  };
-  inventoryFetchedOnce = true;
+  if (syncInventory) {
+    allDevicesInventoryMap.value = {
+      [imei]: {
+        imei,
+        deviceName: IS_DEMO_MODE ? (vehicle.deviceName || imei) : JUMBO_DISPLAY_NAME,
+        mcType: vehicle.mcType || 'GT06N',
+        account,
+        accountName: vehicle.accountName || 'Jumbo',
+        deviceGroup: vehicle.accountName || 'Jumbo',
+        status: 'NORMAL',
+      },
+    };
+    inventoryFetchedOnce = true;
+  }
   return marker;
 }
 
 function hydrateLastKnownJumboVehicle() {
+  if (IS_DEMO_MODE) return;
   if (!mapInstance || !showOtherAccountVehicles.value) return;
   if (getJumboActiveMarker()) return;
   const snapshot = loadLastValidVehicleSnapshot(JUMBO_ACTIVE_IMEI);
@@ -4262,6 +4307,79 @@ async function loadOtherAccountVehicles() {
     const data = await response.json().catch(() => ({}));
     if (response.ok) {
       lastSingleVehicleFetchAt = Date.now();
+    }
+
+    if (IS_DEMO_MODE) {
+      if (!response.ok) {
+        console.error(
+          'TrackSolid demo vehicles update error:',
+          data?.error || ('Request failed: ' + response.status)
+        );
+        return;
+      }
+
+      const rawList = Array.isArray(data.result) ? data.result : [];
+      const demoVehicles = rawList.map(v => ({
+        ...v,
+        rawDeviceName: v.deviceName || '',
+        imei: String(v.imei || '').trim(),
+        account: v.account || DEMO_SUBGROUPS[0].target,
+        accountName: v.accountName || DEMO_SUBGROUPS[0].name,
+        deviceName: v.deviceName || v.plateNumber || String(v.imei || ''),
+        _isStale: false,
+      }));
+
+      const currentKeys = new Set();
+      const nextInventory = {};
+
+      demoVehicles.forEach(vehicle => {
+        const marker = upsertOtherAccountVehicleMarker(vehicle, {
+          fromLivePoll: true,
+          syncInventory: false,
+        });
+        if (!marker) return;
+        currentKeys.add(marker.options.vehicleKey);
+        nextInventory[vehicle.imei] = {
+          imei: vehicle.imei,
+          deviceName: vehicle.deviceName || vehicle.imei,
+          mcType: vehicle.mcType || 'GT06N',
+          account: vehicle.account,
+          accountName: vehicle.accountName || 'Jumbo',
+          deviceGroup: vehicle.accountName || 'Jumbo',
+          status: 'NORMAL',
+        };
+      });
+
+      if (Object.keys(nextInventory).length > 0) {
+        allDevicesInventoryMap.value = nextInventory;
+        inventoryFetchedOnce = true;
+      }
+
+      if (currentKeys.size > 0) {
+        otherAccountMarkers = otherAccountMarkers.filter(marker => {
+          if (!currentKeys.has(marker.options.vehicleKey)) {
+            if (otherAccountSelectedVehicleMarker === marker) {
+              stopOtherAccountVehicleRefresh(marker);
+            }
+            if (mapInstance && mapInstance.hasLayer(marker)) {
+              mapInstance.removeLayer(marker);
+            }
+            return false;
+          }
+          return true;
+        });
+      }
+
+      liveSyncState.value = {
+        freshness: 'live',
+        source: 'api-live',
+        reason: null,
+        retryAfterSeconds: null,
+        lastGpsTime: null,
+        cachedAt: null,
+      };
+      applyAccountFilter();
+      return;
     }
 
     const resolution = resolveDeviceLocationUpdate({
@@ -5775,6 +5893,10 @@ function initMap() {
     mapInstance.setView(savedCenter, savedZoom, { animate: false });
   });
 
+  if (IS_DEMO_MODE) {
+    mapInstance.setView([30.42, 31.22], 8, { animate: false });
+  }
+
 }
 
 function zoomIn() {
@@ -5808,10 +5930,10 @@ const mainAccountSearch = ref('');
 
 const activeMainAccountName = computed(() => {
   if (activeMainAccountId.value === 'fox.co') {
-    return getAccountDisplayName('fox.co', 'fox.co');
+    return IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : getAccountDisplayName('fox.co', 'fox.co');
   }
   if (activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID) {
-    return 'Fox Company Fleet';
+    return IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox Company Fleet';
   }
   const customAcc = customMainAccounts.value.find(a => a.id === activeMainAccountId.value);
   return customAcc ? customAcc.name : activeMainAccountId.value;
@@ -5825,6 +5947,9 @@ function getSubgroupsForMainAccount(mainAccId) {
     return [...accountOptions, ...customSubs];
   }
   if (mainAccId === FOX_FLEET_ACCOUNT_ID) {
+    if (IS_DEMO_MODE) {
+      return [...DEMO_SUBGROUPS, ...customSubs];
+    }
     return [
       { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo', isBuiltInJumbo: true },
       ...customSubs,
@@ -5863,7 +5988,7 @@ const filteredMainAccounts = computed(() => {
   const list = [
     {
       id: FOX_FLEET_ACCOUNT_ID,
-      name: 'Fox Company Fleet',
+      name: IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox Company Fleet',
       subgroupCount: getSubgroupsForMainAccount(FOX_FLEET_ACCOUNT_ID).length,
       vehicleCount: getMainAccountVehicleCount(FOX_FLEET_ACCOUNT_ID),
     },
@@ -6568,6 +6693,9 @@ try {
 }
 
 function getAccountDisplayName(target, fallbackName) {
+  if (IS_DEMO_MODE && target === 'fox.co') {
+    return accountLocalOverrides.value[target]?.displayName || DEMO_MAIN_ACCOUNT_NAME;
+  }
   return accountLocalOverrides.value[target]?.displayName || fallbackName || target;
 }
 
@@ -8331,7 +8459,15 @@ function exportInventoryCsv() {
 
 const accPageQuery = ref('');
 const filteredSubaccountRows = computed(() => {
-  const rootRow = { account: FOX_FLEET_ACCOUNT_ID, name: 'Fox Company Fleet', userId: 'fox-fleet', type: 8, language: 'ar', phone: '', email: '' };
+  const rootRow = {
+    account: FOX_FLEET_ACCOUNT_ID,
+    name: IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox Company Fleet',
+    userId: IS_DEMO_MODE ? 'demo-fleet' : 'fox-fleet',
+    type: 8,
+    language: IS_DEMO_MODE ? 'en' : 'ar',
+    phone: '',
+    email: '',
+  };
   const subList = getSubgroupsForMainAccount(FOX_FLEET_ACCOUNT_ID).map(o => ({
     account: o.target,
     name: o.name,

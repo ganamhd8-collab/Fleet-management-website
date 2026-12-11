@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ROUTES } from "@/config/routes";
-import { AUTH_COOKIE_NAME, getSafeRedirectPath } from "@/lib/security";
+import {
+  AUTH_COOKIE_NAME,
+  AUTH_MODE_COOKIE_NAME,
+  getSafeRedirectPath,
+} from "@/lib/security";
 
 /**
  * Validates the presence and basic format of the session indicator cookie.
@@ -29,6 +33,10 @@ function hasActiveSessionCookie(request: NextRequest): boolean {
   return sessionId.length >= 8;
 }
 
+function isDemoSessionCookie(request: NextRequest): boolean {
+  return request.cookies.get(AUTH_MODE_COOKIE_NAME)?.value === "demo";
+}
+
 /**
  * The GPS map's data calls (/api/tracksolid/*, /api/geocode/*) are forwarded to the GPS API server
  * (GPS_API_URL, e.g. https://gps-api.awafleetguards.com) with its key (GPS_API_KEY) added here, on the
@@ -42,6 +50,7 @@ function forwardGpsApi(request: NextRequest): NextResponse {
     NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
   if (!hasActiveSessionCookie(request)) return json(401, "Unauthorized");
+  if (isDemoSessionCookie(request)) return json(403, "Demo session uses simulated data only");
   if (request.method !== "GET") return json(405, "Method not allowed");
 
   const base = process.env.GPS_API_URL?.trim();
@@ -67,7 +76,8 @@ function forwardGpsApi(request: NextRequest): NextResponse {
 /**
  * The fuel dashboard's data calls (/api/fuel/*) are forwarded to the Fuel Monitor server's website API
  * (FUEL_API_URL + /api/web/*) with its key (FUEL_API_KEY) added here, on the server, exactly like the GPS
- * calls above: the key never reaches the browser, only signed-in users are forwarded, read-only.
+ * calls above: the key never reaches the browser, only signed-in users are forwarded, read-only apart from
+ * acknowledging alerts.
  */
 const FUEL_API_PREFIX = "/api/fuel/";
 const DEFAULT_FUEL_API_URL = "https://fleetfuel-trial.duckdns.org";
@@ -77,7 +87,24 @@ function forwardFuelApi(request: NextRequest): NextResponse {
     NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
   if (!hasActiveSessionCookie(request)) return json(401, "Unauthorized");
-  if (request.method !== "GET") return json(405, "Method not allowed");
+  if (isDemoSessionCookie(request)) return json(403, "Demo session uses simulated data only");
+
+  // Read-only, except acknowledging alerts (saved on the server so it stays after a reload). That POST must
+  // come from this site's own pages (same Origin), so another site cannot make a signed-in browser send it.
+  const isAck = request.nextUrl.pathname === `${FUEL_API_PREFIX}alerts/acknowledge`;
+  if (isAck && request.method === "POST") {
+    const origin = request.headers.get("origin");
+    const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || request.nextUrl.host;
+    let originHost = "";
+    try {
+      originHost = origin ? new URL(origin).host : "";
+    } catch {
+      originHost = "invalid";
+    }
+    if (origin && originHost !== host) return json(403, "Forbidden");
+  } else if (request.method !== "GET") {
+    return json(405, "Method not allowed");
+  }
 
   // The Fuel Monitor server shares the GPS server's key (both run on the same server), so the website needs no
   // extra secret; FUEL_API_URL / FUEL_API_KEY override these when set.
@@ -96,6 +123,7 @@ function forwardFuelApi(request: NextRequest): NextResponse {
   const headers = new Headers();
   headers.set("x-api-key", key);
   headers.set("accept", "application/json");
+  if (isAck) headers.set("content-type", "application/json");
   return NextResponse.rewrite(target, { request: { headers } });
 }
 

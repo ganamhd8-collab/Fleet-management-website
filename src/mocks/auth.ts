@@ -20,6 +20,7 @@ export interface MockUser {
   name: string;
   company: string;
   role: string;
+  isDemo?: boolean;
 }
 
 export interface MockUserRecord {
@@ -42,8 +43,8 @@ export const INVALID_CREDENTIALS_ERROR = "Invalid email or password";
 /**
  * Predefined test accounts for frontend verification (salted SHA-256 digests).
  * - admin@awafleet.com -> Subscribed to Real-Time GPS Tracking & Intelligent Fuel Monitoring
- * - demo@awafleet.com  -> Unsubscribed (neither available service subscribed)
- * - fox@awafleet.com   -> Fox Company Fleet (subscribed to GPS & Fuel, displays Fox branding)
+ * - demo@awafleet.com  -> Demo Account (subscribed to GPS & Fuel with 100% isolated dummy data)
+ * - fox@awafleet.com   -> Fox Company Fleet (subscribed to GPS & Fuel, displays Fox branding & live data)
  */
 export const MOCK_USERS: readonly MockUserRecord[] = [
   {
@@ -65,9 +66,10 @@ export const MOCK_USERS: readonly MockUserRecord[] = [
     user: {
       id: "usr_002",
       email: "demo@awafleet.com",
-      name: "Sara Ibrahim",
-      company: "Demo Transport Co.",
-      role: "Operations Lead",
+      name: "NileLine Logistics",
+      company: "NileLine Logistics",
+      role: "Fleet Manager",
+      isDemo: true,
     },
   },
   {
