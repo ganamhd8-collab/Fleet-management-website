@@ -199,76 +199,28 @@ const cached = geoapifyCache.get(cacheKey);
     res.status(502).json({ error: 'Could not retrieve address' });
   }
 });
+const {
+  createDeviceLocationHandler,
+  hasValidSingleVehicleLocationPayload,
+  classifySingleVehicleLocationPayload,
+} = require('./device-location-handler');
+
 // Get the latest location of one selected vehicle
-app.get('/api/tracksolid/device-location', authenticate, async (req, res) => {
-  const imei = typeof req.query.imei === 'string'
-    ? req.query.imei.trim()
-    : '';
-
-  if (!/^\d{10,20}$/.test(imei)) {
-    return res.status(400).json({ error: 'A valid IMEI is required' });
-  }
-
-  const now = Date.now();
-
-  if (now < bus100LocationsCooldownUntil) {
-    return res.status(429).json({
-      error: 'TrackSolid is temporarily cooling down',
-      retryAfterSeconds: Math.ceil(
-        (bus100LocationsCooldownUntil - now) / 1000
-      ),
-    });
-  }
-
-  const cached = singleVehicleLocationsCache.get(imei);
-
-  if (cached && now - cached.time < SINGLE_VEHICLE_CACHE_TTL) {
-    return res.json({ ...cached.result, cached: true });
-  }
-
-  let request = singleVehicleRequests.get(imei);
-
-  if (!request) {
-    request = tracksolid.getDeviceLocation(imei)
-      .then(result => {
-        singleVehicleLocationsCache.set(imei, {
-          result,
-          time: Date.now(),
-        });
-        return result;
-      })
-      .catch(err => {
-        if (String(err.message).includes('1006')) {
-          bus100LocationsCooldownUntil = Date.now() + BUS100_COOLDOWN;
-        }
-        throw err;
-      })
-      .finally(() => {
-        singleVehicleRequests.delete(imei);
-      });
-
-    singleVehicleRequests.set(imei, request);
-  }
-
-  try {
-    const result = await request;
-    return res.json({ ...result, cached: false });
-  } catch (err) {
-    console.error('TrackSolid single vehicle error:', err.message);
-
-    if (String(err.message).includes('1006')) {
-      return res.status(429).json({
-        error: 'TrackSolid rate limit reached',
-        cooldownMinutes: 15,
-      });
-    }
-
-    return res.status(502).json({
-      error: 'Could not retrieve vehicle location',
-      details: err.message,
-    });
-  }
-});
+app.get(
+  '/api/tracksolid/device-location',
+  authenticate,
+  createDeviceLocationHandler({
+    getDeviceLocation: imei => tracksolid.getDeviceLocation(imei),
+    cache: singleVehicleLocationsCache,
+    requests: singleVehicleRequests,
+    cacheTtlMs: SINGLE_VEHICLE_CACHE_TTL,
+    cooldownMs: BUS100_COOLDOWN,
+    getCooldownUntil: () => bus100LocationsCooldownUntil,
+    setCooldownUntil: ts => {
+      bus100LocationsCooldownUntil = ts;
+    },
+  })
+);
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
@@ -810,5 +762,10 @@ function start() {
   });
 }
 
-module.exports = { start };
+module.exports = {
+  start,
+  createDeviceLocationHandler,
+  hasValidSingleVehicleLocationPayload,
+  classifySingleVehicleLocationPayload,
+};
 
