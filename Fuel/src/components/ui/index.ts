@@ -52,3 +52,7 @@ export {
 } from './Toast';
 export { ErrorState, type ErrorStateProps } from './ErrorState';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
+export {
+  ExportReportButton,
+  type ExportReportButtonProps,
+} from './ExportReportButton';

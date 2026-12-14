@@ -1,24 +1,25 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { Check, Download, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { useTranslation } from '@/components/providers/LanguageProvider';
-import { Button, DateRangePicker, Select } from '@/components/ui';
+import { Button, DateRangePicker, ExportReportButton, Select } from '@/components/ui';
 import { translateFleetGroup } from '@/lib/i18n';
+import type { ExportFormat } from '@/lib/reportExporter';
 import { useAppStore } from '@/store/useAppStore';
 import { DEFAULT_DATE_RANGE } from '@/lib/liveDefaults';
 
 export interface FleetFilterBarProps {
-  onExport: () => void;
+  onExport: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting?: boolean;
-  exportedRecently?: boolean;
+  exportedFormat?: ExportFormat | null;
   ariaLabel?: string;
 }
 
 export function FleetFilterBar({
   onExport,
   exporting = false,
-  exportedRecently = false,
+  exportedFormat = null,
   ariaLabel = 'Filters and report actions',
 }: FleetFilterBarProps) {
   const filters = useAppStore((s) => s.filters);
@@ -95,20 +96,11 @@ export function FleetFilterBar({
         ) : null}
       </div>
 
-      <Button
-        variant="primary"
-        loading={exporting}
-        onClick={onExport}
-        leftIcon={
-          exportedRecently ? (
-            <Check className="h-4 w-4" />
-          ) : (
-            <Download className="h-4 w-4" />
-          )
-        }
-      >
-        {exportedRecently ? t.common.reportExported : t.common.exportReport}
-      </Button>
+      <ExportReportButton
+        onExport={onExport}
+        exporting={exporting}
+        exportedFormat={exportedFormat}
+      />
     </section>
   );
 }

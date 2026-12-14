@@ -7,13 +7,10 @@ import {
   AlertTriangle,
   Banknote,
   Bell,
-  Check,
   CheckCircle2,
   Cpu,
-  Download,
   Droplets,
   ExternalLink,
-  FileJson,
   MapPin,
   RotateCcw,
   Search,
@@ -29,6 +26,7 @@ import {
   DataTable,
   DateRangePicker,
   ErrorState,
+  ExportReportButton,
   Input,
   Pagination,
   Select,
@@ -48,6 +46,7 @@ import {
   translateGroupOption,
   type Language,
 } from '@/lib/i18n';
+import type { ExportFormat } from '@/lib/reportExporter';
 import { formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
@@ -172,16 +171,12 @@ interface LeakFilterExportBarProps {
   onSearchChange: (value: string) => void;
   hasActiveFilters: boolean;
   onReset: () => void;
-  onExportJSON: () => void;
-  onExportCSV: () => void;
+  onExport: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting: boolean;
-  exportedFormat: 'csv' | 'json' | null;
+  exportedFormat: ExportFormat | null;
   exportDisabled: boolean;
   isAr: boolean;
   resetLabel: string;
-  jsonSavedLabel: string;
-  exportedCsvLabel: string;
-  exportReportLabel: string;
 }
 
 function LeakFilterExportBar({
@@ -206,16 +201,12 @@ function LeakFilterExportBar({
   onSearchChange,
   hasActiveFilters,
   onReset,
-  onExportJSON,
-  onExportCSV,
+  onExport,
   exporting,
   exportedFormat,
   exportDisabled,
   isAr,
   resetLabel,
-  jsonSavedLabel,
-  exportedCsvLabel,
-  exportReportLabel,
 }: LeakFilterExportBarProps) {
   const matchCountLabel = isAr
     ? `${formatNumber(matchCount, 0)} ${matchCount === 1 ? 'حادثة' : 'حوادث'}`
@@ -252,38 +243,14 @@ function LeakFilterExportBar({
             </Button>
           ) : null}
 
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={exportDisabled || exporting}
-            onClick={onExportJSON}
-            leftIcon={
-              exportedFormat === 'json' ? (
-                <Check className="h-3.5 w-3.5 text-success-dark" />
-              ) : (
-                <FileJson className="h-3.5 w-3.5" />
-              )
-            }
-          >
-            {exportedFormat === 'json' ? jsonSavedLabel : 'JSON'}
-          </Button>
-
-          <Button
-            variant="primary"
-            size="sm"
-            loading={exporting}
+          <ExportReportButton
+            onExport={onExport}
+            exporting={exporting}
+            exportedFormat={exportedFormat}
             disabled={exportDisabled}
-            onClick={onExportCSV}
-            leftIcon={
-              exportedFormat === 'csv' ? (
-                <Check className="h-3.5 w-3.5" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )
-            }
-          >
-            {exportedFormat === 'csv' ? exportedCsvLabel : exportReportLabel}
-          </Button>
+            size="sm"
+            showJson
+          />
         </div>
       </div>
 
@@ -693,18 +660,21 @@ export function LeakReportView() {
   // ---- Independent Exports ----
   const cardsExport = useExport(
     cardRows,
-    `leak-cards-${cardDateRange.start}_to_${cardDateRange.end}.csv`,
-    exportColumns
+    `leak-cards-${cardDateRange.start}_to_${cardDateRange.end}`,
+    exportColumns,
+    { reportTitle: t.nav.leakReport, sectionKind: 'cards' }
   );
   const figuresExport = useExport(
     figureRows,
-    `leak-figures-${figureDateRange.start}_to_${figureDateRange.end}.csv`,
-    exportColumns
+    `leak-figures-${figureDateRange.start}_to_${figureDateRange.end}`,
+    exportColumns,
+    { reportTitle: t.nav.leakReport, sectionKind: 'figures' }
   );
   const tableExport = useExport(
     tableRows,
-    `leak-report-${tableDateRange.start}_to_${tableDateRange.end}.csv`,
-    exportColumns
+    `leak-report-${tableDateRange.start}_to_${tableDateRange.end}`,
+    exportColumns,
+    { reportTitle: t.nav.leakReport, sectionKind: 'table' }
   );
 
   // ---- Handlers & Active Checks ----
@@ -1025,7 +995,7 @@ export function LeakReportView() {
       ) : (
         <>
           {/* ================= Section 1: Summary KPI Cards + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="cards">
             <LeakFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم بطاقات الملخص' : 'Summary Cards Controls'}
               ariaLabel={
@@ -1052,16 +1022,12 @@ export function LeakReportView() {
               onSearchChange={setCardSearch}
               hasActiveFilters={hasActiveCardFilters}
               onReset={handleResetCardFilters}
-              onExportJSON={cardsExport.exportJSON}
-              onExportCSV={cardsExport.exportCSV}
+              onExport={cardsExport.exportByFormat}
               exporting={cardsExport.exporting}
               exportedFormat={cardsExport.exportedFormat}
               exportDisabled={cardRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             <section
@@ -1170,7 +1136,7 @@ export function LeakReportView() {
           </div>
 
           {/* ================= Section 2: Leak Trend Figures + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="figures">
             <LeakFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم الرسوم البيانية' : 'Figures Controls'}
               ariaLabel={
@@ -1197,16 +1163,12 @@ export function LeakReportView() {
               onSearchChange={setFigureSearch}
               hasActiveFilters={hasActiveFigureFilters}
               onReset={handleResetFigureFilters}
-              onExportJSON={figuresExport.exportJSON}
-              onExportCSV={figuresExport.exportCSV}
+              onExport={figuresExport.exportByFormat}
               exporting={figuresExport.exporting}
               exportedFormat={figuresExport.exportedFormat}
               exportDisabled={figureRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             <section
@@ -1257,7 +1219,7 @@ export function LeakReportView() {
           </div>
 
           {/* ================= Section 3: Leak Incident Log Table + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="table">
             <LeakFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم جدول حوادث التسريب' : 'Table Controls'}
               ariaLabel={
@@ -1284,16 +1246,12 @@ export function LeakReportView() {
               onSearchChange={setTableSearch}
               hasActiveFilters={hasActiveTableFilters}
               onReset={handleResetTableFilters}
-              onExportJSON={tableExport.exportJSON}
-              onExportCSV={tableExport.exportCSV}
+              onExport={tableExport.exportByFormat}
               exporting={tableExport.exporting}
               exportedFormat={tableExport.exportedFormat}
               exportDisabled={tableRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             {focusedLeakId ? (

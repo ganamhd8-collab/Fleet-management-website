@@ -5,8 +5,6 @@ import { differenceInMilliseconds, format, isValid, parseISO } from 'date-fns';
 import {
   Award,
   CalendarClock,
-  Check,
-  Download,
   Droplets,
   Flame,
   Fuel,
@@ -26,6 +24,7 @@ import {
   DataTable,
   DateTimePeriodPicker,
   ErrorState,
+  ExportReportButton,
   Input,
   MetricCard,
   Select,
@@ -39,6 +38,7 @@ import {
 } from '@/components/ui';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import { translateFleetGroup } from '@/lib/i18n';
+import { exportFormattedReport, type ExportFormat } from '@/lib/reportExporter';
 import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { MovingFuelData, MovingFuelVehicle, TimeSeriesDataPoint } from '@/types';
@@ -59,28 +59,6 @@ interface PeriodSnapshot {
   groupByVehicle: Map<string, string>;
   refuelsByVehicle: Map<string, { refuelCount: number; totalRefueledLiters: number }>;
   totalActiveVehicles: number;
-}
-
-function escapeCsvCell(value: string | number): string {
-  const str = String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
-function downloadCsv(filename: string, lines: string[]) {
-  const blob = new Blob([`\uFEFF${lines.join('\n')}`], {
-    type: 'text/csv;charset=utf-8;',
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
 }
 
 async function fetchPeriodSnapshot(start: string, end: string): Promise<PeriodSnapshot> {
@@ -363,12 +341,11 @@ interface ReportControlBarProps {
   hasActiveScope: boolean;
   onReset: () => void;
   resetLabel: string;
-  onExport?: () => void;
+  onExport?: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting?: boolean;
-  exportedRecently?: boolean;
+  exportedFormat?: ExportFormat | null;
   exportDisabled?: boolean;
   exportLabel?: string;
-  exportedLabel?: string;
 }
 
 function ReportControlBar({
@@ -390,10 +367,9 @@ function ReportControlBar({
   resetLabel,
   onExport,
   exporting = false,
-  exportedRecently = false,
+  exportedFormat = null,
   exportDisabled = false,
   exportLabel = '',
-  exportedLabel = '',
 }: ReportControlBarProps) {
   return (
     <section
@@ -456,17 +432,13 @@ function ReportControlBar({
         </div>
 
         {onExport ? (
-          <Button
-            variant="primary"
-            loading={exporting}
+          <ExportReportButton
+            onExport={onExport}
+            exporting={exporting}
+            exportedFormat={exportedFormat}
             disabled={exportDisabled}
-            onClick={onExport}
-            leftIcon={
-              exportedRecently ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />
-            }
-          >
-            {exportedRecently ? exportedLabel : exportLabel}
-          </Button>
+            label={exportLabel || undefined}
+          />
         ) : null}
       </div>
     </section>
@@ -482,7 +454,7 @@ export function MovingFuelView() {
   const [cardGroup, setCardGroup] = useState<string>('all');
   const [cardVehicle, setCardVehicle] = useState<string>('all');
   const [exportingCards, setExportingCards] = useState(false);
-  const [exportedCardsRecently, setExportedCardsRecently] = useState(false);
+  const [exportedCardsFormat, setExportedCardsFormat] = useState<ExportFormat | null>(null);
 
   // ---- Independent state for Trend Figures (Charts) ----
   const [chartStartDateTime, setChartStartDateTime] = useState<string>('');
@@ -490,7 +462,7 @@ export function MovingFuelView() {
   const [chartGroup, setChartGroup] = useState<string>('all');
   const [chartVehicle, setChartVehicle] = useState<string>('all');
   const [exportingCharts, setExportingCharts] = useState(false);
-  const [exportedChartsRecently, setExportedChartsRecently] = useState(false);
+  const [exportedChartsFormat, setExportedChartsFormat] = useState<ExportFormat | null>(null);
 
   // ---- Independent state for Vehicle Breakdown Table ----
   const [tableStartDateTime, setTableStartDateTime] = useState<string>('');
@@ -499,7 +471,7 @@ export function MovingFuelView() {
   const [tableVehicle, setTableVehicle] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [exportingTable, setExportingTable] = useState(false);
-  const [exportedTableRecently, setExportedTableRecently] = useState(false);
+  const [exportedTableFormat, setExportedTableFormat] = useState<ExportFormat | null>(null);
 
   useEffect(() => {
     const { start, end } = getDefaultTodayPeriod();
@@ -912,127 +884,254 @@ export function MovingFuelView() {
 
   const isAr = lang === 'ar';
 
-  const handleExportCardsReport = () => {
+  const handleExportCardsReport = async (format: ExportFormat, anchorEl?: HTMLElement | null) => {
     if (!cardData) return;
     setExportingCards(true);
-
-    setTimeout(() => {
+    try {
       const startStamp = cardStartDateTime ? cardStartDateTime.replace(':', '-') : 'start';
       const endStamp = cardEndDateTime ? cardEndDateTime.replace(':', '-') : 'end';
-      const lines: string[] = [
-        `${isAr ? 'الفترة الزمنية' : 'Time Period'},${escapeCsvCell(cardPeriodDisplayLabel)}`,
-        `${isAr ? 'من' : 'From'},${escapeCsvCell(cardStartDateTime || (isAr ? 'البداية' : 'Start'))}`,
-        `${isAr ? 'إلى' : 'To'},${escapeCsvCell(cardEndDateTime || (isAr ? 'النهاية' : 'End'))}`,
-        `${isAr ? 'مجموعة المركبات' : 'Vehicle Group'},${escapeCsvCell(cardGroup === 'all' ? t.common.allGroups : translateFleetGroup(cardGroup, lang))}`,
-        `${isAr ? 'المركبة المحددة' : 'Selected Vehicle'},${escapeCsvCell(cardVehicle === 'all' ? t.common.allVehicles : cardVehicle)}`,
-        `${t.common.activeVehicles},${escapeCsvCell(summaryMetrics.activeVehiclesLabel)}`,
-        '',
-        isAr ? 'المؤشر,القيمة' : 'Metric,Value',
-        `${escapeCsvCell(t.fuelConsumption.operatingHours)},${escapeCsvCell(`${formatNumber(summaryMetrics.operatingHours)} ${t.common.hrs}`)}`,
-        `${escapeCsvCell(t.fuelConsumption.distanceTraveled)},${escapeCsvCell(`${formatNumber(summaryMetrics.distance)} ${t.common.km}`)}`,
-        `${escapeCsvCell(isAr ? 'إجمالي الوقود المستهلك' : 'Total Fuel Consumed')},${escapeCsvCell(`${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr}`)}`,
-        `${escapeCsvCell(isAr ? 'معدل الوقود (كم/لتر)' : 'Fuel Rate (km/L)')},${escapeCsvCell(`${summaryMetrics.efficiencyKmPerL.toFixed(2)} ${t.common.kmPerL}`)}`,
-        `${escapeCsvCell(isAr ? 'معدل الوقود (لتر/100كم)' : 'Fuel Rate (L/100km)')},${escapeCsvCell(`${summaryMetrics.consumptionLPer100km.toFixed(2)} ${t.common.lPer100km}`)}`,
-        `${escapeCsvCell(isAr ? 'عدد عمليات التزود' : 'Refueling Count')},${escapeCsvCell(`${formatNumber(summaryMetrics.refuelCount, 0)} ${t.common.events}`)}`,
-        `${escapeCsvCell(isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled')},${escapeCsvCell(`${formatNumber(summaryMetrics.totalRefueledLiters, 1)} ${t.common.ltr}`)}`,
+      const cards = [
+        {
+          label: t.fuelConsumption.operatingHours,
+          value: `${formatNumber(summaryMetrics.operatingHours)} ${t.common.hrs}`,
+          subtitle: t.fuelConsumption.operatingHoursSub,
+        },
+        {
+          label: t.fuelConsumption.distanceTraveled,
+          value: `${formatNumber(summaryMetrics.distance)} ${t.common.km}`,
+          subtitle: t.fuelConsumption.distanceTraveledSub,
+        },
+        {
+          label: isAr ? 'إجمالي الوقود المستهلك' : 'Total Fuel Consumed',
+          value: `${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr}`,
+          subtitle: isAr
+            ? 'إجمالي كمية الوقود المستهلكة خلال الفترة المحددة'
+            : 'Total fuel volume consumed across selected period',
+        },
+        {
+          label: isAr ? 'معدل الوقود (كم/لتر)' : 'Fuel Rate (km/L)',
+          value: `${summaryMetrics.efficiencyKmPerL.toFixed(2)} ${t.common.kmPerL}`,
+          subtitle: t.fuelConsumption.fuelEfficiencySub,
+        },
+        {
+          label: isAr ? 'معدل الوقود (لتر/100كم)' : 'Fuel Rate (L/100km)',
+          value: `${summaryMetrics.consumptionLPer100km.toFixed(2)} ${t.common.lPer100km}`,
+          subtitle: `${t.fuelConsumption.fuelConsumptionSubPrefix} (${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr})`,
+        },
+        {
+          label: isAr ? 'عدد عمليات التزود' : 'Refueling Count',
+          value: `${formatNumber(summaryMetrics.refuelCount, 0)} ${t.common.events}`,
+          subtitle: isAr
+            ? 'عمليات التزود التي رصدها حساس الوقود'
+            : 'Sensor-detected refueling events',
+        },
+        {
+          label: isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled',
+          value: `${formatNumber(summaryMetrics.totalRefueledLiters, 1)} ${t.common.ltr}`,
+          subtitle:
+            summaryMetrics.refuelCount > 0
+              ? isAr
+                ? `المتوسط ${formatNumber(summaryMetrics.totalRefueledLiters / summaryMetrics.refuelCount, 1)} ${t.common.ltr} / عملية`
+                : `Avg ${formatNumber(summaryMetrics.totalRefueledLiters / summaryMetrics.refuelCount, 1)} ${t.common.ltr} / refuel`
+              : undefined,
+        },
       ];
 
-      downloadCsv(`fuel-consumption-cards-${startStamp}_to_${endStamp}.csv`, lines);
+      await exportFormattedReport(format, {
+        title: t.nav.fuelConsumptionReport,
+        sectionKind: 'cards',
+        filenameBase: `fuel-consumption-cards-${startStamp}_to_${endStamp}`,
+        lang,
+        metadata: [
+          { label: isAr ? 'الفترة الزمنية' : 'Time Period', value: cardPeriodDisplayLabel },
+          {
+            label: isAr ? 'مجموعة المركبات' : 'Vehicle Group',
+            value: cardGroup === 'all' ? t.common.allGroups : translateFleetGroup(cardGroup, lang),
+          },
+          {
+            label: isAr ? 'المركبة المحددة' : 'Vehicle',
+            value: cardVehicle === 'all' ? t.common.allVehicles : cardVehicle,
+          },
+          { label: t.common.activeVehicles.replace(/:$/, ''), value: summaryMetrics.activeVehiclesLabel },
+        ],
+        cards,
+        columns: isAr ? ['المؤشر', 'القيمة', 'الوصف'] : ['Metric', 'Value', 'Description'],
+        rows: cards.map((c) => [c.label, c.value, c.subtitle || '—']),
+        anchorEl,
+      });
 
+      setExportedCardsFormat(format);
+      toast.success(
+        format === 'pdf'
+          ? t.common.exportPdfToast
+          : format === 'excel'
+            ? t.common.exportExcelToast
+            : t.common.exportCsvToast
+      );
+      setTimeout(() => setExportedCardsFormat(null), 2500);
+    } catch {
+      toast.error(t.common.exportErrorToast);
+    } finally {
       setExportingCards(false);
-      setExportedCardsRecently(true);
-      toast.success(t.common.exportCsvToast);
-      setTimeout(() => setExportedCardsRecently(false), 2500);
-    }, 300);
+    }
   };
 
-  const handleExportChartsReport = () => {
+  const handleExportChartsReport = async (format: ExportFormat, anchorEl?: HTMLElement | null) => {
     if (!chartData || chartTrendSeries.operatingHours.length === 0) return;
     setExportingCharts(true);
-
-    setTimeout(() => {
+    try {
       const startStamp = chartStartDateTime ? chartStartDateTime.replace(':', '-') : 'start';
       const endStamp = chartEndDateTime ? chartEndDateTime.replace(':', '-') : 'end';
-      const lines: string[] = [
-        `${isAr ? 'الفترة الزمنية' : 'Time Period'},${escapeCsvCell(chartPeriodDisplayLabel)}`,
-        `${isAr ? 'من' : 'From'},${escapeCsvCell(chartStartDateTime || (isAr ? 'البداية' : 'Start'))}`,
-        `${isAr ? 'إلى' : 'To'},${escapeCsvCell(chartEndDateTime || (isAr ? 'النهاية' : 'End'))}`,
-        `${isAr ? 'مجموعة المركبات' : 'Vehicle Group'},${escapeCsvCell(chartGroup === 'all' ? t.common.allGroups : translateFleetGroup(chartGroup, lang))}`,
-        `${isAr ? 'المركبة المحددة' : 'Selected Vehicle'},${escapeCsvCell(chartVehicle === 'all' ? t.common.allVehicles : chartVehicle)}`,
-        `${t.common.activeVehicles},${escapeCsvCell(chartMetricsTotals.activeVehiclesLabel)}`,
-        '',
-        isAr
-          ? 'التاريخ/الوقت,ساعات التشغيل,المسافة المقطوعة (كم),إجمالي الوقود المستهلك (لتر),معدل الوقود (كم/لتر),معدل الوقود (لتر/100كم),عدد عمليات التزود,إجمالي الوقود المُزوَّد (لتر)'
-          : 'Date/Time,Operating Hours,Distance Traveled (km),Total Fuel Consumed (Ltr),Fuel Rate (km/L),Fuel Rate (L/100km),Refueling Count,Total Refueled (Ltr)',
-      ];
+      const columns = isAr
+        ? [
+            'التاريخ / الوقت',
+            'ساعات التشغيل',
+            'المسافة (كم)',
+            'الوقود المستهلك (لتر)',
+            'معدل الوقود (كم/لتر)',
+            'معدل الوقود (لتر/100كم)',
+            'عمليات التزود',
+            'الوقود المُزوَّد (لتر)',
+          ]
+        : [
+            'Date / Time',
+            'Operating Hours',
+            'Distance (km)',
+            'Fuel Consumed (L)',
+            'Fuel Rate (km/L)',
+            'Fuel Rate (L/100km)',
+            'Refuels',
+            'Total Refueled (L)',
+          ];
 
-      chartTrendSeries.operatingHours.forEach((pt, idx) => {
-        lines.push(
-          [
-            escapeCsvCell(pt.date),
-            pt.value,
-            chartTrendSeries.distanceTraveled[idx]?.value ?? 0,
-            chartTrendSeries.totalFuelConsumed[idx]?.value ?? 0,
-            chartTrendSeries.fuelRateKmPerL[idx]?.value ?? 0,
-            chartTrendSeries.fuelRateLPer100km[idx]?.value ?? 0,
-            chartTrendSeries.refuelCount[idx]?.value ?? 0,
-            chartTrendSeries.totalRefueledLiters[idx]?.value ?? 0,
-          ].join(',')
-        );
+      const rows = chartTrendSeries.operatingHours.map((pt, idx) => [
+        pt.date,
+        pt.value,
+        chartTrendSeries.distanceTraveled[idx]?.value ?? 0,
+        chartTrendSeries.totalFuelConsumed[idx]?.value ?? 0,
+        chartTrendSeries.fuelRateKmPerL[idx]?.value ?? 0,
+        chartTrendSeries.fuelRateLPer100km[idx]?.value ?? 0,
+        chartTrendSeries.refuelCount[idx]?.value ?? 0,
+        chartTrendSeries.totalRefueledLiters[idx]?.value ?? 0,
+      ]);
+
+      await exportFormattedReport(format, {
+        title: t.nav.fuelConsumptionReport,
+        sectionKind: 'figures',
+        filenameBase: `fuel-consumption-figures-${startStamp}_to_${endStamp}`,
+        lang,
+        metadata: [
+          { label: isAr ? 'الفترة الزمنية' : 'Time Period', value: chartPeriodDisplayLabel },
+          {
+            label: isAr ? 'مجموعة المركبات' : 'Vehicle Group',
+            value: chartGroup === 'all' ? t.common.allGroups : translateFleetGroup(chartGroup, lang),
+          },
+          {
+            label: isAr ? 'المركبة المحددة' : 'Vehicle',
+            value: chartVehicle === 'all' ? t.common.allVehicles : chartVehicle,
+          },
+          { label: t.common.activeVehicles.replace(/:$/, ''), value: chartMetricsTotals.activeVehiclesLabel },
+        ],
+        columns,
+        rows,
+        anchorEl,
       });
 
-      downloadCsv(`fuel-consumption-figures-${startStamp}_to_${endStamp}.csv`, lines);
-
+      setExportedChartsFormat(format);
+      toast.success(
+        format === 'pdf'
+          ? t.common.exportPdfToast
+          : format === 'excel'
+            ? t.common.exportExcelToast
+            : t.common.exportCsvToast
+      );
+      setTimeout(() => setExportedChartsFormat(null), 2500);
+    } catch {
+      toast.error(t.common.exportErrorToast);
+    } finally {
       setExportingCharts(false);
-      setExportedChartsRecently(true);
-      toast.success(t.common.exportCsvToast);
-      setTimeout(() => setExportedChartsRecently(false), 2500);
-    }, 300);
+    }
   };
 
-  const handleExportTableReport = () => {
+  const handleExportTableReport = async (format: ExportFormat, anchorEl?: HTMLElement | null) => {
     if (tableRows.length === 0) return;
     setExportingTable(true);
-
-    setTimeout(() => {
+    try {
       const startStamp = tableStartDateTime ? tableStartDateTime.replace(':', '-') : 'start';
       const endStamp = tableEndDateTime ? tableEndDateTime.replace(':', '-') : 'end';
-      const lines: string[] = [
-        `${isAr ? 'الفترة الزمنية' : 'Time Period'},${escapeCsvCell(tablePeriodDisplayLabel)}`,
-        `${isAr ? 'من' : 'From'},${escapeCsvCell(tableStartDateTime || (isAr ? 'البداية' : 'Start'))}`,
-        `${isAr ? 'إلى' : 'To'},${escapeCsvCell(tableEndDateTime || (isAr ? 'النهاية' : 'End'))}`,
-        `${isAr ? 'مجموعة المركبات' : 'Vehicle Group'},${escapeCsvCell(tableGroup === 'all' ? t.common.allGroups : translateFleetGroup(tableGroup, lang))}`,
-        `${isAr ? 'المركبة المحددة' : 'Selected Vehicle'},${escapeCsvCell(tableVehicle === 'all' ? t.common.allVehicles : tableVehicle)}`,
-        `${t.common.activeVehicles},${escapeCsvCell(tableActiveVehiclesLabel)}`,
-        '',
-        isAr
-          ? 'رقم المركبة,مجموعة الأسطول,ساعات التشغيل,المسافة (كم),إجمالي الوقود المستهلك (لتر),معدل الوقود (كم/لتر),معدل الوقود (لتر/100كم),عدد عمليات التزود,إجمالي الوقود المُزوَّد (لتر)'
-          : 'Vehicle No.,Fleet Group,Operating Hours,Distance (km),Total Fuel Consumed (Ltr),Fuel Rate (km/L),Fuel Rate (L/100km),Refueling Count,Total Refueled (Ltr)',
-      ];
+      const columns = isAr
+        ? [
+            'رقم المركبة',
+            'مجموعة الأسطول',
+            'ساعات التشغيل',
+            'المسافة (كم)',
+            'الوقود المستهلك (لتر)',
+            'معدل الوقود (كم/لتر)',
+            'معدل الوقود (لتر/100كم)',
+            'عمليات التزود',
+            'الوقود المُزوَّد (لتر)',
+          ]
+        : [
+            'Vehicle No.',
+            'Fleet Group',
+            'Operating Hours',
+            'Distance (km)',
+            'Fuel Consumed (L)',
+            'Fuel Rate (km/L)',
+            'Fuel Rate (L/100km)',
+            'Refuels',
+            'Total Refueled (L)',
+          ];
 
-      tableRows.forEach((row) => {
-        lines.push(
-          [
-            escapeCsvCell(row.vehicleNo),
-            escapeCsvCell(translateFleetGroup(row.fleetGroup, lang)),
-            row.operatingHours,
-            row.distance,
-            row.fuel.toFixed(1),
-            row.efficiency.toFixed(2),
-            row.consumptionPer100km.toFixed(2),
-            row.refuelCount,
-            row.totalRefueledLiters.toFixed(1),
-          ].join(',')
-        );
+      const rows = tableRows.map((row) => [
+        row.vehicleNo,
+        translateFleetGroup(row.fleetGroup, lang),
+        row.operatingHours,
+        row.distance,
+        Number(row.fuel.toFixed(1)),
+        Number(row.efficiency.toFixed(2)),
+        Number(row.consumptionPer100km.toFixed(2)),
+        row.refuelCount,
+        Number(row.totalRefueledLiters.toFixed(1)),
+      ]);
+
+      await exportFormattedReport(format, {
+        title: t.nav.fuelConsumptionReport,
+        sectionKind: 'table',
+        filenameBase: `fuel-consumption-table-${startStamp}_to_${endStamp}`,
+        lang,
+        metadata: [
+          { label: isAr ? 'الفترة الزمنية' : 'Time Period', value: tablePeriodDisplayLabel },
+          {
+            label: isAr ? 'مجموعة المركبات' : 'Vehicle Group',
+            value: tableGroup === 'all' ? t.common.allGroups : translateFleetGroup(tableGroup, lang),
+          },
+          {
+            label: isAr ? 'المركبة المحددة' : 'Vehicle',
+            value: tableVehicle === 'all' ? t.common.allVehicles : tableVehicle,
+          },
+          { label: t.common.activeVehicles.replace(/:$/, ''), value: tableActiveVehiclesLabel },
+        ],
+        columns,
+        rows,
+        rawRecords: tableRows,
+        anchorEl,
       });
 
-      downloadCsv(`fuel-consumption-table-${startStamp}_to_${endStamp}.csv`, lines);
-
+      setExportedTableFormat(format);
+      toast.success(
+        format === 'pdf'
+          ? t.common.exportPdfToast
+          : format === 'excel'
+            ? t.common.exportExcelToast
+            : t.common.exportCsvToast
+      );
+      setTimeout(() => setExportedTableFormat(null), 2500);
+    } catch {
+      toast.error(t.common.exportErrorToast);
+    } finally {
       setExportingTable(false);
-      setExportedTableRecently(true);
-      toast.success(t.common.exportCsvToast);
-      setTimeout(() => setExportedTableRecently(false), 2500);
-    }, 300);
+    }
   };
 
   const hasActiveCardScope = cardGroup !== 'all' || cardVehicle !== 'all';
@@ -1147,7 +1246,7 @@ export function MovingFuelView() {
   return (
     <div className="space-y-8">
       {/* ================= Section 1: Standalone Summary Cards ================= */}
-      <div className="space-y-4">
+      <div data-export-section="cards" className="space-y-4">
         <ReportControlBar
           ariaLabel={isAr ? 'عناصر تحكم بطاقات الملخص' : 'Summary cards controls'}
           sectionLabel={isAr ? 'عناصر تحكم بطاقات الملخص' : 'Summary Cards Controls'}
@@ -1167,10 +1266,9 @@ export function MovingFuelView() {
           resetLabel={t.common.reset}
           onExport={handleExportCardsReport}
           exporting={exportingCards}
-          exportedRecently={exportedCardsRecently}
+          exportedFormat={exportedCardsFormat}
           exportDisabled={cardsLoading || !cardData}
           exportLabel={t.common.exportReport}
-          exportedLabel={t.common.reportExported}
         />
 
         {cardsLoading ? (
@@ -1300,7 +1398,7 @@ export function MovingFuelView() {
       </div>
 
       {/* ================= Section 2: Standalone Trend Figures ================= */}
-      <div className="space-y-4">
+      <div data-export-section="figures" className="space-y-4">
         <ReportControlBar
           ariaLabel={isAr ? 'عناصر تحكم الرسوم البيانية للاتجاهات' : 'Trend figures controls'}
           sectionLabel={isAr ? 'عناصر تحكم الرسوم البيانية للاتجاهات' : 'Trend Figures Controls'}
@@ -1320,12 +1418,11 @@ export function MovingFuelView() {
           resetLabel={t.common.reset}
           onExport={handleExportChartsReport}
           exporting={exportingCharts}
-          exportedRecently={exportedChartsRecently}
+          exportedFormat={exportedChartsFormat}
           exportDisabled={
             chartsLoading || !chartData || chartTrendSeries.operatingHours.length === 0
           }
           exportLabel={t.common.exportReport}
-          exportedLabel={t.common.reportExported}
         />
 
         {chartsError ? (
@@ -1413,7 +1510,7 @@ export function MovingFuelView() {
       </div>
 
       {/* ================= Section 3: Standalone Vehicle Breakdown Table ================= */}
-      <div className="space-y-4">
+      <div data-export-section="table" className="space-y-4">
         <ReportControlBar
           ariaLabel={isAr ? 'عناصر تحكم جدول المركبات' : 'Vehicle table controls'}
           sectionLabel={isAr ? 'عناصر تحكم جدول المركبات' : 'Vehicle Table Controls'}
@@ -1433,10 +1530,9 @@ export function MovingFuelView() {
           resetLabel={t.common.reset}
           onExport={handleExportTableReport}
           exporting={exportingTable}
-          exportedRecently={exportedTableRecently}
+          exportedFormat={exportedTableFormat}
           exportDisabled={tableLoading || tableRows.length === 0}
           exportLabel={t.common.exportReport}
-          exportedLabel={t.common.reportExported}
         />
 
         {tableError ? (

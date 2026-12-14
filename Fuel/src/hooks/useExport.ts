@@ -3,9 +3,16 @@
 import { useCallback, useState } from 'react';
 import { toast } from '@/components/ui/Toast';
 import { DICTIONARY } from '@/lib/i18n';
-import { TODAY } from '@/lib/liveDefaults';
+import {
+  exportFormattedReport,
+  inferReportTitleFromContext,
+  inferSectionKindFromFilename,
+  type ExportFormat,
+  type ExportMetaItem,
+  type ExportMetricCard,
+  type ExportSectionKind,
+} from '@/lib/reportExporter';
 import { useAppStore } from '@/store/useAppStore';
-import { useSettingsStore } from '@/store/useSettingsStore';
 
 export interface ExportColumn<T> {
   key: keyof T;
@@ -13,95 +20,118 @@ export interface ExportColumn<T> {
   format?: (value: T[keyof T], row: T) => string | number;
 }
 
+export interface UseExportOptions {
+  reportTitle?: string;
+  subtitle?: string;
+  sectionKind?: ExportSectionKind;
+  metadata?: ExportMetaItem[];
+  cards?: ExportMetricCard[];
+}
+
 export interface UseExportResult {
-  exportCSV: () => void;
-  exportJSON: () => void;
+  exportByFormat: (format: ExportFormat, anchorEl?: HTMLElement | null) => Promise<void>;
+  exportPDF: (anchorEl?: HTMLElement | null) => Promise<void>;
+  exportExcel: (anchorEl?: HTMLElement | null) => Promise<void>;
+  exportCSV: (anchorEl?: HTMLElement | null) => Promise<void>;
+  exportJSON: (anchorEl?: HTMLElement | null) => Promise<void>;
   exporting: boolean;
-  exportedFormat: 'csv' | 'json' | null;
-}
-
-function escapeCsvValue(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  const str = Array.isArray(value) ? value.join(' | ') : String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
-function triggerDownload(content: string, filename: string, mimeType: string): void {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  exportedFormat: ExportFormat | null;
 }
 
 /**
- * Generates client-side CSV and JSON downloads from tabular state data.
+ * Generates clean, bilingual (EN LTR / AR RTL), auto-fitted PDF, Excel, CSV, and JSON reports.
  */
 export function useExport<T extends object>(
   data: T[],
   filename: string,
-  columns: ExportColumn<T>[]
+  columns: ExportColumn<T>[],
+  options?: UseExportOptions
 ): UseExportResult {
   const [exporting, setExporting] = useState(false);
-  const [exportedFormat, setExportedFormat] = useState<'csv' | 'json' | null>(null);
+  const [exportedFormat, setExportedFormat] = useState<ExportFormat | null>(null);
 
-  const exportCSV = useCallback(() => {
-    if (data.length === 0) return;
-    setExporting(true);
+  const exportByFormat = useCallback(
+    async (format: ExportFormat, anchorEl?: HTMLElement | null) => {
+      if (data.length === 0 && (!options?.cards || options.cards.length === 0)) return;
+      setExporting(true);
 
-    setTimeout(() => {
-      const headerRow = columns.map((col) => escapeCsvValue(col.header)).join(',');
-      const dataRows = data.map((row) =>
-        columns
-          .map((col) => {
+      const currentLang = useAppStore.getState().language;
+      const dict = DICTIONARY[currentLang].common;
+
+      try {
+        const headers = columns.map((col) => col.header);
+        const rows = data.map((row) =>
+          columns.map((col) => {
             const raw = row[col.key];
             const formatted = col.format ? col.format(raw, row) : raw;
-            return escapeCsvValue(formatted);
+            if (formatted === null || formatted === undefined) return '';
+            if (Array.isArray(formatted)) return formatted.join(' | ');
+            if (typeof formatted === 'number') return formatted;
+            return String(formatted);
           })
-          .join(',')
-      );
+        );
 
-      const { csvIncludeBom, includeDateInFilename } = useSettingsStore.getState();
-      const body = [headerRow, ...dataRows].join('\n');
-      const csvContent = csvIncludeBom ? `\uFEFF${body}` : body;
-      const base = filename.replace(/\.csv$/i, '');
-      const datedBase = includeDateInFilename && !base.includes(TODAY) ? `${base}-${TODAY}` : base;
-      const normalizedName = `${datedBase}.csv`;
-      triggerDownload(csvContent, normalizedName, 'text/csv;charset=utf-8;');
+        const title =
+          options?.reportTitle || inferReportTitleFromContext(filename, currentLang);
+        const sectionKind =
+          options?.sectionKind || inferSectionKindFromFilename(filename);
 
-      setExporting(false);
-      setExportedFormat('csv');
-      const currentLang = useAppStore.getState().language;
-      toast.success(DICTIONARY[currentLang].common.exportCsvToast);
-      setTimeout(() => setExportedFormat(null), 2500);
-    }, 300);
-  }, [data, filename, columns]);
+        await exportFormattedReport(format, {
+          title,
+          subtitle: options?.subtitle,
+          sectionKind,
+          filenameBase: filename,
+          lang: currentLang,
+          metadata: options?.metadata,
+          cards: options?.cards,
+          columns: headers,
+          rows,
+          rawRecords: data,
+          anchorEl: anchorEl ?? null,
+        });
 
-  const exportJSON = useCallback(() => {
-    if (data.length === 0) return;
-    setExporting(true);
+        setExportedFormat(format);
+        if (format === 'pdf') toast.success(dict.exportPdfToast);
+        else if (format === 'excel') toast.success(dict.exportExcelToast);
+        else if (format === 'json') toast.success(dict.exportJsonToast);
+        else toast.success(dict.exportCsvToast);
+        setTimeout(() => setExportedFormat(null), 2500);
+      } catch {
+        toast.error(dict.exportErrorToast);
+      } finally {
+        setExporting(false);
+      }
+    },
+    [data, filename, columns, options]
+  );
 
-    setTimeout(() => {
-      const { includeDateInFilename } = useSettingsStore.getState();
-      const jsonContent = JSON.stringify(data, null, 2);
-      const baseName = filename.replace(/\.(csv|json)$/i, '');
-      const datedBase = includeDateInFilename && !baseName.includes(TODAY) ? `${baseName}-${TODAY}` : baseName;
-      triggerDownload(jsonContent, `${datedBase}.json`, 'application/json;charset=utf-8;');
+  const exportPDF = useCallback(
+    (anchorEl?: HTMLElement | null) => exportByFormat('pdf', anchorEl),
+    [exportByFormat]
+  );
 
-      setExporting(false);
-      setExportedFormat('json');
-      const currentLang = useAppStore.getState().language;
-      toast.success(DICTIONARY[currentLang].common.exportJsonToast);
-      setTimeout(() => setExportedFormat(null), 2500);
-    }, 300);
-  }, [data, filename]);
+  const exportExcel = useCallback(
+    (anchorEl?: HTMLElement | null) => exportByFormat('excel', anchorEl),
+    [exportByFormat]
+  );
 
-  return { exportCSV, exportJSON, exporting, exportedFormat };
+  const exportCSV = useCallback(
+    (anchorEl?: HTMLElement | null) => exportByFormat('csv', anchorEl),
+    [exportByFormat]
+  );
+
+  const exportJSON = useCallback(
+    (anchorEl?: HTMLElement | null) => exportByFormat('json', anchorEl),
+    [exportByFormat]
+  );
+
+  return {
+    exportByFormat,
+    exportPDF,
+    exportExcel,
+    exportCSV,
+    exportJSON,
+    exporting,
+    exportedFormat,
+  };
 }

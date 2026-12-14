@@ -5,8 +5,6 @@ import { addMinutes, differenceInMinutes, format, isValid, parseISO } from 'date
 import {
   AlertTriangle,
   CalendarClock,
-  Check,
-  Download,
   Droplets,
   Fuel,
   Gauge,
@@ -25,6 +23,7 @@ import {
   DataTable,
   DateTimePeriodPicker,
   ErrorState,
+  ExportReportButton,
   Input,
   Pagination,
   Select,
@@ -37,6 +36,7 @@ import {
 } from '@/components/ui';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { useExport, type ExportColumn } from '@/hooks/useExport';
+import type { ExportFormat } from '@/lib/reportExporter';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import {
   translateFleetGroup,
@@ -303,13 +303,12 @@ interface CostFilterExportBarProps {
   vehicleOptions: SelectOption[];
   hasActiveFilters: boolean;
   onReset: () => void;
-  onExportCSV: () => void;
+  onExport: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting: boolean;
-  exportedFormat: 'csv' | 'json' | null;
+  exportedFormat: ExportFormat | null;
   exportDisabled: boolean;
   isAr: boolean;
   resetLabel: string;
-  reportExportedLabel: string;
 }
 
 function CostFilterExportBar({
@@ -326,13 +325,12 @@ function CostFilterExportBar({
   vehicleOptions,
   hasActiveFilters,
   onReset,
-  onExportCSV,
+  onExport,
   exporting,
   exportedFormat,
   exportDisabled,
   isAr,
   resetLabel,
-  reportExportedLabel,
 }: CostFilterExportBarProps) {
   return (
     <section
@@ -381,25 +379,12 @@ function CostFilterExportBar({
           ) : null}
         </div>
 
-        <Button
-          variant="primary"
-          loading={exporting}
+        <ExportReportButton
+          onExport={onExport}
+          exporting={exporting}
+          exportedFormat={exportedFormat}
           disabled={exportDisabled}
-          onClick={onExportCSV}
-          leftIcon={
-            exportedFormat === 'csv' ? (
-              <Check className="h-4 w-4" />
-            ) : (
-              <Download className="h-4 w-4" />
-            )
-          }
-        >
-          {exportedFormat === 'csv'
-            ? reportExportedLabel
-            : isAr
-              ? 'تصدير تقرير التكاليف'
-              : 'Export Cost Report'}
-        </Button>
+        />
       </div>
     </section>
   );
@@ -699,22 +684,25 @@ export function CostAnalysisView() {
   const cardStamp = cardStartDateTime ? cardStartDateTime.replace(':', '-') : 'period';
   const cardsExport = useExport(
     cardScopedVehicles,
-    `fuel-cost-cards-${cardStamp}.csv`,
-    exportColumns
+    `fuel-cost-cards-${cardStamp}`,
+    exportColumns,
+    { reportTitle: t.nav.costAnalysis, sectionKind: 'cards' }
   );
 
   const figureStamp = figureStartDateTime ? figureStartDateTime.replace(':', '-') : 'period';
   const figuresExport = useExport(
     figureScopedVehicles,
-    `fuel-cost-figures-${figureStamp}.csv`,
-    exportColumns
+    `fuel-cost-figures-${figureStamp}`,
+    exportColumns,
+    { reportTitle: t.nav.costAnalysis, sectionKind: 'figures' }
   );
 
   const tableStamp = tableStartDateTime ? tableStartDateTime.replace(':', '-') : 'period';
   const tableExport = useExport(
     tableRows,
-    `fuel-cost-analysis-${tableStamp}.csv`,
-    exportColumns
+    `fuel-cost-analysis-${tableStamp}`,
+    exportColumns,
+    { reportTitle: t.nav.costAnalysis, sectionKind: 'table' }
   );
 
   // ---- Handlers ----
@@ -941,7 +929,7 @@ export function CostAnalysisView() {
   return (
     <div className="space-y-8">
       {/* ================= Section 1: Summary Financial KPI Cards + Independent Controls ================= */}
-      <div className="space-y-4">
+      <div className="space-y-4" data-export-section="cards">
         <CostFilterExportBar
           sectionLabel={isAr ? 'عناصر تحكم بطاقات الملخص' : 'Summary Cards Controls'}
           ariaLabel={
@@ -963,13 +951,12 @@ export function CostAnalysisView() {
           vehicleOptions={cardVehicleOptions}
           hasActiveFilters={hasActiveCardFilters}
           onReset={handleResetCardFilters}
-          onExportCSV={cardsExport.exportCSV}
+          onExport={cardsExport.exportByFormat}
           exporting={cardsExport.exporting}
           exportedFormat={cardsExport.exportedFormat}
           exportDisabled={loading || cardScopedVehicles.length === 0}
           isAr={isAr}
           resetLabel={t.common.reset}
-          reportExportedLabel={t.common.reportExported}
         />
 
         {loading ? (
@@ -1153,7 +1140,7 @@ export function CostAnalysisView() {
       </div>
 
       {/* ================= Section 2: Cost Analysis Trend Figures + Independent Controls ================= */}
-      <div className="space-y-4">
+      <div className="space-y-4" data-export-section="figures">
         <CostFilterExportBar
           sectionLabel={isAr ? 'عناصر تحكم الرسوم البيانية' : 'Figures Controls'}
           ariaLabel={
@@ -1175,13 +1162,12 @@ export function CostAnalysisView() {
           vehicleOptions={figureVehicleOptions}
           hasActiveFilters={hasActiveFigureFilters}
           onReset={handleResetFigureFilters}
-          onExportCSV={figuresExport.exportCSV}
+          onExport={figuresExport.exportByFormat}
           exporting={figuresExport.exporting}
           exportedFormat={figuresExport.exportedFormat}
           exportDisabled={figureFetch.loading || figureScopedVehicles.length === 0}
           isAr={isAr}
           resetLabel={t.common.reset}
-          reportExportedLabel={t.common.reportExported}
         />
 
         <section
@@ -1242,7 +1228,7 @@ export function CostAnalysisView() {
       </div>
 
       {/* ================= Section 3: Cost Efficiency Table + Independent Controls ================= */}
-      <div className="space-y-4">
+      <div className="space-y-4" data-export-section="table">
         <CostFilterExportBar
           sectionLabel={isAr ? 'عناصر تحكم جدول كفاءة التكلفة' : 'Table Controls'}
           ariaLabel={
@@ -1264,13 +1250,12 @@ export function CostAnalysisView() {
           vehicleOptions={tableVehicleOptions}
           hasActiveFilters={hasActiveTableFilters}
           onReset={handleResetTableFilters}
-          onExportCSV={tableExport.exportCSV}
+          onExport={tableExport.exportByFormat}
           exporting={tableExport.exporting}
           exportedFormat={tableExport.exportedFormat}
           exportDisabled={tableFetch.loading || tableRows.length === 0}
           isAr={isAr}
           resetLabel={t.common.reset}
-          reportExportedLabel={t.common.reportExported}
         />
 
         <Card noPadding>

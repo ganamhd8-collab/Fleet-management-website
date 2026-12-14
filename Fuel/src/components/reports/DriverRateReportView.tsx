@@ -5,9 +5,6 @@ import { differenceInMinutes, isValid, parseISO } from 'date-fns';
 import {
   Award,
   Banknote,
-  Check,
-  Download,
-  FileJson,
   Fuel,
   Gauge,
   RotateCcw,
@@ -38,6 +35,7 @@ import {
   DataTable,
   DateTimePeriodPicker,
   ErrorState,
+  ExportReportButton,
   Input,
   Pagination,
   Select,
@@ -50,6 +48,7 @@ import {
 import { useExport, type ExportColumn } from '@/hooks/useExport';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import { translateFleetGroup, translateGroupOption, type Language } from '@/lib/i18n';
+import type { ExportFormat } from '@/lib/reportExporter';
 import { cn, formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { DriverRateRow } from '@/types';
@@ -524,16 +523,12 @@ interface DriverRateFilterExportBarProps {
   onSearchChange: (value: string) => void;
   hasActiveFilters: boolean;
   onReset: () => void;
-  onExportJSON: () => void;
-  onExportCSV: () => void;
+  onExport: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting: boolean;
-  exportedFormat: 'csv' | 'json' | null;
+  exportedFormat: ExportFormat | null;
   exportDisabled: boolean;
   isAr: boolean;
   resetLabel: string;
-  jsonSavedLabel: string;
-  exportedCsvLabel: string;
-  exportReportLabel: string;
 }
 
 function DriverRateFilterExportBar({
@@ -549,16 +544,12 @@ function DriverRateFilterExportBar({
   onSearchChange,
   hasActiveFilters,
   onReset,
-  onExportJSON,
-  onExportCSV,
+  onExport,
   exporting,
   exportedFormat,
   exportDisabled,
   isAr,
   resetLabel,
-  jsonSavedLabel,
-  exportedCsvLabel,
-  exportReportLabel,
 }: DriverRateFilterExportBarProps) {
   return (
     <section
@@ -617,38 +608,14 @@ function DriverRateFilterExportBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={exportDisabled || exporting}
-            onClick={onExportJSON}
-            leftIcon={
-              exportedFormat === 'json' ? (
-                <Check className="h-4 w-4 text-success-dark" />
-              ) : (
-                <FileJson className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'json' ? jsonSavedLabel : 'JSON'}
-          </Button>
-
-          <Button
-            variant="primary"
-            size="md"
-            loading={exporting}
+          <ExportReportButton
+            onExport={onExport}
+            exporting={exporting}
+            exportedFormat={exportedFormat}
             disabled={exportDisabled}
-            onClick={onExportCSV}
-            leftIcon={
-              exportedFormat === 'csv' ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'csv' ? exportedCsvLabel : exportReportLabel}
-          </Button>
+            size="md"
+            showJson
+          />
         </div>
       </div>
     </section>
@@ -838,24 +805,27 @@ export function DriverRateReportView() {
   const cardGroupSlug = cardGroup.toLowerCase().replace(/\s+/g, '-');
   const cardsExport = useExport(
     cardRankedDrivers,
-    `driver-rate-cards-${cardGroupSlug}-${cardStamp}.csv`,
-    exportColumns
+    `driver-rate-cards-${cardGroupSlug}-${cardStamp}`,
+    exportColumns,
+    { reportTitle: t.nav.driverRateReport, sectionKind: 'cards' }
   );
 
   const figureStamp = figureStartDateTime ? figureStartDateTime.replace(':', '-') : 'period';
   const figureGroupSlug = figureGroup.toLowerCase().replace(/\s+/g, '-');
   const figuresExport = useExport(
     figureRankedDrivers,
-    `driver-rate-figures-${figureGroupSlug}-${figureStamp}.csv`,
-    exportColumns
+    `driver-rate-figures-${figureGroupSlug}-${figureStamp}`,
+    exportColumns,
+    { reportTitle: t.nav.driverRateReport, sectionKind: 'figures' }
   );
 
   const tableStamp = tableStartDateTime ? tableStartDateTime.replace(':', '-') : 'period';
   const tableGroupSlug = tableGroup.toLowerCase().replace(/\s+/g, '-');
   const tableExport = useExport(
     tableRankedDrivers,
-    `driver-rate-report-${tableGroupSlug}-${tableStamp}.csv`,
-    exportColumns
+    `driver-rate-report-${tableGroupSlug}-${tableStamp}`,
+    exportColumns,
+    { reportTitle: t.nav.driverRateReport, sectionKind: 'table' }
   );
 
   // ---- Reset & Active Flags ----
@@ -1067,7 +1037,7 @@ export function DriverRateReportView() {
       ) : (
         <>
           {/* ================= Section 1: Summary Highlight Cards + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="cards">
             <DriverRateFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم بطاقات الملخص' : 'Summary Cards Controls'}
               ariaLabel={
@@ -1088,16 +1058,12 @@ export function DriverRateReportView() {
               onSearchChange={setCardSearch}
               hasActiveFilters={hasActiveCardFilters}
               onReset={handleResetCardFilters}
-              onExportJSON={cardsExport.exportJSON}
-              onExportCSV={cardsExport.exportCSV}
+              onExport={cardsExport.exportByFormat}
               exporting={cardsExport.exporting}
               exportedFormat={cardsExport.exportedFormat}
               exportDisabled={cardRankedDrivers.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             {!cardSummary.bestDriver || !cardSummary.worstDriver ? (
@@ -1140,7 +1106,7 @@ export function DriverRateReportView() {
           </div>
 
           {/* ================= Section 2: Figures / Visual Charts + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="figures">
             <DriverRateFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم الرسوم البيانية' : 'Figures Controls'}
               ariaLabel={
@@ -1161,16 +1127,12 @@ export function DriverRateReportView() {
               onSearchChange={setFigureSearch}
               hasActiveFilters={hasActiveFigureFilters}
               onReset={handleResetFigureFilters}
-              onExportJSON={figuresExport.exportJSON}
-              onExportCSV={figuresExport.exportCSV}
+              onExport={figuresExport.exportByFormat}
               exporting={figuresExport.exporting}
               exportedFormat={figuresExport.exportedFormat}
               exportDisabled={figureRankedDrivers.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             {figureRankedDrivers.length === 0 ? (
@@ -1424,7 +1386,7 @@ export function DriverRateReportView() {
           </div>
 
           {/* ================= Section 3: Driver Ranking Table + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="table">
             <DriverRateFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم جدول ترتيب السائقين' : 'Table Controls'}
               ariaLabel={
@@ -1445,16 +1407,12 @@ export function DriverRateReportView() {
               onSearchChange={setTableSearch}
               hasActiveFilters={hasActiveTableFilters}
               onReset={handleResetTableFilters}
-              onExportJSON={tableExport.exportJSON}
-              onExportCSV={tableExport.exportCSV}
+              onExport={tableExport.exportByFormat}
               exporting={tableExport.exporting}
               exportedFormat={tableExport.exportedFormat}
               exportDisabled={tableRankedDrivers.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             <Card noPadding>

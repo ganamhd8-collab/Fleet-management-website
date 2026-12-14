@@ -7,13 +7,10 @@ import {
   ArrowRight,
   Banknote,
   Bell,
-  Check,
   CheckCircle2,
   Clock,
-  Download,
   Droplets,
   ExternalLink,
-  FileJson,
   Fuel,
   MapPin,
   Receipt,
@@ -30,6 +27,7 @@ import {
   DataTable,
   DateRangePicker,
   ErrorState,
+  ExportReportButton,
   Input,
   Pagination,
   Select,
@@ -48,6 +46,7 @@ import {
   translateGroupOption,
   type Language,
 } from '@/lib/i18n';
+import type { ExportFormat } from '@/lib/reportExporter';
 import { formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
@@ -147,16 +146,12 @@ interface RefuelFilterExportBarProps {
   onSearchChange: (value: string) => void;
   hasActiveFilters: boolean;
   onReset: () => void;
-  onExportJSON: () => void;
-  onExportCSV: () => void;
+  onExport: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting: boolean;
-  exportedFormat: 'csv' | 'json' | null;
+  exportedFormat: ExportFormat | null;
   exportDisabled: boolean;
   isAr: boolean;
   resetLabel: string;
-  jsonSavedLabel: string;
-  exportedCsvLabel: string;
-  exportReportLabel: string;
 }
 
 function RefuelFilterExportBar({
@@ -174,16 +169,12 @@ function RefuelFilterExportBar({
   onSearchChange,
   hasActiveFilters,
   onReset,
-  onExportJSON,
-  onExportCSV,
+  onExport,
   exporting,
   exportedFormat,
   exportDisabled,
   isAr,
   resetLabel,
-  jsonSavedLabel,
-  exportedCsvLabel,
-  exportReportLabel,
 }: RefuelFilterExportBarProps) {
   return (
     <section
@@ -245,38 +236,14 @@ function RefuelFilterExportBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={exportDisabled || exporting}
-            onClick={onExportJSON}
-            leftIcon={
-              exportedFormat === 'json' ? (
-                <Check className="h-4 w-4 text-success-dark" />
-              ) : (
-                <FileJson className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'json' ? jsonSavedLabel : 'JSON'}
-          </Button>
-
-          <Button
-            variant="primary"
-            size="md"
-            loading={exporting}
+          <ExportReportButton
+            onExport={onExport}
+            exporting={exporting}
+            exportedFormat={exportedFormat}
             disabled={exportDisabled}
-            onClick={onExportCSV}
-            leftIcon={
-              exportedFormat === 'csv' ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'csv' ? exportedCsvLabel : exportReportLabel}
-          </Button>
+            size="md"
+            showJson
+          />
         </div>
       </div>
     </section>
@@ -522,18 +489,21 @@ export function RefuelReportView() {
   // ---- Independent Exports ----
   const cardsExport = useExport(
     cardRows,
-    `refuel-cards-${cardDateRange.start}_to_${cardDateRange.end}.csv`,
-    exportColumns
+    `refuel-cards-${cardDateRange.start}_to_${cardDateRange.end}`,
+    exportColumns,
+    { reportTitle: t.nav.refuelReport, sectionKind: 'cards' }
   );
   const figuresExport = useExport(
     figureRows,
-    `refuel-figures-${figureDateRange.start}_to_${figureDateRange.end}.csv`,
-    exportColumns
+    `refuel-figures-${figureDateRange.start}_to_${figureDateRange.end}`,
+    exportColumns,
+    { reportTitle: t.nav.refuelReport, sectionKind: 'figures' }
   );
   const tableExport = useExport(
     tableRows,
-    `refuel-report-${tableDateRange.start}_to_${tableDateRange.end}.csv`,
-    exportColumns
+    `refuel-report-${tableDateRange.start}_to_${tableDateRange.end}`,
+    exportColumns,
+    { reportTitle: t.nav.refuelReport, sectionKind: 'table' }
   );
 
   // ---- Filter Handlers & Active Checks ----
@@ -848,7 +818,7 @@ export function RefuelReportView() {
       ) : (
         <>
           {/* ================= Section 1: Summary KPI Cards + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="cards">
             <RefuelFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم بطاقات الملخص' : 'Summary Cards Controls'}
               ariaLabel={
@@ -868,16 +838,12 @@ export function RefuelReportView() {
               onSearchChange={setCardSearch}
               hasActiveFilters={hasActiveCardFilters}
               onReset={handleResetCardFilters}
-              onExportJSON={cardsExport.exportJSON}
-              onExportCSV={cardsExport.exportCSV}
+              onExport={cardsExport.exportByFormat}
               exporting={cardsExport.exporting}
               exportedFormat={cardsExport.exportedFormat}
               exportDisabled={cardRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             <section
@@ -986,7 +952,7 @@ export function RefuelReportView() {
           </div>
 
           {/* ================= Section 2: Refuel Trend Figures + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="figures">
             <RefuelFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم الرسوم البيانية' : 'Figures Controls'}
               ariaLabel={
@@ -1006,16 +972,12 @@ export function RefuelReportView() {
               onSearchChange={setFigureSearch}
               hasActiveFilters={hasActiveFigureFilters}
               onReset={handleResetFigureFilters}
-              onExportJSON={figuresExport.exportJSON}
-              onExportCSV={figuresExport.exportCSV}
+              onExport={figuresExport.exportByFormat}
               exporting={figuresExport.exporting}
               exportedFormat={figuresExport.exportedFormat}
               exportDisabled={figureRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             <section
@@ -1064,7 +1026,7 @@ export function RefuelReportView() {
           </div>
 
           {/* ================= Section 3: Refuel Events Log Table + Independent Controls ================= */}
-          <div className="space-y-4">
+          <div className="space-y-4" data-export-section="table">
             <RefuelFilterExportBar
               sectionLabel={isAr ? 'عناصر تحكم جدول عمليات التزود' : 'Table Controls'}
               ariaLabel={
@@ -1084,16 +1046,12 @@ export function RefuelReportView() {
               onSearchChange={setTableSearch}
               hasActiveFilters={hasActiveTableFilters}
               onReset={handleResetTableFilters}
-              onExportJSON={tableExport.exportJSON}
-              onExportCSV={tableExport.exportCSV}
+              onExport={tableExport.exportByFormat}
               exporting={tableExport.exporting}
               exportedFormat={tableExport.exportedFormat}
               exportDisabled={tableRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
 
             {focusedRefuelId ? (

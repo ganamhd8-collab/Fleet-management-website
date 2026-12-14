@@ -5,8 +5,6 @@ import { format } from 'date-fns';
 import {
   Banknote,
   CalendarClock,
-  Check,
-  Download,
   Droplets,
   ExternalLink,
   Fuel,
@@ -22,7 +20,8 @@ import {
   Truck,
 } from 'lucide-react';
 import { useTranslation } from '@/components/providers/LanguageProvider';
-import { Badge, Button, ErrorState, Select, toast } from '@/components/ui';
+import { Badge, Button, ErrorState, ExportReportButton, Select, toast } from '@/components/ui';
+import { exportFormattedReport, type ExportFormat } from '@/lib/reportExporter';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import { LIVE_DATA, cairoTodayIso } from '@/lib/liveDefaults';
 import { isDemoMode } from '@/lib/demoMode';
@@ -87,14 +86,6 @@ function formatLiters(value: number): string {
   return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value)} Ltr`;
 }
 
-function escapeCsvCell(value: string | number): string {
-  const str = String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export function LiveMonitoringView() {
   const filters = useAppStore((s) => s.filters);
   const setVehicleGroup = useAppStore((s) => s.setVehicleGroup);
@@ -122,7 +113,7 @@ export function LiveMonitoringView() {
     [filters, liveDay]
   );
   const [exporting, setExporting] = useState(false);
-  const [exportedRecently, setExportedRecently] = useState(false);
+  const [exportedFormat, setExportedFormat] = useState<ExportFormat | null>(null);
 
   // Unified live monitoring workspace controls (command bar + summary cards + GPS map)
   const [mapReloadSignal, setMapReloadSignal] = useState(0);
@@ -352,56 +343,91 @@ export function LiveMonitoringView() {
     toast.info(t.common.dateTimeResetToast);
   };
 
-  const handleExportReport = () => {
+  const handleExportReport = async (format: ExportFormat, anchorEl?: HTMLElement | null) => {
     if (summaryGroups.length === 0) return;
     setExporting(true);
-    setTimeout(() => {
-      const isAr = lang === 'ar';
+    try {
+      const isArNow = lang === 'ar';
       const dateStamp = selectedDateTime ? selectedDateTime.replace(':', '-') : 'current';
-      const lines: string[] = [
-        `${isAr ? 'التاريخ والوقت' : 'Snapshot Date & Time'},${escapeCsvCell(selectedDateTime || (isAr ? 'الحالي' : 'Current'))}`,
-        `${isAr ? 'إجمالي المركبات النشطة' : 'Total Active Vehicles'},${activeVehiclesCount}`,
-        '',
-        isAr
-          ? 'الفئة,المؤشر,القيمة,نسبة التغيير (%),المقارنة'
-          : 'Category,Metric,Value,Change (%),Comparison',
-      ];
-      summaryGroups.forEach((group) => {
-        const groupTitle = isAr ? group.titleAr : group.titleEn;
-        group.metrics.forEach((metric) => {
-          const metricTitle = isAr ? metric.titleAr : metric.titleEn;
-          const displayVal = isAr
+      const cards = summaryGroups.flatMap((group) => {
+        const groupTitle = isArNow ? group.titleAr : group.titleEn;
+        return group.metrics.map((metric) => {
+          const metricTitle = isArNow ? metric.titleAr : metric.titleEn;
+          const displayVal = isArNow
             ? translateKpiValue(metric.id, metric.formattedValue, lang).replace(' hrs', ' ساعة')
             : metric.formattedValue;
-          lines.push(
-            [
-              escapeCsvCell(groupTitle),
-              escapeCsvCell(translateKpiTitle(metric.id, metricTitle, lang)),
-              escapeCsvCell(displayVal),
-              escapeCsvCell(`${metric.changePercent}%`),
-              escapeCsvCell(translateKpiSubtitle(metric.comparedTo, lang)),
-            ].join(',')
-          );
+          return {
+            label: `${groupTitle} · ${translateKpiTitle(metric.id, metricTitle, lang)}`,
+            value: displayVal,
+            subtitle: `${metric.changePercent > 0 ? '+' : ''}${metric.changePercent}% · ${translateKpiSubtitle(metric.comparedTo, lang)}`,
+          };
         });
       });
 
-      const blob = new Blob([`\uFEFF${lines.join('\n')}`], {
-        type: 'text/csv;charset=utf-8;',
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `live-monitoring-report-${dateStamp}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      const columns = isArNow
+        ? ['الفئة', 'المؤشر', 'القيمة', 'نسبة التغيير (%)', 'المقارنة']
+        : ['Category', 'Metric', 'Value', 'Change (%)', 'Comparison'];
 
+      const rows: Array<Array<string | number>> = [];
+      summaryGroups.forEach((group) => {
+        const groupTitle = isArNow ? group.titleAr : group.titleEn;
+        group.metrics.forEach((metric) => {
+          const metricTitle = isArNow ? metric.titleAr : metric.titleEn;
+          const displayVal = isArNow
+            ? translateKpiValue(metric.id, metric.formattedValue, lang).replace(' hrs', ' ساعة')
+            : metric.formattedValue;
+          rows.push([
+            groupTitle,
+            translateKpiTitle(metric.id, metricTitle, lang),
+            displayVal,
+            `${metric.changePercent > 0 ? '+' : ''}${metric.changePercent}%`,
+            translateKpiSubtitle(metric.comparedTo, lang),
+          ]);
+        });
+      });
+
+      await exportFormattedReport(format, {
+        title: t.nav.liveMonitoring,
+        sectionKind: 'cards',
+        filenameBase: `live-monitoring-report-${dateStamp}`,
+        lang,
+        metadata: [
+          {
+            label: isArNow ? 'التاريخ والوقت' : 'Snapshot Date & Time',
+            value: selectedDateTime ? selectedDateTime.replace('T', ' ') : isArNow ? 'الحالي' : 'Current',
+          },
+          {
+            label: isArNow ? 'مجموعة المركبات' : 'Vehicle Group',
+            value:
+              filters.vehicleGroup === 'all'
+                ? t.common.allVehicles
+                : translateFleetGroup(filters.vehicleGroup, lang),
+          },
+          {
+            label: isArNow ? 'المركبات النشطة' : 'Active Vehicles',
+            value: String(activeVehiclesCount),
+          },
+        ],
+        cards,
+        columns,
+        rows,
+        anchorEl,
+      });
+
+      setExportedFormat(format);
+      toast.success(
+        format === 'pdf'
+          ? t.common.exportPdfToast
+          : format === 'excel'
+            ? t.common.exportExcelToast
+            : t.liveMonitoring.exportSuccessToast
+      );
+      setTimeout(() => setExportedFormat(null), 2500);
+    } catch {
+      toast.error(t.common.exportErrorToast);
+    } finally {
       setExporting(false);
-      setExportedRecently(true);
-      toast.success(t.liveMonitoring.exportSuccessToast);
-      setTimeout(() => setExportedRecently(false), 2500);
-    }, 300);
+    }
   };
 
   const isAr = lang === 'ar';
@@ -559,22 +585,12 @@ export function LiveMonitoringView() {
             </button>
           </div>
 
-          <Button
-            variant="primary"
+          <ExportReportButton
+            onExport={handleExportReport}
+            exporting={exporting}
+            exportedFormat={exportedFormat}
             size="sm"
-            loading={exporting}
-            onClick={handleExportReport}
-            className="h-9 px-4"
-            leftIcon={
-              exportedRecently ? (
-                <Check className="h-3.5 w-3.5" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )
-            }
-          >
-            {exportedRecently ? t.common.reportExported : t.common.exportReport}
-          </Button>
+          />
         </div>
       </section>
 

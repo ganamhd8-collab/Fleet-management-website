@@ -14,21 +14,17 @@ import { FuelSummaryDonut } from './FuelSummaryDonut';
 import { KPIGrid } from './KPIGrid';
 import { VehicleSummaryTable } from './VehicleSummaryTable';
 import { TODAY } from '@/lib/liveDefaults';
-
-function escapeCsvCell(value: string | number): string {
-  const str = String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
+import { translateFleetGroup, translateKpiSubtitle, translateKpiTitle, translateKpiValue } from '@/lib/i18n';
+import { exportFormattedReport, type ExportFormat } from '@/lib/reportExporter';
+import { formatEgp } from '@/lib/utils';
 
 export function DashboardView() {
   const filters = useAppStore((s) => s.filters);
-  const { t } = useTranslation();
+  const { lang, t } = useTranslation();
+  const isAr = lang === 'ar';
 
   const [exporting, setExporting] = useState(false);
-  const [exportedRecently, setExportedRecently] = useState(false);
+  const [exportedFormat, setExportedFormat] = useState<ExportFormat | null>(null);
 
   const latestKpisRef = useRef<KPICardData[]>([]);
   const latestVehiclesRef = useRef<VehicleSummary[]>([]);
@@ -56,74 +52,88 @@ export function DashboardView() {
     latestAlertsRef.current = rows;
   }, []);
 
-  const handleExportReport = () => {
+  const handleExportReport = async (format: ExportFormat, anchorEl?: HTMLElement | null) => {
     setExporting(true);
-    setTimeout(() => {
-      const lines: string[] = [];
+    try {
+      const cards = latestKpisRef.current.map((kpi) => ({
+        label: translateKpiTitle(kpi.id, kpi.title, lang),
+        value: translateKpiValue(kpi.id, kpi.formattedValue, lang),
+        subtitle: `${kpi.changePercent > 0 ? '+' : ''}${kpi.changePercent}% · ${translateKpiSubtitle(kpi.comparedTo, lang)}`,
+      }));
 
-      lines.push('SECTION,Metric / Vehicle,Value 1,Value 2,Value 3,Value 4');
-      latestKpisRef.current.forEach((kpi) => {
-        lines.push(
-          [
-            'KPI',
-            escapeCsvCell(kpi.title),
-            escapeCsvCell(kpi.formattedValue),
-            escapeCsvCell(`${kpi.changePercent}%`),
-            escapeCsvCell(kpi.comparedTo),
-            '',
-          ].join(',')
-        );
-      });
+      const columns = isAr
+        ? ['القسم', 'المركبة / البيان', 'المسافة / التاريخ', 'الوقود / المتوقع', 'المعدل / الفعلي', 'التكلفة / الانحراف']
+        : ['Section', 'Vehicle / Item', 'Distance / Date', 'Fuel / Expected', 'Rate / Actual', 'Cost / Variance'];
 
+      const rows: Array<Array<string | number>> = [];
       latestVehiclesRef.current.forEach((v) => {
-        lines.push(
-          [
-            'Vehicle Summary',
-            escapeCsvCell(v.vehicleNo),
-            escapeCsvCell(`${v.distance} km`),
-            escapeCsvCell(`${v.fuel} Ltr`),
-            escapeCsvCell(`${v.avgMileage} km/l`),
-            escapeCsvCell(`INR ${v.fuelCost}`),
-          ].join(',')
-        );
+        rows.push([
+          isAr ? 'ملخص المركبة' : 'Vehicle Summary',
+          v.vehicleNo,
+          `${v.distance} ${t.common.km}`,
+          `${v.fuel} ${t.common.ltr}`,
+          `${v.avgMileage} ${t.common.kmPerL}`,
+          formatEgp(v.fuelCost, 0, lang),
+        ]);
       });
 
       latestAlertsRef.current.forEach((a) => {
-        lines.push(
-          [
-            'Abnormal Alert',
-            escapeCsvCell(a.vehicleNo),
-            escapeCsvCell(a.date),
-            escapeCsvCell(`Expected ${a.expected} km/l`),
-            escapeCsvCell(`Actual ${a.actual} km/l`),
-            escapeCsvCell(`${a.variance}%`),
-          ].join(',')
-        );
+        rows.push([
+          isAr ? 'تنبيه استهلاك غير طبيعي' : 'Abnormal Alert',
+          a.vehicleNo,
+          a.date,
+          `${isAr ? 'المتوقع' : 'Expected'} ${a.expected} ${t.common.kmPerL}`,
+          `${isAr ? 'الفعلي' : 'Actual'} ${a.actual} ${t.common.kmPerL}`,
+          `${a.variance}%`,
+        ]);
       });
 
-      const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `dashboard-report-${filters.dateRange.end || TODAY}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      await exportFormattedReport(format, {
+        title: t.nav.dashboard,
+        sectionKind: 'overview',
+        filenameBase: `dashboard-report-${filters.dateRange.end || TODAY}`,
+        lang,
+        metadata: [
+          {
+            label: isAr ? 'الفترة الزمنية' : 'Date Range',
+            value: `${filters.dateRange.start} → ${filters.dateRange.end}`,
+          },
+          {
+            label: isAr ? 'مجموعة المركبات' : 'Vehicle Group',
+            value:
+              filters.vehicleGroup === 'all'
+                ? t.common.allVehicles
+                : translateFleetGroup(filters.vehicleGroup, lang),
+          },
+        ],
+        cards,
+        columns,
+        rows,
+        anchorEl,
+      });
 
+      setExportedFormat(format);
+      toast.success(
+        format === 'pdf'
+          ? t.common.exportPdfToast
+          : format === 'excel'
+            ? t.common.exportExcelToast
+            : t.dashboard.exportSuccessToast
+      );
+      setTimeout(() => setExportedFormat(null), 2500);
+    } catch {
+      toast.error(t.common.exportErrorToast);
+    } finally {
       setExporting(false);
-      setExportedRecently(true);
-      toast.success(t.dashboard.exportSuccessToast);
-      setTimeout(() => setExportedRecently(false), 2500);
-    }, 300);
+    }
   };
 
   return (
-    <div className="space-y-6">
+    <div data-export-section="overview" className="space-y-6">
       <FleetFilterBar
         onExport={handleExportReport}
         exporting={exporting}
-        exportedRecently={exportedRecently}
+        exportedFormat={exportedFormat}
         ariaLabel="Dashboard filters and actions"
       />
 

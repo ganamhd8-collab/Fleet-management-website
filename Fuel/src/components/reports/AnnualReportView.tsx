@@ -4,10 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { format, isValid, parseISO } from 'date-fns';
 import {
   AlertTriangle,
-  Check,
   Clock,
-  Download,
-  FileJson,
   Receipt,
   RotateCcw,
   Search,
@@ -17,6 +14,7 @@ import {
   Button,
   DataTable,
   ErrorState,
+  ExportReportButton,
   Input,
   Pagination,
   Select,
@@ -26,6 +24,7 @@ import {
 } from '@/components/ui';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { useExport, type ExportColumn } from '@/hooks/useExport';
+import type { ExportFormat } from '@/lib/reportExporter';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import {
   localizeDateString,
@@ -159,16 +158,12 @@ interface AnnualFilterExportBarProps {
   onSearchChange: (q: string) => void;
   hasActiveScope: boolean;
   onReset: () => void;
-  onExportCSV: () => void;
-  onExportJSON: () => void;
+  onExport: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting: boolean;
-  exportedFormat: 'csv' | 'json' | null;
+  exportedFormat: ExportFormat | null;
   exportDisabled: boolean;
   isAr: boolean;
   resetLabel: string;
-  jsonSavedLabel: string;
-  exportedCsvLabel: string;
-  exportReportLabel: string;
 }
 
 function AnnualFilterExportBar({
@@ -187,16 +182,12 @@ function AnnualFilterExportBar({
   onSearchChange,
   hasActiveScope,
   onReset,
-  onExportCSV,
-  onExportJSON,
+  onExport,
   exporting,
   exportedFormat,
   exportDisabled,
   isAr,
   resetLabel,
-  jsonSavedLabel,
-  exportedCsvLabel,
-  exportReportLabel,
 }: AnnualFilterExportBarProps) {
   return (
     <section
@@ -262,38 +253,13 @@ function AnnualFilterExportBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={exportDisabled || exporting}
-            onClick={onExportJSON}
-            leftIcon={
-              exportedFormat === 'json' ? (
-                <Check className="h-4 w-4 text-success-dark" />
-              ) : (
-                <FileJson className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'json' ? jsonSavedLabel : 'JSON'}
-          </Button>
-
-          <Button
-            variant="primary"
-            size="md"
-            loading={exporting}
+          <ExportReportButton
+            onExport={onExport}
+            exporting={exporting}
+            exportedFormat={exportedFormat}
             disabled={exportDisabled}
-            onClick={onExportCSV}
-            leftIcon={
-              exportedFormat === 'csv' ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'csv' ? exportedCsvLabel : exportReportLabel}
-          </Button>
+            showJson
+          />
         </div>
       </div>
     </section>
@@ -704,22 +670,25 @@ export function AnnualReportView() {
   const cardExportSuffix = cardYear === 'all' ? 'all-years' : cardYear;
   const cardsExport = useExport(
     cardFilteredRows,
-    `yearly-cards-fuel-report-trips-${cardExportSuffix}.csv`,
-    tripExportColumns
+    `yearly-cards-fuel-report-trips-${cardExportSuffix}`,
+    tripExportColumns,
+    { reportTitle: t.nav.annualReport, sectionKind: 'cards' }
   );
 
   const figureExportSuffix = figureYear === 'all' ? 'all-years' : figureYear;
   const figuresExport = useExport(
     figureFilteredRows,
-    `yearly-figures-fuel-report-trips-${figureExportSuffix}.csv`,
-    tripExportColumns
+    `yearly-figures-fuel-report-trips-${figureExportSuffix}`,
+    tripExportColumns,
+    { reportTitle: t.nav.annualReport, sectionKind: 'figures' }
   );
 
   const exportSuffix = selectedYear === 'all' ? 'all-years' : selectedYear;
   const tableExport = useExport(
     filteredRows,
-    `yearly-fuel-report-trips-${exportSuffix}.csv`,
-    tripExportColumns
+    `yearly-fuel-report-trips-${exportSuffix}`,
+    tripExportColumns,
+    { reportTitle: t.nav.annualReport, sectionKind: 'table' }
   );
 
   // ---- Filter Handlers ----
@@ -926,8 +895,7 @@ export function AnnualReportView() {
           ? `تحليلات سنة ${selectedYearLabel} — صف لكل مركبة لكل يوم مكتمل (اليوم الحالي يظهر بعد انتهائه)، مع التصفية حسب السنة أو مجموعة المركبات أو مركبة محددة.`
           : `${selectedYearLabel} — one row per vehicle per finished day (today is added once it ends), filtered by year, vehicle group, or specific vehicle.`
       }
-      onExport={tableExport.exportCSV}
-      onExportJSON={tableExport.exportJSON}
+      onExport={tableExport.exportByFormat}
       exporting={tableExport.exporting}
       exportedFormat={tableExport.exportedFormat}
       exportDisabled={loading || filteredRows.length === 0}
@@ -956,16 +924,12 @@ export function AnnualReportView() {
               onSearchChange={setCardSearch}
               hasActiveScope={hasActiveCardScope}
               onReset={handleResetCardFilters}
-              onExportCSV={cardsExport.exportCSV}
-              onExportJSON={cardsExport.exportJSON}
+              onExport={cardsExport.exportByFormat}
               exporting={cardsExport.exporting}
               exportedFormat={cardsExport.exportedFormat}
               exportDisabled={loading || cardFilteredRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
             <ReportSummaryStrip metrics={summaryMetrics} />
           </div>
@@ -994,16 +958,12 @@ export function AnnualReportView() {
               onSearchChange={setFigureSearch}
               hasActiveScope={hasActiveFigureScope}
               onReset={handleResetFigureFilters}
-              onExportCSV={figuresExport.exportCSV}
-              onExportJSON={figuresExport.exportJSON}
+              onExport={figuresExport.exportByFormat}
               exporting={figuresExport.exporting}
               exportedFormat={figuresExport.exportedFormat}
               exportDisabled={loading || figureFilteredRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
             <ReportFiguresGrid series={figuresSeries} subtitle={figuresSubtitle} />
           </div>

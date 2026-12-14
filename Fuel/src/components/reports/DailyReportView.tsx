@@ -5,10 +5,7 @@ import { format, isValid, parseISO } from 'date-fns';
 import {
   AlertTriangle,
   Calendar,
-  Check,
   Clock,
-  Download,
-  FileJson,
   Receipt,
   RotateCcw,
   Search,
@@ -18,6 +15,7 @@ import {
   Button,
   DataTable,
   ErrorState,
+  ExportReportButton,
   Input,
   Pagination,
   Select,
@@ -27,6 +25,7 @@ import {
 } from '@/components/ui';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { useExport, type ExportColumn } from '@/hooks/useExport';
+import type { ExportFormat } from '@/lib/reportExporter';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import {
   localizeDateString,
@@ -138,16 +137,12 @@ interface DailyFilterExportBarProps {
   onSearchChange: (q: string) => void;
   hasActiveScope: boolean;
   onReset: () => void;
-  onExportCSV: () => void;
-  onExportJSON: () => void;
+  onExport: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting: boolean;
-  exportedFormat: 'csv' | 'json' | null;
+  exportedFormat: ExportFormat | null;
   exportDisabled: boolean;
   isAr: boolean;
   resetLabel: string;
-  jsonSavedLabel: string;
-  exportedCsvLabel: string;
-  flexibleExportLabel: string;
 }
 
 function DailyFilterExportBar({
@@ -165,16 +160,12 @@ function DailyFilterExportBar({
   onSearchChange,
   hasActiveScope,
   onReset,
-  onExportCSV,
-  onExportJSON,
+  onExport,
   exporting,
   exportedFormat,
   exportDisabled,
   isAr,
   resetLabel,
-  jsonSavedLabel,
-  exportedCsvLabel,
-  flexibleExportLabel,
 }: DailyFilterExportBarProps) {
   return (
     <section
@@ -244,38 +235,13 @@ function DailyFilterExportBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={exportDisabled || exporting}
-            onClick={onExportJSON}
-            leftIcon={
-              exportedFormat === 'json' ? (
-                <Check className="h-4 w-4 text-success-dark" />
-              ) : (
-                <FileJson className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'json' ? jsonSavedLabel : 'JSON'}
-          </Button>
-
-          <Button
-            variant="primary"
-            size="md"
-            loading={exporting}
+          <ExportReportButton
+            onExport={onExport}
+            exporting={exporting}
+            exportedFormat={exportedFormat}
             disabled={exportDisabled}
-            onClick={onExportCSV}
-            leftIcon={
-              exportedFormat === 'csv' ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'csv' ? exportedCsvLabel : flexibleExportLabel}
-          </Button>
+            showJson
+          />
         </div>
       </div>
     </section>
@@ -586,20 +552,23 @@ export function DailyReportView() {
 
   const cardsExport = useExport(
     cardFilteredRows,
-    `daily-cards-fuel-report-${cardDay || 'day'}.csv`,
-    exportColumns
+    `daily-cards-fuel-report-${cardDay || 'day'}`,
+    exportColumns,
+    { reportTitle: t.nav.dailyReport, sectionKind: 'cards' }
   );
 
   const figuresExport = useExport(
     figureFilteredRows,
-    `daily-figures-fuel-report-${figureDay || 'day'}.csv`,
-    exportColumns
+    `daily-figures-fuel-report-${figureDay || 'day'}`,
+    exportColumns,
+    { reportTitle: t.nav.dailyReport, sectionKind: 'figures' }
   );
 
-  const { exportCSV, exportJSON, exporting, exportedFormat } = useExport(
+  const tableExport = useExport(
     filteredRows,
-    `daily-trips-fuel-report-${selectedDay || 'day'}.csv`,
-    exportColumns
+    `daily-trips-fuel-report-${selectedDay || 'day'}`,
+    exportColumns,
+    { reportTitle: t.nav.dailyReport, sectionKind: 'table' }
   );
 
   const handleCardGroupChange = (group: string) => {
@@ -802,10 +771,9 @@ export function DailyReportView() {
           ? 'تقرير اليوم (من 12 صباحًا إلى 12 صباحًا) — صف لكل مركبة لكل يوم مكتمل، من أول حركة إلى آخر حركة، مع التصفية حسب اليوم أو مجموعة المركبات أو مركبة محددة.'
           : 'The day from midnight to midnight — one row per vehicle per finished day (first to last drive), filtered by day, vehicle group, or specific vehicle.'
       }
-      onExport={exportCSV}
-      onExportJSON={exportJSON}
-      exporting={exporting}
-      exportedFormat={exportedFormat}
+      onExport={tableExport.exportByFormat}
+      exporting={tableExport.exporting}
+      exportedFormat={tableExport.exportedFormat}
       exportDisabled={loading || filteredRows.length === 0}
       mlBadge
       mlBadgeTooltip={t.reports.daily.mlTooltip}
@@ -831,16 +799,12 @@ export function DailyReportView() {
               onSearchChange={setCardSearch}
               hasActiveScope={hasActiveCardScope}
               onReset={handleResetCardFilters}
-              onExportCSV={cardsExport.exportCSV}
-              onExportJSON={cardsExport.exportJSON}
+              onExport={cardsExport.exportByFormat}
               exporting={cardsExport.exporting}
               exportedFormat={cardsExport.exportedFormat}
               exportDisabled={loading || cardFilteredRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              flexibleExportLabel={t.common.exportReport}
             />
             <ReportSummaryStrip metrics={summaryMetrics} />
           </div>
@@ -868,16 +832,12 @@ export function DailyReportView() {
               onSearchChange={setFigureSearch}
               hasActiveScope={hasActiveFigureScope}
               onReset={handleResetFigureFilters}
-              onExportCSV={figuresExport.exportCSV}
-              onExportJSON={figuresExport.exportJSON}
+              onExport={figuresExport.exportByFormat}
               exporting={figuresExport.exporting}
               exportedFormat={figuresExport.exportedFormat}
               exportDisabled={loading || figureFilteredRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              flexibleExportLabel={t.common.exportReport}
             />
             <ReportFiguresGrid series={figuresSeries} subtitle={figuresSubtitle} />
           </div>

@@ -5,11 +5,8 @@ import { format, isValid, parseISO } from 'date-fns';
 import {
   AlertTriangle,
   Calendar,
-  Check,
   ChevronDown,
   Clock,
-  Download,
-  FileJson,
   Receipt,
   RotateCcw,
   Search,
@@ -19,6 +16,7 @@ import {
   Button,
   DataTable,
   ErrorState,
+  ExportReportButton,
   Input,
   Pagination,
   Select,
@@ -28,6 +26,7 @@ import {
 } from '@/components/ui';
 import { useTranslation } from '@/components/providers/LanguageProvider';
 import { useExport, type ExportColumn } from '@/hooks/useExport';
+import type { ExportFormat } from '@/lib/reportExporter';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import {
   localizeDateString,
@@ -240,16 +239,12 @@ interface MonthlyFilterExportBarProps {
   onSearchChange: (q: string) => void;
   hasActiveScope: boolean;
   onReset: () => void;
-  onExportCSV: () => void;
-  onExportJSON: () => void;
+  onExport: (format: ExportFormat, anchorEl?: HTMLElement | null) => void;
   exporting: boolean;
-  exportedFormat: 'csv' | 'json' | null;
+  exportedFormat: ExportFormat | null;
   exportDisabled: boolean;
   isAr: boolean;
   resetLabel: string;
-  jsonSavedLabel: string;
-  exportedCsvLabel: string;
-  exportReportLabel: string;
 }
 
 function MonthlyFilterExportBar({
@@ -270,16 +265,12 @@ function MonthlyFilterExportBar({
   onSearchChange,
   hasActiveScope,
   onReset,
-  onExportCSV,
-  onExportJSON,
+  onExport,
   exporting,
   exportedFormat,
   exportDisabled,
   isAr,
   resetLabel,
-  jsonSavedLabel,
-  exportedCsvLabel,
-  exportReportLabel,
 }: MonthlyFilterExportBarProps) {
   return (
     <section
@@ -346,38 +337,13 @@ function MonthlyFilterExportBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={exportDisabled || exporting}
-            onClick={onExportJSON}
-            leftIcon={
-              exportedFormat === 'json' ? (
-                <Check className="h-4 w-4 text-success-dark" />
-              ) : (
-                <FileJson className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'json' ? jsonSavedLabel : 'JSON'}
-          </Button>
-
-          <Button
-            variant="primary"
-            size="md"
-            loading={exporting}
+          <ExportReportButton
+            onExport={onExport}
+            exporting={exporting}
+            exportedFormat={exportedFormat}
             disabled={exportDisabled}
-            onClick={onExportCSV}
-            leftIcon={
-              exportedFormat === 'csv' ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )
-            }
-          >
-            {exportedFormat === 'csv' ? exportedCsvLabel : exportReportLabel}
-          </Button>
+            showJson
+          />
         </div>
       </div>
     </section>
@@ -738,18 +704,21 @@ export function MonthlyReportView() {
   // ---- Independent exports for Cards, Figures, and Table ----
   const cardsExport = useExport(
     cardFilteredTripRows,
-    `monthly-cards-fuel-report-trips-${cardMonthCode}.csv`,
-    tripExportColumns
+    `monthly-cards-fuel-report-trips-${cardMonthCode}`,
+    tripExportColumns,
+    { reportTitle: t.nav.monthlyReport, sectionKind: 'cards' }
   );
   const figuresExport = useExport(
     figureFilteredTripRows,
-    `monthly-figures-fuel-report-trips-${figureMonthCode}.csv`,
-    tripExportColumns
+    `monthly-figures-fuel-report-trips-${figureMonthCode}`,
+    tripExportColumns,
+    { reportTitle: t.nav.monthlyReport, sectionKind: 'figures' }
   );
   const tableExport = useExport(
     filteredTripRows,
-    `monthly-fuel-report-trips-${monthCode}.csv`,
-    tripExportColumns
+    `monthly-fuel-report-trips-${monthCode}`,
+    tripExportColumns,
+    { reportTitle: t.nav.monthlyReport, sectionKind: 'table' }
   );
 
   // ---- Filter Handlers ----
@@ -953,8 +922,7 @@ export function MonthlyReportView() {
           ? `تحليلات ${localizedSelectedMonth} — صف لكل مركبة لكل يوم مكتمل (اليوم الحالي يظهر بعد انتهائه)، مع التصفية حسب الشهر والسنة أو مجموعة المركبات أو مركبة محددة.`
           : `${localizedSelectedMonth} — one row per vehicle per finished day (today is added once it ends), filtered by month/year, vehicle group, or specific vehicle.`
       }
-      onExport={tableExport.exportCSV}
-      onExportJSON={tableExport.exportJSON}
+      onExport={tableExport.exportByFormat}
       exporting={tableExport.exporting}
       exportedFormat={tableExport.exportedFormat}
       exportDisabled={loading || filteredTripRows.length === 0}
@@ -985,16 +953,12 @@ export function MonthlyReportView() {
               onSearchChange={setCardSearch}
               hasActiveScope={hasActiveCardScope}
               onReset={handleResetCardFilters}
-              onExportCSV={cardsExport.exportCSV}
-              onExportJSON={cardsExport.exportJSON}
+              onExport={cardsExport.exportByFormat}
               exporting={cardsExport.exporting}
               exportedFormat={cardsExport.exportedFormat}
               exportDisabled={loading || cardFilteredTripRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
             <ReportSummaryStrip metrics={summaryMetrics} />
           </div>
@@ -1025,16 +989,12 @@ export function MonthlyReportView() {
               onSearchChange={setFigureSearch}
               hasActiveScope={hasActiveFigureScope}
               onReset={handleResetFigureFilters}
-              onExportCSV={figuresExport.exportCSV}
-              onExportJSON={figuresExport.exportJSON}
+              onExport={figuresExport.exportByFormat}
               exporting={figuresExport.exporting}
               exportedFormat={figuresExport.exportedFormat}
               exportDisabled={loading || figureFilteredTripRows.length === 0}
               isAr={isAr}
               resetLabel={t.common.reset}
-              jsonSavedLabel={t.common.jsonSaved}
-              exportedCsvLabel={t.common.exportedCsv}
-              exportReportLabel={t.common.exportReport}
             />
             <ReportFiguresGrid series={figuresSeries} subtitle={figuresSubtitle} />
           </div>

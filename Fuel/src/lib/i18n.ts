@@ -57,7 +57,22 @@ export interface TranslationTree {
     reportExported: string;
     flexibleExport: string;
     exportedCsv: string;
+    exportedExcel: string;
+    exportedPdf: string;
     jsonSaved: string;
+    exportAsPdf: string;
+    exportAsExcel: string;
+    exportAsCsv: string;
+    exportAsJson: string;
+    exportPdfDesc: string;
+    exportExcelDesc: string;
+    exportCsvDesc: string;
+    exportJsonDesc: string;
+    exportMenuLabel: string;
+    exportSectionCards: string;
+    exportSectionFigures: string;
+    exportSectionTable: string;
+    exportSectionOverview: string;
     mlModelInput: string;
     activeVehicles: string;
     searchPlaceholder: string;
@@ -86,7 +101,10 @@ export interface TranslationTree {
     vehicles: string;
     dateTimeResetToast: string;
     exportCsvToast: string;
+    exportExcelToast: string;
+    exportPdfToast: string;
     exportJsonToast: string;
+    exportErrorToast: string;
   };
   dashboard: {
     consumptionTrendTitle: string;
@@ -514,7 +532,22 @@ export const DICTIONARY: Record<Language, TranslationTree> = {
       reportExported: 'Report Exported',
       flexibleExport: '+ Flexible Export',
       exportedCsv: 'Exported CSV',
+      exportedExcel: 'Exported Excel',
+      exportedPdf: 'Exported PDF',
       jsonSaved: 'JSON Saved',
+      exportAsPdf: 'Export as PDF',
+      exportAsExcel: 'Export as Excel',
+      exportAsCsv: 'Export as CSV',
+      exportAsJson: 'Export as JSON',
+      exportPdfDesc: 'Formatted report with charts & Fox branding',
+      exportExcelDesc: 'Auto-fit centered workbook (LTR/RTL)',
+      exportCsvDesc: 'UTF-8 spreadsheet data',
+      exportJsonDesc: 'Structured JSON dataset',
+      exportMenuLabel: 'Choose export format',
+      exportSectionCards: 'Summary Cards Report',
+      exportSectionFigures: 'Figures & Charts Report',
+      exportSectionTable: 'Detailed Table Report',
+      exportSectionOverview: 'Executive Summary Report',
       mlModelInput: '+ ML Model Input',
       activeVehicles: 'Active Vehicles:',
       searchPlaceholder: 'Search...',
@@ -543,7 +576,10 @@ export const DICTIONARY: Record<Language, TranslationTree> = {
       vehicles: 'Vehicles',
       dateTimeResetToast: 'Date and time reset to current time.',
       exportCsvToast: 'Report exported successfully (CSV).',
+      exportExcelToast: 'Report exported successfully (Excel).',
+      exportPdfToast: 'Report exported successfully (PDF).',
       exportJsonToast: 'Report exported successfully (JSON).',
+      exportErrorToast: 'Unable to export report. Please try again.',
     },
     dashboard: {
       consumptionTrendTitle: 'Fuel Consumption Trend (Liters)',
@@ -972,7 +1008,22 @@ export const DICTIONARY: Record<Language, TranslationTree> = {
       reportExported: 'تم تصدير التقرير',
       flexibleExport: '+ تصدير مرن',
       exportedCsv: 'تم تصدير CSV',
+      exportedExcel: 'تم تصدير إكسل',
+      exportedPdf: 'تم تصدير PDF',
       jsonSaved: 'تم حفظ JSON',
+      exportAsPdf: 'تصدير كملف PDF',
+      exportAsExcel: 'تصدير كملف إكسل',
+      exportAsCsv: 'تصدير كملف CSV',
+      exportAsJson: 'تصدير كملف JSON',
+      exportPdfDesc: 'تقرير منسّق مع الرسوم البيانية وشعار الشركة',
+      exportExcelDesc: 'جدول إكسل منسّق بأعمدة تلقائية ومحاذاة متوسطة',
+      exportCsvDesc: 'بيانات جدولية بترميز UTF-8',
+      exportJsonDesc: 'بيانات منظّمة بصيغة JSON',
+      exportMenuLabel: 'اختر صيغة التصدير',
+      exportSectionCards: 'تقرير بطاقات الملخص',
+      exportSectionFigures: 'تقرير الرسوم البيانية',
+      exportSectionTable: 'تقرير الجدول التفصيلي',
+      exportSectionOverview: 'التقرير التنفيذي الشامل',
       mlModelInput: '+ مدخلات نموذج الذكاء الاصطناعي',
       activeVehicles: 'المركبات النشطة:',
       searchPlaceholder: 'بحث...',
@@ -1001,7 +1052,10 @@ export const DICTIONARY: Record<Language, TranslationTree> = {
       vehicles: 'مركبات',
       dateTimeResetToast: 'تم إعادة التاريخ والوقت إلى الوقت الحالي.',
       exportCsvToast: 'تم تصدير التقرير بنجاح (CSV).',
+      exportExcelToast: 'تم تصدير التقرير بنجاح (Excel).',
+      exportPdfToast: 'تم تصدير التقرير بنجاح (PDF).',
       exportJsonToast: 'تم تصدير التقرير بنجاح (JSON).',
+      exportErrorToast: 'تعذّر تصدير التقرير. يُرجى المحاولة مرة أخرى.',
     },
     dashboard: {
       consumptionTrendTitle: 'اتجاه استهلاك الوقود (لتر)',
