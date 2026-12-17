@@ -176,6 +176,11 @@ export interface TranslationTree {
     searchPlaceholder: string;
     noVehiclesTitle: string;
     noVehiclesMessage: string;
+    majorTank: string;
+    majorTankSubtitle: string;
+    minorTank: string;
+    minorTankSubtitle: string;
+    tankColumn: string;
   };
   fuelConsumption: {
     title: string;
@@ -651,6 +656,11 @@ export const DICTIONARY: Record<Language, TranslationTree> = {
       searchPlaceholder: 'Search vehicle or driver...',
       noVehiclesTitle: 'No matching vehicles',
       noVehiclesMessage: 'Try switching the status tab or clearing your search query.',
+      majorTank: 'Major Tank',
+      majorTankSubtitle: 'Single-tank vehicles & primary tank on two-tank vehicles',
+      minorTank: 'Minor Tank',
+      minorTankSubtitle: 'Secondary tank on two-tank vehicles',
+      tankColumn: 'Tank',
     },
     fuelConsumption: {
       title: 'Fuel Consumption Report',
@@ -1127,6 +1137,11 @@ export const DICTIONARY: Record<Language, TranslationTree> = {
       searchPlaceholder: 'ابحث بالمركبة أو السائق...',
       noVehiclesTitle: 'لا توجد مركبات مطابقة',
       noVehiclesMessage: 'جرّب تغيير حالة التصفية أو مسح عبارة البحث.',
+      majorTank: 'الخزان الرئيسي',
+      majorTankSubtitle: 'المركبات ذات الخزان الواحد والخزان الأساسي في المركبات ثنائية الخزان',
+      minorTank: 'الخزان الفرعي',
+      minorTankSubtitle: 'الخزان الثانوي في المركبات ثنائية الخزان',
+      tankColumn: 'الخزان',
     },
     fuelConsumption: {
       title: 'تقرير استهلاك الوقود',
