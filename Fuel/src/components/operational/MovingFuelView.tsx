@@ -27,6 +27,7 @@ import {
   ExportReportButton,
   Input,
   MetricCard,
+  Pagination,
   Select,
   Skeleton,
   formatDateTimePeriod,
@@ -37,13 +38,16 @@ import {
   type SelectOption,
 } from '@/components/ui';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
-import { translateFleetGroup } from '@/lib/i18n';
+import { localizeDateString, translateFleetGroup, type Language } from '@/lib/i18n';
 import { exportFormattedReport, type ExportFormat } from '@/lib/reportExporter';
 import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import type { MovingFuelData, MovingFuelVehicle, TimeSeriesDataPoint } from '@/types';
-import { CURRENT_MONTH_LABEL, LIVE_DATA } from '@/lib/liveDefaults';
+import { CURRENT_MONTH_LABEL, LIVE_DATA, cairoTodayIso, daysBetween } from '@/lib/liveDefaults';
+import { isDemoMode } from '@/lib/demoMode';
 import { matchesSearch } from '@/lib/search';
+
+const TABLE_PAGE_SIZE = 31;
 
 interface MovingVehicleRow extends MovingFuelVehicle {
   fleetGroup: string;
@@ -52,6 +56,190 @@ interface MovingVehicleRow extends MovingFuelVehicle {
   refuelCount: number;
   totalRefueledLiters: number;
   isTopPerformer: boolean;
+}
+
+interface MovingVehicleDailyRow extends MovingVehicleRow {
+  rowId: string;
+  date: string;
+}
+
+function formatTableDate(isoDate: string, lang: Language): string {
+  try {
+    const parsed = parseISO(isoDate);
+    if (!isValid(parsed)) return isoDate;
+    return localizeDateString(format(parsed, 'MMM dd, yyyy'), lang);
+  } catch {
+    return isoDate;
+  }
+}
+
+function getSelectedRangeDays(startDateTime: string, endDateTime: string): string[] {
+  const rawStart = startDateTime?.slice(0, 10) || '';
+  const rawEnd = endDateTime?.slice(0, 10) || rawStart;
+  if (!rawStart) return [cairoTodayIso()];
+  const startDay = rawStart;
+  const endDay = rawEnd && rawEnd >= rawStart ? rawEnd : rawStart;
+  const days = daysBetween(startDay, endDay);
+  return days.length > 0 ? days : [startDay];
+}
+
+function distributeIntegerByWeights(total: number, weights: number[]): number[] {
+  if (weights.length === 0) return [];
+  if (total <= 0) return weights.map(() => 0);
+  const weightSum = weights.reduce((s, w) => s + w, 0) || 1;
+  const exact = weights.map((w) => (total * w) / weightSum);
+  const floors = exact.map((val) => Math.floor(val));
+  let remainder = total - floors.reduce((s, n) => s + n, 0);
+  const order = exact
+    .map((val, idx) => ({ idx, frac: val - floors[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < remainder && i < order.length; i += 1) {
+    floors[order[i].idx] += 1;
+  }
+  return floors;
+}
+
+function buildDailyBreakdownRows(
+  vehicles: MovingVehicleRow[],
+  rangeDays: string[],
+  useLiveDailyOnly: boolean
+): MovingVehicleDailyRow[] {
+  if (vehicles.length === 0 || rangeDays.length === 0) return [];
+
+  const rows: MovingVehicleDailyRow[] = [];
+
+  for (const vehicle of vehicles) {
+    const hasDailyFeed = Array.isArray(vehicle.daily);
+
+    if (hasDailyFeed || useLiveDailyOnly) {
+      const dailyMap = new Map<
+        string,
+        { hours: number; km: number; fuel: number; refuels: number; refuelL: number }
+      >();
+
+      (vehicle.daily ?? []).forEach((d) => {
+        const key = d.date.slice(0, 10);
+        const existing = dailyMap.get(key) ?? {
+          hours: 0,
+          km: 0,
+          fuel: 0,
+          refuels: 0,
+          refuelL: 0,
+        };
+        existing.hours += d.hours || 0;
+        existing.km += d.km || 0;
+        existing.fuel += d.fuel || 0;
+        existing.refuels += d.refuels || 0;
+        existing.refuelL += d.refuelL || 0;
+        dailyMap.set(key, existing);
+      });
+
+      // Fallback for single-day live payloads where backend omits the daily array
+      if (
+        dailyMap.size === 0 &&
+        rangeDays.length === 1 &&
+        (vehicle.operatingHours > 0 || vehicle.distance > 0 || vehicle.fuel > 0)
+      ) {
+        dailyMap.set(rangeDays[0], {
+          hours: vehicle.operatingHours,
+          km: vehicle.distance,
+          fuel: vehicle.fuel,
+          refuels: vehicle.refuelCount,
+          refuelL: vehicle.totalRefueledLiters,
+        });
+      }
+
+      for (const day of rangeDays) {
+        const entry = dailyMap.get(day);
+        const operatingHours = Number((entry?.hours ?? 0).toFixed(1));
+        const distance = Number((entry?.km ?? 0).toFixed(1));
+        const fuel = Number((entry?.fuel ?? 0).toFixed(1));
+        const refuelCount = entry?.refuels ?? 0;
+        const totalRefueledLiters = Number((entry?.refuelL ?? 0).toFixed(1));
+        const efficiency = fuel > 0 ? distance / fuel : 0;
+        const consumptionPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
+
+        rows.push({
+          ...vehicle,
+          rowId: `${day}::${vehicle.vehicleNo}`,
+          date: day,
+          operatingHours,
+          distance,
+          fuel,
+          efficiency,
+          consumptionPer100km,
+          refuelCount,
+          totalRefueledLiters,
+          isTopPerformer: vehicle.isTopPerformer && efficiency > 0,
+        });
+      }
+      continue;
+    }
+
+    // Sample / Demo mode: deterministic per-day breakdown across every individual day in range
+    if (rangeDays.length === 1) {
+      const day = rangeDays[0];
+      rows.push({
+        ...vehicle,
+        rowId: `${day}::${vehicle.vehicleNo}`,
+        date: day,
+        isTopPerformer: vehicle.isTopPerformer && vehicle.efficiency > 0,
+      });
+      continue;
+    }
+
+    const baseSeed = hashSeed(vehicle.vehicleNo);
+    const hoursWeights = rangeDays.map((day, idx) => {
+      const s = hashSeed(`${vehicle.vehicleNo}:${day}`) + baseSeed * 0.1;
+      return Math.max(0.45, 1 + 0.18 * Math.sin(idx * 0.9 + s * 0.05) + 0.08 * Math.cos(idx * 1.7));
+    });
+    const distWeights = rangeDays.map((day, idx) => {
+      const s = hashSeed(`${vehicle.vehicleNo}:d:${day}`);
+      return Math.max(0.45, 1 + 0.2 * Math.sin(idx * 0.85 + s * 0.04) + 0.08 * Math.cos(idx * 1.5));
+    });
+    const fuelWeights = distWeights.map((dw, idx) => {
+      const rateWave = 1 + 0.05 * Math.sin(idx * 1.1 + baseSeed * 0.07);
+      return Math.max(0.4, dw * rateWave);
+    });
+
+    const sumH = hoursWeights.reduce((s, w) => s + w, 0) || 1;
+    const sumD = distWeights.reduce((s, w) => s + w, 0) || 1;
+    const sumF = fuelWeights.reduce((s, w) => s + w, 0) || 1;
+    const dailyRefuelCounts = distributeIntegerByWeights(vehicle.refuelCount, fuelWeights);
+    const totalAssignedRefuels = dailyRefuelCounts.reduce((s, n) => s + n, 0);
+
+    rangeDays.forEach((day, idx) => {
+      const operatingHours = Number(((vehicle.operatingHours * hoursWeights[idx]) / sumH).toFixed(1));
+      const distance = Math.max(0, Math.round((vehicle.distance * distWeights[idx]) / sumD));
+      const fuel = Number(((vehicle.fuel * fuelWeights[idx]) / sumF).toFixed(1));
+      const refuelCount = dailyRefuelCounts[idx] ?? 0;
+      const totalRefueledLiters =
+        totalAssignedRefuels > 0
+          ? Number(((vehicle.totalRefueledLiters * refuelCount) / totalAssignedRefuels).toFixed(1))
+          : 0;
+      const efficiency = fuel > 0 ? distance / fuel : 0;
+      const consumptionPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
+
+      rows.push({
+        ...vehicle,
+        rowId: `${day}::${vehicle.vehicleNo}`,
+        date: day,
+        operatingHours,
+        distance,
+        fuel,
+        efficiency,
+        consumptionPer100km,
+        refuelCount,
+        totalRefueledLiters,
+        isTopPerformer: vehicle.isTopPerformer && efficiency > 0,
+      });
+    });
+  }
+
+  return rows.sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    return a.vehicleNo.localeCompare(b.vehicleNo);
+  });
 }
 
 interface PeriodSnapshot {
@@ -470,6 +658,7 @@ export function MovingFuelView() {
   const [tableGroup, setTableGroup] = useState<string>('all');
   const [tableVehicle, setTableVehicle] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [tablePage, setTablePage] = useState<number>(1);
   const [exportingTable, setExportingTable] = useState(false);
   const [exportedTableFormat, setExportedTableFormat] = useState<ExportFormat | null>(null);
 
@@ -795,7 +984,7 @@ export function MovingFuelView() {
     return `${t.common.allVehicles} · ${chartPeriodDisplayLabel}`;
   }, [chartGroup, chartVehicle, chartPeriodDisplayLabel, lang, t]);
 
-  // ---- Vehicle Breakdown Table Derived Data ----
+  // ---- Vehicle Breakdown Table Derived Data (Day-by-Day across selected range) ----
   const tableAllRows = useMemo(() => buildMovingRows(tableData), [tableData]);
 
   const tableVehicleOptions = useMemo(
@@ -810,7 +999,7 @@ export function MovingFuelView() {
     [tableAllRows, tableGroup, lang, t]
   );
 
-  const tableScopedRows = useMemo(() => {
+  const tableScopedVehicles = useMemo(() => {
     return tableAllRows.filter((row) => {
       if (tableGroup !== 'all' && row.fleetGroup !== tableGroup) return false;
       if (tableVehicle !== 'all' && row.vehicleNo !== tableVehicle) return false;
@@ -818,20 +1007,44 @@ export function MovingFuelView() {
     });
   }, [tableAllRows, tableGroup, tableVehicle]);
 
+  const tableRangeDays = useMemo(
+    () => getSelectedRangeDays(tableStartDateTime, tableEndDateTime),
+    [tableStartDateTime, tableEndDateTime]
+  );
+
+  const tableDailyRows = useMemo(() => {
+    const useLiveDailyOnly = LIVE_DATA && !isDemoMode();
+    return buildDailyBreakdownRows(tableScopedVehicles, tableRangeDays, useLiveDailyOnly);
+  }, [tableScopedVehicles, tableRangeDays]);
+
   const tableRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return tableScopedRows;
-    return tableScopedRows.filter(
-      (row) => matchesSearch(q, row.vehicleNo) || matchesSearch(q, row.fleetGroup)
+    if (!q) return tableDailyRows;
+    return tableDailyRows.filter(
+      (row) =>
+        matchesSearch(q, row.vehicleNo) ||
+        matchesSearch(q, row.fleetGroup) ||
+        row.date.toLowerCase().includes(q) ||
+        formatTableDate(row.date, lang).toLowerCase().includes(q)
     );
-  }, [tableScopedRows, searchQuery]);
+  }, [tableDailyRows, searchQuery, lang]);
+
+  useEffect(() => {
+    setTablePage(1);
+  }, [tableStartDateTime, tableEndDateTime, tableGroup, tableVehicle, searchQuery]);
+
+  const totalTablePages = Math.max(1, Math.ceil(tableRows.length / TABLE_PAGE_SIZE));
+  const paginatedTableRows = useMemo(() => {
+    const startIdx = (tablePage - 1) * TABLE_PAGE_SIZE;
+    return tableRows.slice(startIdx, startIdx + TABLE_PAGE_SIZE);
+  }, [tableRows, tablePage]);
 
   const tableActiveVehiclesLabel = useMemo(() => {
     if (!tableData) return '120';
     const isFleetWide = tableGroup === 'all' && tableVehicle === 'all';
     if (isFleetWide) return String(tableData.totalActiveVehicles);
-    return `${tableScopedRows.length} / ${tableData.totalActiveVehicles}`;
-  }, [tableData, tableGroup, tableVehicle, tableScopedRows.length]);
+    return `${tableScopedVehicles.length} / ${tableData.totalActiveVehicles}`;
+  }, [tableData, tableGroup, tableVehicle, tableScopedVehicles.length]);
 
   // ---- Handlers: Summary Cards ----
   const handleCardGroupChange = (group: string) => {
@@ -1061,6 +1274,7 @@ export function MovingFuelView() {
       const endStamp = tableEndDateTime ? tableEndDateTime.replace(':', '-') : 'end';
       const columns = isAr
         ? [
+            'التاريخ',
             'رقم المركبة',
             'مجموعة الأسطول',
             'ساعات التشغيل',
@@ -1072,6 +1286,7 @@ export function MovingFuelView() {
             'الوقود المُزوَّد (لتر)',
           ]
         : [
+            'Date',
             'Vehicle No.',
             'Fleet Group',
             'Operating Hours',
@@ -1084,6 +1299,7 @@ export function MovingFuelView() {
           ];
 
       const rows = tableRows.map((row) => [
+        formatTableDate(row.date, lang),
         row.vehicleNo,
         translateFleetGroup(row.fleetGroup, lang),
         row.operatingHours,
@@ -1139,8 +1355,18 @@ export function MovingFuelView() {
   const hasActiveTableScope =
     tableGroup !== 'all' || tableVehicle !== 'all' || searchQuery.trim() !== '';
 
-  const columns = useMemo<DataTableColumn<MovingVehicleRow>[]>(
+  const columns = useMemo<DataTableColumn<MovingVehicleDailyRow>[]>(
     () => [
+      {
+        key: 'date',
+        header: isAr ? 'التاريخ' : 'Date',
+        sortable: true,
+        render: (val) => (
+          <span className="whitespace-nowrap font-medium text-ink">
+            {formatTableDate(String(val), lang)}
+          </span>
+        ),
+      },
       {
         key: 'vehicleNo',
         header: t.fuelConsumption.cols.vehicleNo,
@@ -1555,15 +1781,29 @@ export function MovingFuelView() {
                   <Badge variant="info" size="md" icon={<CalendarClock className="h-3.5 w-3.5" />}>
                     {tablePeriodDisplayLabel}
                   </Badge>
+                  <Badge variant="neutral" size="sm">
+                    {tableRangeDays.length}{' '}
+                    {isAr
+                      ? tableRangeDays.length === 1
+                        ? 'يوم'
+                        : 'أيام'
+                      : tableRangeDays.length === 1
+                        ? 'Day'
+                        : 'Days'}
+                  </Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-ink-muted">
                   {tableVehicle !== 'all'
-                    ? `${t.fuelConsumption.tableSubVehicle} ${tableVehicle}`
+                    ? isAr
+                      ? `عرض ${tableRows.length} سجل يومي للمركبة ${tableVehicle} (${tableRangeDays.length} ${tableRangeDays.length === 1 ? 'يوم' : 'أيام'}).`
+                      : `Showing ${tableRows.length} daily ${tableRows.length === 1 ? 'row' : 'rows'} for ${tableVehicle} (${tableRangeDays.length} ${tableRangeDays.length === 1 ? 'day' : 'days'}).`
                     : tableGroup !== 'all'
                       ? isAr
-                        ? `عرض ${tableRows.length} مركبة في ${translateFleetGroup(tableGroup, lang)}.`
-                        : `Showing ${tableRows.length} vehicles in ${translateFleetGroup(tableGroup, lang)}.`
-                      : t.fuelConsumption.tableSubDefault}
+                        ? `عرض ${tableRows.length} سجل يومي لعدد ${tableScopedVehicles.length} مركبة في ${translateFleetGroup(tableGroup, lang)}.`
+                        : `Showing ${tableRows.length} daily rows across ${tableScopedVehicles.length} vehicles in ${translateFleetGroup(tableGroup, lang)}.`
+                      : isAr
+                        ? `تفصيل يوم بيوم لعدد ${tableScopedVehicles.length} مركبة خلال ${tableRangeDays.length} ${tableRangeDays.length === 1 ? 'يوم' : 'أيام'} (${tableRows.length} سجل).`
+                        : `Day-by-day breakdown across ${tableScopedVehicles.length} vehicles over ${tableRangeDays.length} ${tableRangeDays.length === 1 ? 'day' : 'days'} (${tableRows.length} rows).`}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3">
@@ -1585,16 +1825,29 @@ export function MovingFuelView() {
               {tableLoading ? (
                 <Skeleton variant="table-row" count={6} />
               ) : (
-                <DataTable
-                  columns={columns}
-                  data={tableRows}
-                  rowKey={(row) => row.vehicleNo}
-                  rowClassName={(row) =>
-                    row.isTopPerformer ? 'bg-success-light/35 hover:bg-success-light/55' : ''
-                  }
-                  caption={`${t.fuelConsumption.tableTitle} — ${tablePeriodDisplayLabel}`}
-                  emptyMessage={t.fuelConsumption.emptyMessage}
-                />
+                <>
+                  <DataTable
+                    columns={columns}
+                    data={paginatedTableRows}
+                    rowKey={(row) => row.rowId}
+                    rowClassName={(row) =>
+                      row.isTopPerformer ? 'bg-success-light/35 hover:bg-success-light/55' : ''
+                    }
+                    caption={`${t.fuelConsumption.tableTitle} — ${tablePeriodDisplayLabel}`}
+                    emptyMessage={t.fuelConsumption.emptyMessage}
+                  />
+                  {totalTablePages > 1 ? (
+                    <div className="border-t border-line/70 px-4 py-2">
+                      <Pagination
+                        currentPage={tablePage}
+                        totalPages={totalTablePages}
+                        onPageChange={setTablePage}
+                        totalItems={tableRows.length}
+                        pageSize={TABLE_PAGE_SIZE}
+                      />
+                    </div>
+                  ) : null}
+                </>
               )}
             </Card.Body>
           </Card>
