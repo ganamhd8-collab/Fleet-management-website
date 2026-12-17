@@ -47,12 +47,25 @@ import {
   type Language,
 } from '@/lib/i18n';
 import type { ExportFormat } from '@/lib/reportExporter';
-import { formatEgp, formatNumber } from '@/lib/utils';
+import { cn, formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
-import type { RefuelEventRow, RefuelResolutionStatus, TimeSeriesDataPoint } from '@/types';
+import type {
+  RefuelEventRow,
+  RefuelResolutionStatus,
+  TankKind,
+  TimeSeriesDataPoint,
+} from '@/types';
 import { DEFAULT_DATE_RANGE, LIVE_DATA, daysBetween, cairoTodayIso } from '@/lib/liveDefaults';
+import { isDemoMode } from '@/lib/demoMode';
 import { matchesSearch } from '@/lib/search';
+import {
+  MAJOR_TANK_COLOR,
+  MINOR_TANK_COLOR,
+  fetchTankCountByVehicle,
+  hashSeed,
+  matchesTankSearch,
+} from './dualTankReportUtils';
 
 const PAGE_SIZE = 10;
 
@@ -81,8 +94,110 @@ function translateRefuelStatus(status: RefuelResolutionStatus, isAr: boolean): s
   return 'غير معالَجة';
 }
 
-function buildRefuelVehicleOptions(
+interface DualTankRefuelRow extends RefuelEventRow {
+  tankType: TankKind;
+  isSyntheticMinor?: boolean;
+}
+
+interface RefuelKpiSummary {
+  totalVolume: number;
+  totalEvents: number;
+  totalCostEgp: number;
+  avgUnitPrice: number;
+  activeUnresolvedCount: number;
+}
+
+function aggregateRefuelKpis(rows: DualTankRefuelRow[]): RefuelKpiSummary {
+  const totalVolume = rows.reduce((sum, r) => sum + r.volumeAddedLiters, 0);
+  const totalEvents = rows.length;
+  const totalCostEgp = rows.reduce((sum, r) => sum + r.totalCostEgp, 0);
+  const avgUnitPrice = totalVolume > 0 ? totalCostEgp / totalVolume : 0;
+  const activeUnresolvedCount = rows.filter((r) => r.resolutionStatus !== 'resolved').length;
+  return { totalVolume, totalEvents, totalCostEgp, avgUnitPrice, activeUnresolvedCount };
+}
+
+function buildMinorEventTimestamp(iso: string, seed: number): string {
+  try {
+    const parsed = parseISO(iso);
+    if (!isValid(parsed)) return iso;
+    const shifted = new Date(parsed.getTime() - (20 + (seed % 50)) * 60_000);
+    if (shifted.toISOString().slice(0, 10) !== iso.slice(0, 10)) return iso;
+    return shifted.toISOString();
+  } catch {
+    return iso;
+  }
+}
+
+function buildDualTankRefuelRows(
   rows: RefuelEventRow[],
+  tankCountByVehicle: Map<string, 'single' | 'multi'>,
+  isLive: boolean,
+  localMinorResolved: Record<string, boolean>
+): DualTankRefuelRow[] {
+  const expanded: DualTankRefuelRow[] = [];
+  const hasAnyExplicitMinor = rows.some((r) => r.tankType === 'minor');
+
+  for (const row of rows) {
+    if (row.tankType === 'major' || row.tankType === 'minor') {
+      expanded.push({ ...row, tankType: row.tankType });
+      continue;
+    }
+
+    expanded.push({ ...row, tankType: 'major' });
+
+    if (!isLive && !hasAnyExplicitMinor) {
+      const configured = tankCountByVehicle.get(row.vehicleNo);
+      const isMultiTank =
+        configured !== undefined ? configured === 'multi' : row.fleetGroup === 'Heavy Vehicles';
+      const seed = hashSeed(`${row.id}:${row.vehicleNo}`);
+      if (isMultiTank && seed % 4 !== 0) {
+        const factor = 0.36 + (seed % 12) * 0.01;
+        const minorId = `${row.id}-MINOR`;
+        const tankCapacityLiters = Math.max(40, Math.round(row.tankCapacityLiters * factor));
+        const tankBeforePercent = Math.min(
+          85,
+          Math.max(10, row.tankBeforePercent + ((seed % 7) - 3))
+        );
+        const tankAfterPercent = Math.min(
+          100,
+          Math.max(tankBeforePercent + 20, row.tankAfterPercent - (seed % 5))
+        );
+        const tankBeforeLiters = Number(((tankCapacityLiters * tankBeforePercent) / 100).toFixed(1));
+        const tankAfterLiters = Number(((tankCapacityLiters * tankAfterPercent) / 100).toFixed(1));
+        const volumeAddedLiters = Number(
+          Math.max(5, tankAfterLiters - tankBeforeLiters).toFixed(1)
+        );
+        const totalCostEgp = Math.round(volumeAddedLiters * row.unitPriceEgp);
+        const override = localMinorResolved[minorId];
+        const resolutionStatus: RefuelResolutionStatus =
+          override === true ? 'resolved' : override === false ? 'unresolved' : row.resolutionStatus;
+
+        expanded.push({
+          ...row,
+          id: minorId,
+          tankType: 'minor',
+          isSyntheticMinor: true,
+          timestamp: buildMinorEventTimestamp(row.timestamp, seed),
+          tankCapacityLiters,
+          tankBeforeLiters,
+          tankAfterLiters,
+          tankBeforePercent,
+          tankAfterPercent,
+          volumeAddedLiters,
+          totalCostEgp,
+          receiptRef: row.receiptRef ? `${row.receiptRef}-M` : '',
+          linkedAlertId: row.linkedAlertId ? `${row.linkedAlertId}-MINOR` : undefined,
+          resolutionStatus,
+        });
+      }
+    }
+  }
+
+  return expanded.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+function buildRefuelVehicleOptions(
+  rows: DualTankRefuelRow[],
   selectedGroup: string,
   allVehiclesLabel: string,
   allInGroupLabel: string,
@@ -103,18 +218,20 @@ function buildRefuelVehicleOptions(
 }
 
 function filterRefuelRows(
-  rows: RefuelEventRow[],
+  rows: DualTankRefuelRow[],
   dateRange: { start: string; end: string },
   selectedGroup: string,
   selectedVehicle: string,
   searchQuery: string,
-  lang: Language
-): RefuelEventRow[] {
+  lang: Language,
+  tankFilter: string = 'all'
+): DualTankRefuelRow[] {
   const q = searchQuery.trim().toLowerCase();
   return rows.filter((row) => {
     if (row.date < dateRange.start || row.date > dateRange.end) return false;
     if (selectedGroup !== 'all' && row.fleetGroup !== selectedGroup) return false;
     if (selectedVehicle !== 'all' && row.vehicleNo !== selectedVehicle) return false;
+    if (tankFilter !== 'all' && row.tankType !== tankFilter) return false;
     if (q) {
       const matches =
         matchesSearch(q, row.vehicleNo) ||
@@ -124,7 +241,8 @@ function filterRefuelRows(
         matchesSearch(q, row.location) ||
         matchesSearch(q, row.receiptRef) ||
         matchesSearch(q, row.id) ||
-        matchesSearch(q, row.linkedAlertId);
+        matchesSearch(q, row.linkedAlertId) ||
+        matchesTankSearch(q, row.tankType);
       if (!matches) return false;
     }
     return true;
@@ -136,12 +254,15 @@ interface RefuelFilterExportBarProps {
   ariaLabel: string;
   dateRange: { start: string; end: string };
   onDateRangeChange: (start: string, end: string) => void;
-  selectedGroup: string;
-  onGroupChange: (group: string) => void;
-  groupOptions: SelectOption[];
+  selectedGroup?: string;
+  onGroupChange?: (group: string) => void;
+  groupOptions?: SelectOption[];
   selectedVehicle: string;
   onVehicleChange: (vehicle: string) => void;
   vehicleOptions: SelectOption[];
+  selectedTank?: string;
+  onTankChange?: (tank: string) => void;
+  tankOptions?: SelectOption[];
   searchQuery: string;
   onSearchChange: (value: string) => void;
   hasActiveFilters: boolean;
@@ -159,12 +280,12 @@ function RefuelFilterExportBar({
   ariaLabel,
   dateRange,
   onDateRangeChange,
-  selectedGroup,
-  onGroupChange,
-  groupOptions,
   selectedVehicle,
   onVehicleChange,
   vehicleOptions,
+  selectedTank,
+  onTankChange,
+  tankOptions,
   searchQuery,
   onSearchChange,
   hasActiveFilters,
@@ -196,20 +317,22 @@ function RefuelFilterExportBar({
           />
 
           <Select
-            aria-label={isAr ? 'تصفية حسب مجموعة المركبات' : 'Filter by vehicle group'}
-            value={selectedGroup}
-            onChange={(e) => onGroupChange(e.target.value)}
-            options={groupOptions}
-            wrapperClassName="w-full sm:w-48"
-          />
-
-          <Select
             aria-label={isAr ? 'تصفية حسب مركبة محددة' : 'Filter by specific vehicle'}
             value={selectedVehicle}
             onChange={(e) => onVehicleChange(e.target.value)}
             options={vehicleOptions}
-            wrapperClassName="w-full sm:w-44"
+            wrapperClassName="w-full sm:w-48"
           />
+
+          {tankOptions && onTankChange && selectedTank !== undefined ? (
+            <Select
+              aria-label={isAr ? 'تصفية حسب نوع الخزان' : 'Filter by tank type'}
+              value={selectedTank}
+              onChange={(e) => onTankChange(e.target.value)}
+              options={tankOptions}
+              wrapperClassName="w-full sm:w-44"
+            />
+          ) : null}
 
           <Input
             aria-label={isAr ? 'بحث في عمليات التزود' : 'Search refuel events'}
@@ -270,17 +393,57 @@ export function RefuelReportView() {
   const [tableDateRange, setTableDateRange] = useState(DEFAULT_DATE_RANGE);
   const [tableGroup, setTableGroup] = useState('all');
   const [tableVehicle, setTableVehicle] = useState('all');
+  const [tableTankFilter, setTableTankFilter] = useState<'all' | TankKind>('all');
   const [tableSearch, setTableSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [localMinorResolved, setLocalMinorResolved] = useState<Record<string, boolean>>({});
 
-  const allRows = useAppStore((s) => s.refuelEvents);
+  const isLive = LIVE_DATA && !isDemoMode();
+
+  const tankFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: 'all', label: isAr ? 'جميع الخزانات' : 'All Tanks' },
+      { value: 'major', label: t.liveMonitoring.majorTank },
+      { value: 'minor', label: t.liveMonitoring.minorTank },
+    ],
+    [isAr, t]
+  );
+
+  const storeRows = useAppStore((s) => s.refuelEvents);
   const setRefuelAcknowledged = useAppStore((s) => s.setRefuelAcknowledged);
   const focusedRecord = useAppStore((s) => s.focusedRecord);
   const setFocusedRecord = useAppStore((s) => s.setFocusedRecord);
 
   const focusedRefuelId = focusedRecord?.target === 'refuel' ? focusedRecord.id : null;
 
-  const { loading, error, refetch } = useSimulatedFetch(() => api.getRefuelReport(), []);
+  const { data: fetchedData, loading, error, refetch } = useSimulatedFetch(async () => {
+    const [, tankCountByVehicle] = await Promise.all([
+      api.getRefuelReport(),
+      fetchTankCountByVehicle(),
+    ]);
+    return { tankCountByVehicle };
+  }, []);
+
+  const tankCountByVehicle = useMemo(
+    () => fetchedData?.tankCountByVehicle ?? new Map<string, 'single' | 'multi'>(),
+    [fetchedData]
+  );
+
+  const allRows = useMemo<DualTankRefuelRow[]>(
+    () => buildDualTankRefuelRows(storeRows, tankCountByVehicle, isLive, localMinorResolved),
+    [storeRows, tankCountByVehicle, isLive, localMinorResolved]
+  );
+
+  const handleToggleRefuelAck = React.useCallback(
+    (row: DualTankRefuelRow, nextChecked: boolean) => {
+      if (row.isSyntheticMinor) {
+        setLocalMinorResolved((prev) => ({ ...prev, [row.id]: nextChecked }));
+      } else {
+        setRefuelAcknowledged(row.id, nextChecked);
+      }
+    },
+    [setRefuelAcknowledged]
+  );
 
   const vehicleGroupOptions = useMemo(
     () =>
@@ -291,11 +454,17 @@ export function RefuelReportView() {
     [lang]
   );
 
-  const exportColumns = useMemo<ExportColumn<RefuelEventRow>[]>(
+  const exportColumns = useMemo<ExportColumn<DualTankRefuelRow>[]>(
     () => [
       { key: 'id', header: isAr ? 'رقم الحدث' : 'Event ID' },
       { key: 'timestamp', header: isAr ? 'التاريخ والوقت' : 'Timestamp' },
       { key: 'vehicleNo', header: isAr ? 'المركبة' : 'Vehicle' },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        format: (val) =>
+          val === 'minor' ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank,
+      },
       {
         key: 'fleetGroup',
         header: isAr ? 'مجموعة المركبات' : 'Vehicle Group',
@@ -339,7 +508,7 @@ export function RefuelReportView() {
         format: (val) => translateRefuelStatus(String(val) as RefuelResolutionStatus, isAr),
       },
     ],
-    [isAr, lang]
+    [isAr, lang, t]
   );
 
   // ---- Summary Cards Derived Data ----
@@ -360,21 +529,14 @@ export function RefuelReportView() {
     [allRows, cardDateRange, cardGroup, cardVehicle, cardSearch, lang]
   );
 
-  const kpis = useMemo(() => {
-    const totalVolume = cardRows.reduce((sum, r) => sum + r.volumeAddedLiters, 0);
-    const totalEvents = cardRows.length;
-    const totalCostEgp = cardRows.reduce((sum, r) => sum + r.totalCostEgp, 0);
-    const avgUnitPrice = totalVolume > 0 ? totalCostEgp / totalVolume : 0;
-    const activeUnresolvedCount = cardRows.filter((r) => r.resolutionStatus !== 'resolved').length;
-
-    return {
-      totalVolume,
-      totalEvents,
-      totalCostEgp,
-      avgUnitPrice,
-      activeUnresolvedCount,
-    };
-  }, [cardRows]);
+  const majorKpis = useMemo(
+    () => aggregateRefuelKpis(cardRows.filter((r) => r.tankType === 'major')),
+    [cardRows]
+  );
+  const minorKpis = useMemo(
+    () => aggregateRefuelKpis(cardRows.filter((r) => r.tankType === 'minor')),
+    [cardRows]
+  );
 
   // ---- Figures Derived Data ----
   const figureVehicleOptions = useMemo(
@@ -396,53 +558,52 @@ export function RefuelReportView() {
   );
 
   const chartSeries = useMemo(() => {
-    const byDate = new Map<
-      string,
-      { date: string; volumeLiters: number; costEgp: number; events: number }
-    >();
+    const majorByDate = new Map<string, { volumeLiters: number; costEgp: number; events: number }>();
+    const minorByDate = new Map<string, { volumeLiters: number; costEgp: number; events: number }>();
+    const dateSet = new Set<string>();
+
     for (const row of figureRows) {
-      const existing = byDate.get(row.date) ?? {
-        date: row.date,
-        volumeLiters: 0,
-        costEgp: 0,
-        events: 0,
-      };
+      dateSet.add(row.date);
+      const map = row.tankType === 'minor' ? minorByDate : majorByDate;
+      const existing = map.get(row.date) ?? { volumeLiters: 0, costEgp: 0, events: 0 };
       existing.volumeLiters += row.volumeAddedLiters;
       existing.costEgp += row.totalCostEgp;
       existing.events += 1;
-      byDate.set(row.date, existing);
+      map.set(row.date, existing);
     }
 
     // days without an event are 0 (else the line joins the event days as if every day had them)
-    if (LIVE_DATA) {
+    if (isLive) {
       const today = cairoTodayIso();
       const end = figureDateRange.end && figureDateRange.end < today ? figureDateRange.end : today;
       for (const day of daysBetween(figureDateRange.start, end)) {
-        if (!byDate.has(day))
-          byDate.set(day, {
-            date: day,
-            volumeLiters: 0,
-            costEgp: 0,
-            events: 0,
-          });
+        dateSet.add(day);
       }
     }
-    const sorted = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
-    const volume: TimeSeriesDataPoint[] = sorted.map((d) => ({
-      date: d.date,
-      value: Number(d.volumeLiters.toFixed(1)),
-    }));
-    const events: TimeSeriesDataPoint[] = sorted.map((d) => ({
-      date: d.date,
-      value: d.events,
-    }));
-    const cost: TimeSeriesDataPoint[] = sorted.map((d) => ({
-      date: d.date,
-      value: Math.round(d.costEgp),
-    }));
+    const sortedDates = Array.from(dateSet).sort((a, b) => a.localeCompare(b));
+    const empty = { volumeLiters: 0, costEgp: 0, events: 0 };
+    const buildSeries = (
+      map: Map<string, { volumeLiters: number; costEgp: number; events: number }>
+    ) => ({
+      volume: sortedDates.map<TimeSeriesDataPoint>((date) => ({
+        date,
+        value: Number((map.get(date) ?? empty).volumeLiters.toFixed(1)),
+      })),
+      events: sortedDates.map<TimeSeriesDataPoint>((date) => ({
+        date,
+        value: (map.get(date) ?? empty).events,
+      })),
+      cost: sortedDates.map<TimeSeriesDataPoint>((date) => ({
+        date,
+        value: Math.round((map.get(date) ?? empty).costEgp),
+      })),
+    });
 
-    return { volume, events, cost };
-  }, [figureRows, figureDateRange]);
+    return {
+      major: buildSeries(majorByDate),
+      minor: buildSeries(minorByDate),
+    };
+  }, [figureRows, figureDateRange, isLive]);
 
   // ---- Table Derived Data ----
   const tableVehicleOptions = useMemo(
@@ -458,13 +619,29 @@ export function RefuelReportView() {
   );
 
   const tableRows = useMemo(
-    () => filterRefuelRows(allRows, tableDateRange, tableGroup, tableVehicle, tableSearch, lang),
-    [allRows, tableDateRange, tableGroup, tableVehicle, tableSearch, lang]
+    () =>
+      filterRefuelRows(
+        allRows,
+        tableDateRange,
+        tableGroup,
+        tableVehicle,
+        tableSearch,
+        lang,
+        tableTankFilter
+      ),
+    [allRows, tableDateRange, tableGroup, tableVehicle, tableSearch, lang, tableTankFilter]
   );
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [tableDateRange.start, tableDateRange.end, tableGroup, tableVehicle, tableSearch]);
+  }, [
+    tableDateRange.start,
+    tableDateRange.end,
+    tableGroup,
+    tableVehicle,
+    tableTankFilter,
+    tableSearch,
+  ]);
 
   // Auto-locate focused refuel event when arriving from Fuel Alerts (Refuel Event)
   useEffect(() => {
@@ -476,6 +653,7 @@ export function RefuelReportView() {
       setTableDateRange(DEFAULT_DATE_RANGE);
       setTableGroup('all');
       setTableVehicle('all');
+      setTableTankFilter('all');
       setTableSearch('');
     }
   }, [focusedRefuelId, allRows.length, tableRows]);
@@ -549,6 +727,7 @@ export function RefuelReportView() {
     setTableDateRange(DEFAULT_DATE_RANGE);
     setTableGroup('all');
     setTableVehicle('all');
+    setTableTankFilter('all');
     setTableSearch('');
   };
   const hasActiveTableFilters =
@@ -556,12 +735,13 @@ export function RefuelReportView() {
     tableDateRange.end !== DEFAULT_DATE_RANGE.end ||
     tableGroup !== 'all' ||
     tableVehicle !== 'all' ||
+    tableTankFilter !== 'all' ||
     tableSearch.trim() !== '';
 
   const currencyUnit = isAr ? 'ج.م' : 'EGP';
   const perLUnit = isAr ? '/لتر' : '/L';
 
-  const columns = useMemo<DataTableColumn<RefuelEventRow>[]>(
+  const columns = useMemo<DataTableColumn<DualTankRefuelRow>[]>(
     () => [
       {
         key: 'timestamp',
@@ -590,6 +770,31 @@ export function RefuelReportView() {
             </div>
           </div>
         ),
+      },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        sortable: true,
+        render: (val) => {
+          const isMinor = val === 'minor';
+          return (
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                isMinor
+                  ? 'border-amber-300/70 bg-amber-50 text-amber-800'
+                  : 'border-ocean/25 bg-primary-50 text-ocean-strong'
+              )}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: isMinor ? MINOR_TANK_COLOR : MAJOR_TANK_COLOR }}
+                aria-hidden="true"
+              />
+              {isMinor ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank}
+            </span>
+          );
+        },
       },
       {
         key: 'location',
@@ -691,7 +896,7 @@ export function RefuelReportView() {
                   checked={isAcknowledged}
                   onChange={(e) => {
                     const nextChecked = e.target.checked;
-                    setRefuelAcknowledged(row.id, nextChecked);
+                    handleToggleRefuelAck(row, nextChecked);
                     toast.success(
                       nextChecked
                         ? isAr
@@ -767,7 +972,7 @@ export function RefuelReportView() {
               <button
                 type="button"
                 onClick={() => {
-                  setRefuelAcknowledged(row.id, true);
+                  handleToggleRefuelAck(row, true);
                   toast.success(
                     isAr
                       ? `تمت مراجعة عملية التزود ${row.id} (${row.vehicleNo}) ومزامنة تنبيه الوقود.`
@@ -783,7 +988,7 @@ export function RefuelReportView() {
         },
       },
     ],
-    [isAr, lang, t, currencyUnit, perLUnit, setRefuelAcknowledged, setFocusedRecord]
+    [isAr, lang, t, currencyUnit, perLUnit, handleToggleRefuelAck, setFocusedRecord]
   );
 
   return (
@@ -846,11 +1051,30 @@ export function RefuelReportView() {
               resetLabel={t.common.reset}
             />
 
+            <div className="flex flex-wrap items-center gap-3 px-0.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-ocean/25 bg-primary-50 px-2.5 py-0.5 font-semibold text-ocean-strong">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                  aria-hidden="true"
+                />
+                {t.liveMonitoring.majorTank}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: MINOR_TANK_COLOR }}
+                  aria-hidden="true"
+                />
+                {t.liveMonitoring.minorTank}
+              </span>
+            </div>
+
             <section
               aria-label={isAr ? 'مؤشرات ملخص التزود بالوقود' : 'Refuel summary KPIs'}
               className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
             >
-              <div className="rounded-card border border-line/80 bg-white p-5 shadow-card">
+              <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled Volume'}
@@ -859,17 +1083,37 @@ export function RefuelReportView() {
                     <Fuel className="h-5 w-5" aria-hidden="true" />
                   </span>
                 </div>
-                <p className="mt-3 text-2xl font-bold tracking-tight text-ink">
-                  {formatNumber(kpis.totalVolume, 1)} {t.common.ltr}
-                </p>
-                <p className="mt-2 text-xs text-ink-muted">
-                  {isAr
-                    ? 'الوقود المضاف خلال الفترة المحددة كما قاسه الحساس'
-                    : 'Fuel added in the selected period, as measured by the sensor'}
-                </p>
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
+                    </span>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-ink">
+                      {formatNumber(majorKpis.totalVolume, 1)} {t.common.ltr}
+                    </p>
+                  </div>
+                  <div className="border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                      {formatNumber(minorKpis.totalVolume, 1)} {t.common.ltr}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-card border border-line/80 bg-white p-5 shadow-card">
+              <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {isAr ? 'إجمالي عمليات التزود' : 'Total Refuel Events'}
@@ -878,18 +1122,39 @@ export function RefuelReportView() {
                     <Droplets className="h-5 w-5" aria-hidden="true" />
                   </span>
                 </div>
-                <p className="mt-3 text-2xl font-bold tracking-tight text-ink">
-                  {formatNumber(kpis.totalEvents, 0)}{' '}
-                  <span className="text-sm font-semibold text-ink-muted">{t.common.events}</span>
-                </p>
-                <p className="mt-2 text-xs text-ink-muted">
-                  {isAr
-                    ? 'عمليات التزود التي رصدها الحساس والمطابقة للفلاتر'
-                    : 'Refuels detected by the sensor, matching the filters'}
-                </p>
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
+                    </span>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-ink">
+                      {formatNumber(majorKpis.totalEvents, 0)}{' '}
+                      <span className="text-xs font-semibold text-ink-muted">{t.common.events}</span>
+                    </p>
+                  </div>
+                  <div className="border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                      {formatNumber(minorKpis.totalEvents, 0)}{' '}
+                      <span className="text-xs font-semibold text-ink-muted">{t.common.events}</span>
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-card border border-line/80 bg-white p-5 shadow-card">
+              <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {isAr ? 'إجمالي تكلفة التزود' : 'Total Refuel Cost'}
@@ -898,17 +1163,45 @@ export function RefuelReportView() {
                     <Banknote className="h-5 w-5" aria-hidden="true" />
                   </span>
                 </div>
-                <p className="mt-3 text-2xl font-bold tracking-tight text-ink">
-                  {formatEgp(kpis.totalCostEgp, 0, lang)}
-                </p>
-                <p className="mt-2 text-xs text-ink-muted">
-                  {isAr ? 'متوسط سعر الوحدة:' : 'Avg unit price:'} {currencyUnit}{' '}
-                  {kpis.avgUnitPrice.toFixed(2)}
-                  {perLUnit}
-                </p>
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
+                    </span>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-ink">
+                      {formatEgp(majorKpis.totalCostEgp, 0, lang)}
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      {isAr ? 'متوسط:' : 'Avg:'} {currencyUnit} {majorKpis.avgUnitPrice.toFixed(2)}
+                      {perLUnit}
+                    </p>
+                  </div>
+                  <div className="border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                      {formatEgp(minorKpis.totalCostEgp, 0, lang)}
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      {isAr ? 'متوسط:' : 'Avg:'} {currencyUnit} {minorKpis.avgUnitPrice.toFixed(2)}
+                      {perLUnit}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-card border border-line/80 bg-white p-5 shadow-card">
+              <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {isAr ? 'عمليات التزود النشطة / غير المعالَجة' : 'Active / Unresolved Refuels'}
@@ -917,36 +1210,77 @@ export function RefuelReportView() {
                     <ShieldAlert className="h-5 w-5" aria-hidden="true" />
                   </span>
                 </div>
-                <div className="mt-3 flex items-center gap-2.5">
-                  <p
-                    className={
-                      kpis.activeUnresolvedCount > 0
-                        ? 'text-2xl font-bold tracking-tight text-danger-dark'
-                        : 'text-2xl font-bold tracking-tight text-success-dark'
-                    }
-                  >
-                    {formatNumber(kpis.activeUnresolvedCount, 0)}
-                  </p>
-                  <Badge
-                    variant={kpis.activeUnresolvedCount > 0 ? 'danger' : 'success'}
-                    size="sm"
-                    dot
-                    pulse={kpis.activeUnresolvedCount > 0}
-                  >
-                    {kpis.activeUnresolvedCount > 0
-                      ? isAr
-                        ? 'يلزم إجراء'
-                        : 'Action Required'
-                      : isAr
-                        ? 'تمت معالجة الكل'
-                        : 'All Resolved'}
-                  </Badge>
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
+                    </span>
+                    <div className="mt-1 flex items-center gap-2">
+                      <p
+                        className={
+                          majorKpis.activeUnresolvedCount > 0
+                            ? 'text-xl font-bold tracking-tight text-danger-dark'
+                            : 'text-xl font-bold tracking-tight text-success-dark'
+                        }
+                      >
+                        {formatNumber(majorKpis.activeUnresolvedCount, 0)}
+                      </p>
+                      <Badge
+                        variant={majorKpis.activeUnresolvedCount > 0 ? 'danger' : 'success'}
+                        size="sm"
+                        dot
+                        pulse={majorKpis.activeUnresolvedCount > 0}
+                      >
+                        {majorKpis.activeUnresolvedCount > 0
+                          ? isAr
+                            ? 'يلزم إجراء'
+                            : 'Action Required'
+                          : isAr
+                            ? 'تمت المعالجة'
+                            : 'All Resolved'}
+                      </Badge>
+                    </div>
+                  </div>
+                  <div className="border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <div className="mt-1 flex items-center gap-2">
+                      <p
+                        className={
+                          minorKpis.activeUnresolvedCount > 0
+                            ? 'text-base font-bold tracking-tight text-danger-dark'
+                            : 'text-base font-bold tracking-tight text-success-dark'
+                        }
+                      >
+                        {formatNumber(minorKpis.activeUnresolvedCount, 0)}
+                      </p>
+                      <Badge
+                        variant={minorKpis.activeUnresolvedCount > 0 ? 'danger' : 'success'}
+                        size="sm"
+                        dot={minorKpis.activeUnresolvedCount > 0}
+                      >
+                        {minorKpis.activeUnresolvedCount > 0
+                          ? isAr
+                            ? 'يلزم إجراء'
+                            : 'Action Required'
+                          : isAr
+                            ? 'تمت المعالجة'
+                            : 'All Resolved'}
+                      </Badge>
+                    </div>
+                  </div>
                 </div>
-                <p className="mt-2 text-xs text-ink-muted">
-                  {isAr
-                    ? 'يشمل عمليات التزود غير المعالَجة وقيد التحقيق'
-                    : 'Includes open unresolved & investigating refuels'}
-                </p>
               </div>
             </section>
           </div>
@@ -995,8 +1329,12 @@ export function RefuelReportView() {
                     ? 'حجم الوقود المضاف يوميًا كما قاسه الحساس (لتر)'
                     : 'Fuel added per day, as measured by the sensor (Liters)'
                 }
-                data={chartSeries.volume}
-                color="#2A7EBD"
+                data={chartSeries.major.volume}
+                color={MAJOR_TANK_COLOR}
+                seriesLabel={t.liveMonitoring.majorTank}
+                secondaryData={chartSeries.minor.volume}
+                secondaryColor={MINOR_TANK_COLOR}
+                secondaryLabel={t.liveMonitoring.minorTank}
                 valueType="liters"
                 showTimeframeToggle={false}
               />
@@ -1007,8 +1345,12 @@ export function RefuelReportView() {
                     ? 'العدد اليومي لعمليات التزود بالوقود المسجّلة'
                     : 'Daily count of recorded refueling stops'
                 }
-                data={chartSeries.events}
-                color="#283A88"
+                data={chartSeries.major.events}
+                color={MAJOR_TANK_COLOR}
+                seriesLabel={t.liveMonitoring.majorTank}
+                secondaryData={chartSeries.minor.events}
+                secondaryColor={MINOR_TANK_COLOR}
+                secondaryLabel={t.liveMonitoring.minorTank}
                 valueType="count"
                 showTimeframeToggle={false}
               />
@@ -1017,8 +1359,12 @@ export function RefuelReportView() {
                 subtitle={
                   isAr ? 'إجمالي تكلفة التزود اليومية (ج.م)' : 'Daily total refueling cost (EGP)'
                 }
-                data={chartSeries.cost}
-                color="#1E6A4C"
+                data={chartSeries.major.cost}
+                color={MAJOR_TANK_COLOR}
+                seriesLabel={t.liveMonitoring.majorTank}
+                secondaryData={chartSeries.minor.cost}
+                secondaryColor={MINOR_TANK_COLOR}
+                secondaryLabel={t.liveMonitoring.minorTank}
                 valueType="egp"
                 showTimeframeToggle={false}
               />
@@ -1042,6 +1388,9 @@ export function RefuelReportView() {
               selectedVehicle={tableVehicle}
               onVehicleChange={setTableVehicle}
               vehicleOptions={tableVehicleOptions}
+              selectedTank={tableTankFilter}
+              onTankChange={(val) => setTableTankFilter(val as 'all' | TankKind)}
+              tankOptions={tankFilterOptions}
               searchQuery={tableSearch}
               onSearchChange={setTableSearch}
               hasActiveFilters={hasActiveTableFilters}
@@ -1089,7 +1438,9 @@ export function RefuelReportView() {
                 rowClassName={(row) =>
                   row.id === focusedRefuelId
                     ? 'bg-primary-50/85 ring-1 ring-inset ring-ocean/40'
-                    : ''
+                    : row.tankType === 'minor'
+                      ? 'bg-amber-50/35 hover:bg-amber-50/65'
+                      : ''
                 }
                 caption={isAr ? 'سجل عمليات التزود بالوقود للأسطول' : 'Fleet refueling event log'}
                 emptyMessage={

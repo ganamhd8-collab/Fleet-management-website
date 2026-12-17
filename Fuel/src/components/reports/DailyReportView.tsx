@@ -35,17 +35,31 @@ import {
 } from '@/lib/i18n';
 import { formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
-import type { DailyReportRow } from '@/types';
+import type { DailyReportRow, TankKind } from '@/types';
 import { ReportPageLayout } from './ReportPageLayout';
-import { ReportSummaryStrip } from './ReportSummaryStrip';
+import { ReportSummaryStrip, type ReportMetricsSummary } from './ReportSummaryStrip';
 import { ReportFiguresGrid, type ReportFiguresSeries } from './ReportFiguresGrid';
-import { FUEL_PRICE_EGP_PER_LITER, LAST_FULL_DAY } from '@/lib/liveDefaults';
+import { FUEL_PRICE_EGP_PER_LITER, LAST_FULL_DAY, LIVE_DATA } from '@/lib/liveDefaults';
+import { isDemoMode } from '@/lib/demoMode';
 import { matchesSearch } from '@/lib/search';
 
 const PAGE_SIZE = 15;
+const MAJOR_TANK_COLOR = '#2A7EBD';
+const MINOR_TANK_COLOR = '#D97706';
 
 interface DailyReportRowWithCost extends DailyReportRow {
+  rowId: string;
+  tankType: TankKind;
+  hasMinorTank: boolean;
   totalFuelConsumedCostEgp: number;
+}
+
+function hashSeed(input: string): number {
+  let hash = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    hash = (hash * 31 + input.charCodeAt(i)) % 997;
+  }
+  return hash;
 }
 
 const VEHICLE_GROUP_VALUES = [
@@ -66,30 +80,309 @@ function formatReportDate(isoDate: string, lang: Language): string {
   }
 }
 
+function expandDailyRowsWithTanks(
+  rawRows: DailyReportRow[],
+  tankCountByVehicle: Map<string, 'single' | 'multi'>,
+  isLive: boolean
+): DailyReportRowWithCost[] {
+  const expanded: DailyReportRowWithCost[] = [];
+  const vehiclesWithExplicitMinor = new Set(
+    rawRows.filter((r) => r.tankType === 'minor').map((r) => r.name)
+  );
+
+  for (const row of rawRows) {
+    // If backend already emits explicit tankType rows, preserve them cleanly
+    if (row.tankType === 'major' || row.tankType === 'minor') {
+      const configured = tankCountByVehicle.get(row.name);
+      const hasMinor =
+        typeof row.hasMinorTank === 'boolean'
+          ? row.hasMinorTank
+          : row.tankType === 'minor' ||
+            vehiclesWithExplicitMinor.has(row.name) ||
+            configured === 'multi';
+      expanded.push({
+        ...row,
+        rowId: `${row.tripId}::${row.tankType}`,
+        tankType: row.tankType,
+        hasMinorTank: hasMinor,
+        totalFuelConsumedCostEgp: Math.round(row.fuelConsumedLiters * FUEL_PRICE_EGP_PER_LITER),
+      });
+      continue;
+    }
+
+    const configured = tankCountByVehicle.get(row.name);
+    const hasMinorTank =
+      typeof row.hasMinorTank === 'boolean'
+        ? row.hasMinorTank
+        : Boolean(row.minorTank) ||
+          (configured !== undefined ? configured === 'multi' : row.fleetGroup === 'Heavy Vehicles');
+
+    // Major Tank row (single-tank vehicles & primary tank on two-tank vehicles)
+    expanded.push({
+      ...row,
+      rowId: `${row.tripId}::major`,
+      tankType: 'major',
+      hasMinorTank,
+      totalFuelConsumedCostEgp: Math.round(row.fuelConsumedLiters * FUEL_PRICE_EGP_PER_LITER),
+    });
+
+    // Minor Tank row (secondary tank on two-tank vehicles only)
+    if (hasMinorTank) {
+      if (row.minorTank) {
+        const m = row.minorTank;
+        expanded.push({
+          ...row,
+          rowId: `${row.tripId}::minor`,
+          tankType: 'minor',
+          hasMinorTank: true,
+          operatingHours: Number((m.operatingHours || 0).toFixed(1)),
+          totalDistance: Math.round(m.totalDistance || 0),
+          fuelConsumedLiters: Number((m.fuelConsumedLiters || 0).toFixed(1)),
+          fuelRateKmPerL:
+            m.fuelRateKmPerL ||
+            (m.fuelConsumedLiters > 0 ? m.totalDistance / m.fuelConsumedLiters : 0),
+          refuelCount: m.refuelCount || 0,
+          totalRefueledLiters: Number((m.totalRefueledLiters || 0).toFixed(1)),
+          leakEvents: m.leakEvents || 0,
+          leakedLiters: Number((m.leakedLiters || 0).toFixed(1)),
+          totalRefuelCostEgp: Math.round(m.totalRefuelCostEgp || 0),
+          totalLeakCostEgp: Math.round(m.totalLeakCostEgp || 0),
+          totalFuelConsumedCostEgp: Math.round(
+            (m.fuelConsumedLiters || 0) * FUEL_PRICE_EGP_PER_LITER
+          ),
+        });
+      } else if (isLive) {
+        // Live mode without minor-tank backend payload yet: clean zeroed secondary tank row
+        expanded.push({
+          ...row,
+          rowId: `${row.tripId}::minor`,
+          tankType: 'minor',
+          hasMinorTank: true,
+          operatingHours: 0,
+          totalDistance: 0,
+          fuelConsumedLiters: 0,
+          fuelRateKmPerL: 0,
+          refuelCount: 0,
+          totalRefueledLiters: 0,
+          leakEvents: 0,
+          leakedLiters: 0,
+          totalRefuelCostEgp: 0,
+          totalLeakCostEgp: 0,
+          totalFuelConsumedCostEgp: 0,
+        });
+      } else {
+        // Demo / Sample mode: proportional secondary tank values for two-tank vehicles
+        const seedFactor = 0.34 + (hashSeed(`${row.name}:${row.tripId}`) % 13) * 0.01;
+        const minorHours = Number((row.operatingHours * seedFactor).toFixed(1));
+        const minorDistance = Math.round(row.totalDistance * (seedFactor * 0.96));
+        const minorFuel = Number((row.fuelConsumedLiters * seedFactor).toFixed(1));
+        const minorRate = minorFuel > 0 ? Number((minorDistance / minorFuel).toFixed(2)) : 0;
+        const minorRefuelCount = row.refuelCount > 0 ? Math.max(1, Math.round(row.refuelCount * seedFactor)) : 0;
+        const minorRefueledLiters =
+          minorRefuelCount > 0 ? Number((row.totalRefueledLiters * seedFactor).toFixed(1)) : 0;
+        const minorRefuelCostEgp = Math.round(minorRefueledLiters * FUEL_PRICE_EGP_PER_LITER);
+        const minorLeakEvents = row.leakEvents > 1 ? 1 : 0;
+        const minorLeakedLiters =
+          minorLeakEvents > 0 ? Number((row.leakedLiters * 0.35).toFixed(1)) : 0;
+        const minorLeakCostEgp = Math.round(minorLeakedLiters * FUEL_PRICE_EGP_PER_LITER);
+
+        expanded.push({
+          ...row,
+          rowId: `${row.tripId}::minor`,
+          tankType: 'minor',
+          hasMinorTank: true,
+          operatingHours: minorHours,
+          totalDistance: minorDistance,
+          fuelConsumedLiters: minorFuel,
+          fuelRateKmPerL: minorRate,
+          refuelCount: minorRefuelCount,
+          totalRefueledLiters: minorRefueledLiters,
+          leakEvents: minorLeakEvents,
+          leakedLiters: minorLeakedLiters,
+          totalRefuelCostEgp: minorRefuelCostEgp,
+          totalLeakCostEgp: minorLeakCostEgp,
+          totalFuelConsumedCostEgp: Math.round(minorFuel * FUEL_PRICE_EGP_PER_LITER),
+        });
+      }
+    }
+  }
+
+  return expanded;
+}
+
+function aggregateDailySummary(rows: DailyReportRowWithCost[]): ReportMetricsSummary {
+  const totals = rows.reduce(
+    (acc, row) => ({
+      operatingHours: acc.operatingHours + row.operatingHours,
+      totalDistance: acc.totalDistance + row.totalDistance,
+      fuelConsumedLiters: acc.fuelConsumedLiters + row.fuelConsumedLiters,
+      refuelCount: acc.refuelCount + row.refuelCount,
+      totalRefueledLiters: acc.totalRefueledLiters + row.totalRefueledLiters,
+      leakEvents: acc.leakEvents + row.leakEvents,
+      leakedLiters: acc.leakedLiters + row.leakedLiters,
+      totalRefuelCostEgp: acc.totalRefuelCostEgp + row.totalRefuelCostEgp,
+      totalLeakCostEgp: acc.totalLeakCostEgp + row.totalLeakCostEgp,
+    }),
+    {
+      operatingHours: 0,
+      totalDistance: 0,
+      fuelConsumedLiters: 0,
+      refuelCount: 0,
+      totalRefueledLiters: 0,
+      leakEvents: 0,
+      leakedLiters: 0,
+      totalRefuelCostEgp: 0,
+      totalLeakCostEgp: 0,
+    }
+  );
+
+  const fuelRateKmPerL =
+    totals.fuelConsumedLiters > 0 ? totals.totalDistance / totals.fuelConsumedLiters : 0;
+
+  return {
+    operatingHours: Number(totals.operatingHours.toFixed(1)),
+    totalDistance: totals.totalDistance,
+    totalFuelConsumedLiters: Number(totals.fuelConsumedLiters.toFixed(1)),
+    totalFuelConsumedCostEgp: Math.round(totals.fuelConsumedLiters * FUEL_PRICE_EGP_PER_LITER),
+    fuelRateKmPerL,
+    refuelCount: totals.refuelCount,
+    totalRefueledLiters: Number(totals.totalRefueledLiters.toFixed(1)),
+    leakEvents: totals.leakEvents,
+    leakedLiters: Number(totals.leakedLiters.toFixed(1)),
+    totalRefuelCostEgp: totals.totalRefuelCostEgp,
+    totalLeakCostEgp: totals.totalLeakCostEgp,
+  };
+}
+
+function buildDailyFiguresSeriesBySlot(
+  rows: DailyReportRowWithCost[],
+  allSlots: string[]
+): ReportFiguresSeries {
+  type SlotBucket = {
+    operatingHours: number;
+    totalDistance: number;
+    fuelConsumedLiters: number;
+    totalFuelConsumedCostEgp: number;
+    refuelCount: number;
+    totalRefueledLiters: number;
+    leakedLiters: number;
+    totalRefuelCostEgp: number;
+    totalLeakCostEgp: number;
+  };
+
+  const bySlot = new Map<string, SlotBucket>();
+  allSlots.forEach((slot) => {
+    bySlot.set(slot, {
+      operatingHours: 0,
+      totalDistance: 0,
+      fuelConsumedLiters: 0,
+      totalFuelConsumedCostEgp: 0,
+      refuelCount: 0,
+      totalRefueledLiters: 0,
+      leakedLiters: 0,
+      totalRefuelCostEgp: 0,
+      totalLeakCostEgp: 0,
+    });
+  });
+
+  for (const row of rows) {
+    const slot = `${row.date}T${row.startTime}`;
+    const cur = bySlot.get(slot) ?? {
+      operatingHours: 0,
+      totalDistance: 0,
+      fuelConsumedLiters: 0,
+      totalFuelConsumedCostEgp: 0,
+      refuelCount: 0,
+      totalRefueledLiters: 0,
+      leakedLiters: 0,
+      totalRefuelCostEgp: 0,
+      totalLeakCostEgp: 0,
+    };
+    cur.operatingHours += row.operatingHours;
+    cur.totalDistance += row.totalDistance;
+    cur.fuelConsumedLiters += row.fuelConsumedLiters;
+    cur.totalFuelConsumedCostEgp += row.totalFuelConsumedCostEgp;
+    cur.refuelCount += row.refuelCount;
+    cur.totalRefueledLiters += row.totalRefueledLiters;
+    cur.leakedLiters += row.leakedLiters;
+    cur.totalRefuelCostEgp += row.totalRefuelCostEgp;
+    cur.totalLeakCostEgp += row.totalLeakCostEgp;
+    bySlot.set(slot, cur);
+  }
+
+  const sortedSlots = Array.from(bySlot.entries()).sort(([a], [b]) => a.localeCompare(b));
+
+  return {
+    operatingHours: sortedSlots.map(([date, v]) => ({
+      date,
+      value: Number(v.operatingHours.toFixed(1)),
+    })),
+    totalDistance: sortedSlots.map(([date, v]) => ({ date, value: v.totalDistance })),
+    totalFuelConsumedLiters: sortedSlots.map(([date, v]) => ({
+      date,
+      value: Number(v.fuelConsumedLiters.toFixed(1)),
+    })),
+    totalFuelConsumedCostEgp: sortedSlots.map(([date, v]) => ({
+      date,
+      value: Math.round(v.totalFuelConsumedCostEgp),
+    })),
+    fuelRateKmPerL: sortedSlots.map(([date, v]) => ({
+      date,
+      value:
+        v.fuelConsumedLiters > 0
+          ? Number((v.totalDistance / v.fuelConsumedLiters).toFixed(2))
+          : 0,
+    })),
+    refuelCount: sortedSlots.map(([date, v]) => ({ date, value: v.refuelCount })),
+    totalRefueledLiters: sortedSlots.map(([date, v]) => ({
+      date,
+      value: Number(v.totalRefueledLiters.toFixed(1)),
+    })),
+    leakedLiters: sortedSlots.map(([date, v]) => ({
+      date,
+      value: Number(v.leakedLiters.toFixed(1)),
+    })),
+    totalRefuelCostEgp: sortedSlots.map(([date, v]) => ({
+      date,
+      value: Math.round(v.totalRefuelCostEgp),
+    })),
+    totalLeakCostEgp: sortedSlots.map(([date, v]) => ({
+      date,
+      value: Math.round(v.totalLeakCostEgp),
+    })),
+  };
+}
+
 function filterDailyRows(
   rows: DailyReportRowWithCost[],
   selectedDay: string,
   selectedGroup: string,
   selectedVehicle: string,
-  searchQuery: string
+  searchQuery: string,
+  selectedTank: 'all' | TankKind = 'all'
 ): DailyReportRowWithCost[] {
   const q = searchQuery.trim().toLowerCase();
   return rows.filter((row) => {
     if (selectedDay && row.date !== selectedDay) return false;
     if (selectedGroup !== 'all' && row.fleetGroup !== selectedGroup) return false;
     if (selectedVehicle !== 'all' && row.name !== selectedVehicle) return false;
+    if (selectedTank !== 'all' && row.tankType !== selectedTank) return false;
     if (q) {
       const matchesTrip = matchesSearch(q, row.tripId);
       const matchesName = matchesSearch(q, row.name);
       const matchesGroup = matchesSearch(q, row.fleetGroup);
       const matchesDevice = matchesSearch(q, row.deviceId);
       const matchesInvoice = matchesSearch(q, row.invoiceRef);
+      const tankLabelEn = row.tankType === 'major' ? 'major tank' : 'minor tank';
+      const tankLabelAr = row.tankType === 'major' ? 'الخزان الرئيسي' : 'الخزان الفرعي';
+      const matchesTank = tankLabelEn.includes(q) || tankLabelAr.includes(q);
       if (
         !matchesTrip &&
         !matchesName &&
         !matchesGroup &&
         !matchesDevice &&
-        !matchesInvoice
+        !matchesInvoice &&
+        !matchesTank
       ) {
         return false;
       }
@@ -127,9 +420,9 @@ interface DailyFilterExportBarProps {
   ariaLabel: string;
   selectedDay: string;
   onDayChange: (day: string) => void;
-  selectedGroup: string;
-  onGroupChange: (group: string) => void;
-  groupOptions: SelectOption[];
+  selectedGroup?: string;
+  onGroupChange?: (group: string) => void;
+  groupOptions?: SelectOption[];
   selectedVehicle: string;
   onVehicleChange: (vehicle: string) => void;
   vehicleOptions: SelectOption[];
@@ -150,9 +443,6 @@ function DailyFilterExportBar({
   ariaLabel,
   selectedDay,
   onDayChange,
-  selectedGroup,
-  onGroupChange,
-  groupOptions,
   selectedVehicle,
   onVehicleChange,
   vehicleOptions,
@@ -193,19 +483,11 @@ function DailyFilterExportBar({
           </label>
 
           <Select
-            aria-label={isAr ? 'تصفية حسب مجموعة المركبات' : 'Filter by vehicle group'}
-            value={selectedGroup}
-            onChange={(e) => onGroupChange(e.target.value)}
-            options={groupOptions}
-            wrapperClassName="w-full sm:w-48"
-          />
-
-          <Select
             aria-label={isAr ? 'تصفية حسب مركبة محددة' : 'Filter by specific vehicle'}
             value={selectedVehicle}
             onChange={(e) => onVehicleChange(e.target.value)}
             options={vehicleOptions}
-            wrapperClassName="w-full sm:w-44"
+            wrapperClassName="w-full sm:w-48"
           />
 
           <Input
@@ -268,18 +550,43 @@ export function DailyReportView() {
   const [selectedDay, setSelectedDay] = useState(LAST_FULL_DAY);
   const [selectedGroup, setSelectedGroup] = useState('all');
   const [selectedVehicle, setSelectedVehicle] = useState('all');
+  const [selectedTank, setSelectedTank] = useState<'all' | TankKind>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const { data, loading, error, refetch } = useSimulatedFetch(() => api.getDailyReport(), []);
+  const { data, loading, error, refetch } = useSimulatedFetch(async () => {
+    const [dailyRows, vehicleProfiles, tankConfigs] = await Promise.all([
+      api.getDailyReport(),
+      api.getVehicleProfiles().catch(() => []),
+      api.getTankConfigs().catch(() => []),
+    ]);
 
-  const allRows = useMemo<DailyReportRowWithCost[]>(
-    () =>
-      (data ?? []).map((row) => ({
-        ...row,
-        totalFuelConsumedCostEgp: Math.round(row.fuelConsumedLiters * FUEL_PRICE_EGP_PER_LITER),
-      })),
-    [data]
+    const vehicleNoById = new Map(vehicleProfiles.map((p) => [p.id, p.vehicleNo]));
+    const tankCountByVehicle = new Map<string, 'single' | 'multi'>();
+    tankConfigs.forEach((cfg) => {
+      const plate = vehicleNoById.get(cfg.vehicleId);
+      if (plate) tankCountByVehicle.set(plate, cfg.tankCount);
+    });
+
+    return { dailyRows, tankCountByVehicle };
+  }, []);
+
+  const allRows = useMemo<DailyReportRowWithCost[]>(() => {
+    if (!data) return [];
+    const isLive = LIVE_DATA && !isDemoMode();
+    return expandDailyRowsWithTanks(data.dailyRows, data.tankCountByVehicle, isLive);
+  }, [data]);
+
+  const majorTankLabel = t.liveMonitoring.majorTank;
+  const minorTankLabel = t.liveMonitoring.minorTank;
+
+  const tankFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: 'all', label: isAr ? 'جميع الخزانات' : 'All Tanks' },
+      { value: 'major', label: majorTankLabel },
+      { value: 'minor', label: minorTankLabel },
+    ],
+    [isAr, majorTankLabel, minorTankLabel]
   );
 
   const vehicleGroupOptions = useMemo(
@@ -298,6 +605,11 @@ export function DailyReportView() {
       { key: 'startTime', header: isAr ? 'وقت البداية' : 'Start Time' },
       { key: 'endTime', header: isAr ? 'وقت النهاية' : 'End Time' },
       { key: 'name', header: isAr ? 'المركبة' : 'Vehicle' },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        format: (val) => (val === 'minor' ? minorTankLabel : majorTankLabel),
+      },
       {
         key: 'fleetGroup',
         header: isAr ? 'مجموعة المركبات' : 'Vehicle Group',
@@ -345,7 +657,7 @@ export function DailyReportView() {
       },
       { key: 'invoiceRef', header: isAr ? 'مرجع الفاتورة' : 'Invoice Ref' },
     ],
-    [isAr, lang]
+    [isAr, lang, t, majorTankLabel, minorTankLabel]
   );
 
   // ---- Derived rows & vehicle options per section ----
@@ -396,13 +708,14 @@ export function DailyReportView() {
   );
 
   const filteredRows = useMemo(
-    () => filterDailyRows(allRows, selectedDay, selectedGroup, selectedVehicle, searchQuery),
-    [allRows, selectedDay, selectedGroup, selectedVehicle, searchQuery]
+    () =>
+      filterDailyRows(allRows, selectedDay, selectedGroup, selectedVehicle, searchQuery, selectedTank),
+    [allRows, selectedDay, selectedGroup, selectedVehicle, searchQuery, selectedTank]
   );
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedDay, selectedGroup, selectedVehicle, searchQuery]);
+  }, [selectedDay, selectedGroup, selectedVehicle, selectedTank, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
   const paginatedRows = useMemo(() => {
@@ -410,133 +723,27 @@ export function DailyReportView() {
     return filteredRows.slice(startIdx, startIdx + PAGE_SIZE);
   }, [filteredRows, currentPage]);
 
-  const summaryMetrics = useMemo(() => {
-    const totals = cardFilteredRows.reduce(
-      (acc, row) => ({
-        operatingHours: acc.operatingHours + row.operatingHours,
-        totalDistance: acc.totalDistance + row.totalDistance,
-        fuelConsumedLiters: acc.fuelConsumedLiters + row.fuelConsumedLiters,
-        refuelCount: acc.refuelCount + row.refuelCount,
-        totalRefueledLiters: acc.totalRefueledLiters + row.totalRefueledLiters,
-        leakEvents: acc.leakEvents + row.leakEvents,
-        leakedLiters: acc.leakedLiters + row.leakedLiters,
-        totalRefuelCostEgp: acc.totalRefuelCostEgp + row.totalRefuelCostEgp,
-        totalLeakCostEgp: acc.totalLeakCostEgp + row.totalLeakCostEgp,
-      }),
-      {
-        operatingHours: 0,
-        totalDistance: 0,
-        fuelConsumedLiters: 0,
-        refuelCount: 0,
-        totalRefueledLiters: 0,
-        leakEvents: 0,
-        leakedLiters: 0,
-        totalRefuelCostEgp: 0,
-        totalLeakCostEgp: 0,
-      }
-    );
+  const summaryMetrics = useMemo(
+    () => aggregateDailySummary(cardFilteredRows.filter((row) => row.tankType === 'major')),
+    [cardFilteredRows]
+  );
 
-    const fuelRateKmPerL =
-      totals.fuelConsumedLiters > 0
-        ? totals.totalDistance / totals.fuelConsumedLiters
-        : 0;
+  const minorSummaryMetrics = useMemo(
+    () => aggregateDailySummary(cardFilteredRows.filter((row) => row.tankType === 'minor')),
+    [cardFilteredRows]
+  );
 
+  const { figuresSeries, minorFiguresSeries } = useMemo(() => {
+    const slotSet = new Set<string>();
+    figureFilteredRows.forEach((row) => {
+      slotSet.add(`${row.date}T${row.startTime}`);
+    });
+    const allSlots = Array.from(slotSet).sort();
+    const majorRows = figureFilteredRows.filter((row) => row.tankType === 'major');
+    const minorRows = figureFilteredRows.filter((row) => row.tankType === 'minor');
     return {
-      operatingHours: Number(totals.operatingHours.toFixed(1)),
-      totalDistance: totals.totalDistance,
-      totalFuelConsumedLiters: Number(totals.fuelConsumedLiters.toFixed(1)),
-      totalFuelConsumedCostEgp: Math.round(totals.fuelConsumedLiters * FUEL_PRICE_EGP_PER_LITER),
-      fuelRateKmPerL,
-      refuelCount: totals.refuelCount,
-      totalRefueledLiters: totals.totalRefueledLiters,
-      leakEvents: totals.leakEvents,
-      leakedLiters: totals.leakedLiters,
-      totalRefuelCostEgp: totals.totalRefuelCostEgp,
-      totalLeakCostEgp: totals.totalLeakCostEgp,
-    };
-  }, [cardFilteredRows]);
-
-  const figuresSeries = useMemo<ReportFiguresSeries>(() => {
-    const bySlot = new Map<
-      string,
-      {
-        operatingHours: number;
-        totalDistance: number;
-        fuelConsumedLiters: number;
-        totalFuelConsumedCostEgp: number;
-        refuelCount: number;
-        totalRefueledLiters: number;
-        leakedLiters: number;
-        totalRefuelCostEgp: number;
-        totalLeakCostEgp: number;
-      }
-    >();
-
-    for (const row of figureFilteredRows) {
-      const slot = `${row.date}T${row.startTime}`;
-      const cur = bySlot.get(slot) ?? {
-        operatingHours: 0,
-        totalDistance: 0,
-        fuelConsumedLiters: 0,
-        totalFuelConsumedCostEgp: 0,
-        refuelCount: 0,
-        totalRefueledLiters: 0,
-        leakedLiters: 0,
-        totalRefuelCostEgp: 0,
-        totalLeakCostEgp: 0,
-      };
-      cur.operatingHours += row.operatingHours;
-      cur.totalDistance += row.totalDistance;
-      cur.fuelConsumedLiters += row.fuelConsumedLiters;
-      cur.totalFuelConsumedCostEgp += row.totalFuelConsumedCostEgp;
-      cur.refuelCount += row.refuelCount;
-      cur.totalRefueledLiters += row.totalRefueledLiters;
-      cur.leakedLiters += row.leakedLiters;
-      cur.totalRefuelCostEgp += row.totalRefuelCostEgp;
-      cur.totalLeakCostEgp += row.totalLeakCostEgp;
-      bySlot.set(slot, cur);
-    }
-
-    const sortedSlots = Array.from(bySlot.entries()).sort(([a], [b]) => a.localeCompare(b));
-
-    return {
-      operatingHours: sortedSlots.map(([date, v]) => ({
-        date,
-        value: Number(v.operatingHours.toFixed(1)),
-      })),
-      totalDistance: sortedSlots.map(([date, v]) => ({ date, value: v.totalDistance })),
-      totalFuelConsumedLiters: sortedSlots.map(([date, v]) => ({
-        date,
-        value: Number(v.fuelConsumedLiters.toFixed(1)),
-      })),
-      totalFuelConsumedCostEgp: sortedSlots.map(([date, v]) => ({
-        date,
-        value: Math.round(v.totalFuelConsumedCostEgp),
-      })),
-      fuelRateKmPerL: sortedSlots.map(([date, v]) => ({
-        date,
-        value:
-          v.fuelConsumedLiters > 0
-            ? Number((v.totalDistance / v.fuelConsumedLiters).toFixed(2))
-            : 0,
-      })),
-      refuelCount: sortedSlots.map(([date, v]) => ({ date, value: v.refuelCount })),
-      totalRefueledLiters: sortedSlots.map(([date, v]) => ({
-        date,
-        value: Number(v.totalRefueledLiters.toFixed(1)),
-      })),
-      leakedLiters: sortedSlots.map(([date, v]) => ({
-        date,
-        value: Number(v.leakedLiters.toFixed(1)),
-      })),
-      totalRefuelCostEgp: sortedSlots.map(([date, v]) => ({
-        date,
-        value: Math.round(v.totalRefuelCostEgp),
-      })),
-      totalLeakCostEgp: sortedSlots.map(([date, v]) => ({
-        date,
-        value: Math.round(v.totalLeakCostEgp),
-      })),
+      figuresSeries: buildDailyFiguresSeriesBySlot(majorRows, allSlots),
+      minorFiguresSeries: buildDailyFiguresSeriesBySlot(minorRows, allSlots),
     };
   }, [figureFilteredRows]);
 
@@ -601,6 +808,7 @@ export function DailyReportView() {
   const handleResetFilters = () => {
     setSelectedGroup('all');
     setSelectedVehicle('all');
+    setSelectedTank('all');
     setSearchQuery('');
   };
 
@@ -609,7 +817,10 @@ export function DailyReportView() {
   const hasActiveFigureScope =
     figureGroup !== 'all' || figureVehicle !== 'all' || figureSearch.trim() !== '';
   const hasActiveScope =
-    selectedGroup !== 'all' || selectedVehicle !== 'all' || searchQuery.trim() !== '';
+    selectedGroup !== 'all' ||
+    selectedVehicle !== 'all' ||
+    selectedTank !== 'all' ||
+    searchQuery.trim() !== '';
 
   const columns = useMemo<DataTableColumn<DailyReportRowWithCost>[]>(
     () => [
@@ -638,6 +849,30 @@ export function DailyReportView() {
         render: (val) => (
           <span className="font-mono text-xs font-semibold text-ink">{String(val)}</span>
         ),
+      },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        sortable: true,
+        render: (val) => {
+          const isMajor = val === 'major';
+          return (
+            <span
+              className={
+                isMajor
+                  ? 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-ocean/25 bg-primary-50 px-2.5 py-0.5 text-xs font-semibold text-ocean-strong'
+                  : 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800'
+              }
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: isMajor ? MAJOR_TANK_COLOR : MINOR_TANK_COLOR }}
+              />
+              <span>{isMajor ? majorTankLabel : minorTankLabel}</span>
+            </span>
+          );
+        },
       },
       {
         key: 'fleetGroup',
@@ -760,7 +995,7 @@ export function DailyReportView() {
         ),
       },
     ],
-    [isAr, lang, t]
+    [isAr, lang, t, majorTankLabel, minorTankLabel]
   );
 
   return (
@@ -806,7 +1041,10 @@ export function DailyReportView() {
               isAr={isAr}
               resetLabel={t.common.reset}
             />
-            <ReportSummaryStrip metrics={summaryMetrics} />
+            <ReportSummaryStrip
+              metrics={summaryMetrics}
+              minorMetrics={minorSummaryMetrics}
+            />
           </div>
         ) : undefined
       }
@@ -839,7 +1077,11 @@ export function DailyReportView() {
               isAr={isAr}
               resetLabel={t.common.reset}
             />
-            <ReportFiguresGrid series={figuresSeries} subtitle={figuresSubtitle} />
+            <ReportFiguresGrid
+              series={figuresSeries}
+              minorSeries={minorFiguresSeries}
+              subtitle={figuresSubtitle}
+            />
           </div>
         ) : undefined
       }
@@ -871,6 +1113,14 @@ export function DailyReportView() {
             onChange={(e) => setSelectedVehicle(e.target.value)}
             options={vehicleOptions}
             wrapperClassName="w-full sm:w-44"
+          />
+
+          <Select
+            aria-label={t.liveMonitoring.tankColumn}
+            value={selectedTank}
+            onChange={(e) => setSelectedTank(e.target.value as 'all' | TankKind)}
+            options={tankFilterOptions}
+            wrapperClassName="w-full sm:w-40"
           />
 
           <Input
@@ -925,7 +1175,10 @@ export function DailyReportView() {
         <DataTable
           columns={columns}
           data={paginatedRows}
-          rowKey={(row) => row.tripId}
+          rowKey={(row) => row.rowId}
+          rowClassName={(row) =>
+            row.tankType === 'minor' ? 'bg-amber-50/35 hover:bg-amber-50/65' : ''
+          }
           caption={
             isAr
               ? `الرحلات المكتملة بتاريخ ${formatReportDate(selectedDay, lang)}`

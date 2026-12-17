@@ -516,9 +516,9 @@ interface DriverRateFilterExportBarProps {
   startDateTime: string;
   endDateTime: string;
   onPeriodChange: (start: string, end: string) => void;
-  selectedGroup: string;
-  onGroupChange: (group: string) => void;
-  groupOptions: SelectOption[];
+  selectedGroup?: string;
+  onGroupChange?: (group: string) => void;
+  groupOptions?: SelectOption[];
   searchQuery: string;
   onSearchChange: (value: string) => void;
   hasActiveFilters: boolean;
@@ -537,9 +537,6 @@ function DriverRateFilterExportBar({
   startDateTime,
   endDateTime,
   onPeriodChange,
-  selectedGroup,
-  onGroupChange,
-  groupOptions,
   searchQuery,
   onSearchChange,
   hasActiveFilters,
@@ -573,14 +570,6 @@ function DriverRateFilterExportBar({
                 ? 'اختر الفترة الزمنية لتقرير تقييم السائقين'
                 : 'Select Driver Rate Report date and time period'
             }
-          />
-
-          <Select
-            aria-label={isAr ? 'اختر مجموعة المركبات' : 'Select vehicle group'}
-            value={selectedGroup}
-            onChange={(e) => onGroupChange(e.target.value)}
-            options={groupOptions}
-            wrapperClassName="w-full sm:w-48"
           />
 
           <Input

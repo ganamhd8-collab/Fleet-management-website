@@ -8,6 +8,7 @@ export interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
+  group?: string;
 }
 
 export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
@@ -79,11 +80,43 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
                 {placeholder}
               </option>
             ) : null}
-            {options.map((opt) => (
-              <option key={opt.value} value={opt.value} disabled={opt.disabled}>
-                {opt.label}
-              </option>
-            ))}
+            {(() => {
+              const hasGroups = options.some((opt) => Boolean(opt.group));
+              if (!hasGroups) {
+                return options.map((opt) => (
+                  <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                    {opt.label}
+                  </option>
+                ));
+              }
+              const elements: React.ReactNode[] = [];
+              const grouped = new Map<string, SelectOption[]>();
+              for (const opt of options) {
+                if (!opt.group) {
+                  elements.push(
+                    <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                      {opt.label}
+                    </option>
+                  );
+                } else {
+                  const list = grouped.get(opt.group) ?? [];
+                  list.push(opt);
+                  grouped.set(opt.group, list);
+                }
+              }
+              grouped.forEach((groupOpts, groupLabel) => {
+                elements.push(
+                  <optgroup key={groupLabel} label={groupLabel}>
+                    {groupOpts.map((opt) => (
+                      <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              });
+              return elements;
+            })()}
           </select>
 
           <ChevronDown

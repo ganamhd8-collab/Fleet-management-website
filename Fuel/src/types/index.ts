@@ -48,6 +48,19 @@ export interface VehicleSummary {
 
 export type TripCompletionStatus = 'completed' | 'in_progress';
 
+export interface DailyReportMinorTankData {
+  operatingHours: number;
+  totalDistance: number;
+  fuelConsumedLiters: number;
+  fuelRateKmPerL: number;
+  refuelCount: number;
+  totalRefueledLiters: number;
+  leakEvents: number;
+  leakedLiters: number;
+  totalRefuelCostEgp: number;
+  totalLeakCostEgp: number;
+}
+
 export interface DailyReportRow {
   index: number;
   tripId: string; // e.g., "TRP-20250531-001"
@@ -69,6 +82,10 @@ export interface DailyReportRow {
   totalRefuelCostEgp: number; // EGP
   totalLeakCostEgp: number; // EGP
   invoiceRef: string;
+  /** Optional two-tank metadata & secondary-tank telemetry */
+  tankType?: TankKind;
+  hasMinorTank?: boolean;
+  minorTank?: DailyReportMinorTankData;
 }
 
 export interface MonthlyReportRow {
@@ -128,6 +145,32 @@ export interface IdleFuelData {
   vehicles: IdleFuelVehicle[];
 }
 
+export type TankKind = 'major' | 'minor';
+
+export interface MovingFuelDailyPoint {
+  date: string;
+  hours: number;
+  km: number;
+  fuel: number;
+  refuels: number;
+  refuelL: number;
+  /** Optional minor-tank daily metrics when provided by backend */
+  minorHours?: number;
+  minorKm?: number;
+  minorFuel?: number;
+  minorRefuels?: number;
+  minorRefuelL?: number;
+}
+
+export interface MovingFuelMinorTankData {
+  operatingHours: number;
+  distance: number;
+  fuel: number;
+  refuelCount?: number;
+  totalRefueledLiters?: number;
+  daily?: { date: string; hours: number; km: number; fuel: number; refuels: number; refuelL: number }[];
+}
+
 export interface MovingFuelVehicle {
   vehicleNo: string;
   operatingHours: number;
@@ -137,7 +180,10 @@ export interface MovingFuelVehicle {
   assignedDriver?: string;
   refuelCount?: number;
   totalRefueledLiters?: number;
-  daily?: { date: string; hours: number; km: number; fuel: number; refuels: number; refuelL: number }[];
+  daily?: MovingFuelDailyPoint[];
+  /** Optional two-tank support: secondary (minor) tank indicator & telemetry */
+  hasMinorTank?: boolean;
+  minorTank?: MovingFuelMinorTankData;
 }
 
 export interface MovingFuelData {
@@ -187,6 +233,7 @@ export interface AlertItem {
   status: AlertStatus;
   message: string;
   severity: AlertSeverity;
+  tankType?: TankKind;
   simNumber?: string;
   planExpiryDate?: string;
   dataUsedGb?: number;
@@ -252,6 +299,26 @@ export interface MonthlyCostTrendPoint {
   leakLossEgp: number;
 }
 
+export interface VehicleCostMinorTankData {
+  distanceKm?: number;
+  operatingHours?: number;
+  fuelConsumedLiters?: number;
+  totalFuelCostEgp?: number;
+  plannedBudgetEgp?: number;
+  costPerKmEgp?: number;
+  costPerOperatingHourEgp?: number;
+  idleHours?: number;
+  idleFuelLiters?: number;
+  idleWasteCostEgp?: number;
+  leakedLiters?: number;
+  leakLossCostEgp?: number;
+  potentialSavingsEgp?: number;
+  refueledLiters?: number;
+  totalRefuelingCostEgp?: number;
+  totalFuelConsumedCostEgp?: number;
+  daily?: CostDayFigure[];
+}
+
 export interface VehicleCostEfficiencyRow {
   vehicleNo: string;
   fleetGroup: string;
@@ -273,6 +340,10 @@ export interface VehicleCostEfficiencyRow {
   totalRefuelingCostEgp?: number;
   totalFuelConsumedCostEgp?: number;
   daily?: CostDayFigure[];
+  /** Optional two-tank support */
+  tankType?: TankKind;
+  hasMinorTank?: boolean;
+  minorTank?: VehicleCostMinorTankData;
 }
 
 export interface CostDayFigure {
@@ -282,6 +353,11 @@ export interface CostDayFigure {
   refuelL: number;
   lossL: number;
   engineH: number;
+  minorKm?: number;
+  minorUsedL?: number;
+  minorRefuelL?: number;
+  minorLossL?: number;
+  minorEngineH?: number;
 }
 
 export interface CostAnalysisData {
@@ -316,6 +392,7 @@ export interface RefuelEventRow {
   receiptRef: string;
   resolutionStatus: RefuelResolutionStatus;
   linkedAlertId?: string;
+  tankType?: TankKind;
 }
 
 // ---- Leak Report (EGP) ----
@@ -338,6 +415,7 @@ export interface LeakIncidentRow {
   resolutionStatus: LeakResolutionStatus;
   notes: string;
   linkedAlertId?: string;
+  tankType?: TankKind;
 }
 
 // ---- Mobile Usage Report ----

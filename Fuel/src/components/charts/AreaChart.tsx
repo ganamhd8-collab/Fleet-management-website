@@ -34,6 +34,11 @@ export interface AreaChartProps {
   subtitle?: string;
   data: TimeSeriesDataPoint[];
   color?: string;
+  seriesLabel?: string;
+  /** Optional second series (e.g., Minor Tank) plotted alongside the primary series */
+  secondaryData?: TimeSeriesDataPoint[];
+  secondaryColor?: string;
+  secondaryLabel?: string;
   valueType?: AreaChartValueType;
   aggregation?: 'sum' | 'average';
   showTimeframeToggle?: boolean;
@@ -45,6 +50,7 @@ interface ChartPoint {
   label: string;
   fullLabel: string;
   value: number;
+  secondaryValue?: number;
 }
 
 interface UnitLabels {
@@ -59,11 +65,18 @@ interface UnitLabels {
 interface CustomTooltipProps {
   active?: boolean;
   payload?: Array<{
+    dataKey?: string;
+    name?: string;
     value?: number;
+    color?: string;
     payload?: ChartPoint;
   }>;
   valueType: AreaChartValueType;
   color: string;
+  primaryLabel?: string;
+  secondaryColor?: string;
+  secondaryLabel?: string;
+  hasSecondary: boolean;
   units: UnitLabels;
   lang: Language;
 }
@@ -167,26 +180,83 @@ function formatValueWithUnit(
   }
 }
 
-function AreaTooltip({ active, payload, valueType, color, units, lang }: CustomTooltipProps) {
+function AreaTooltip({
+  active,
+  payload,
+  valueType,
+  color,
+  primaryLabel,
+  secondaryColor = '#D97706',
+  secondaryLabel,
+  hasSecondary,
+  units,
+  lang,
+}: CustomTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
 
-  const point = payload[0];
-  const rawVal = Number(point.value ?? 0);
-  const formatted = formatValueWithUnit(rawVal, valueType, units, lang);
+  const firstPoint = payload[0];
+  if (!hasSecondary) {
+    const rawVal = Number(firstPoint.value ?? 0);
+    const formatted = formatValueWithUnit(rawVal, valueType, units, lang);
+    return (
+      <div
+        dir={lang === 'ar' ? 'rtl' : 'ltr'}
+        className="rounded-xl border border-line bg-white px-3.5 py-2.5 shadow-panel"
+      >
+        <p className="text-xs font-medium text-ink-muted">{firstPoint.payload?.fullLabel}</p>
+        <div className="mt-1 flex items-center gap-2">
+          <span
+            className="h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: color }}
+            aria-hidden="true"
+          />
+          <span className="text-sm font-bold text-ink">{formatted}</span>
+        </div>
+      </div>
+    );
+  }
+
+  const primaryEntry = payload.find((item) => item.dataKey === 'value');
+  const secondaryEntry = payload.find((item) => item.dataKey === 'secondaryValue');
+  const primaryVal = Number(primaryEntry?.value ?? firstPoint.payload?.value ?? 0);
+  const secondaryVal = Number(secondaryEntry?.value ?? firstPoint.payload?.secondaryValue ?? 0);
 
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className="rounded-xl border border-line bg-white px-3.5 py-2.5 shadow-panel"
+      className="min-w-[180px] rounded-xl border border-line bg-white px-3.5 py-2.5 shadow-panel"
     >
-      <p className="text-xs font-medium text-ink-muted">{point.payload?.fullLabel}</p>
-      <div className="mt-1 flex items-center gap-2">
-        <span
-          className="h-2.5 w-2.5 shrink-0 rounded-full"
-          style={{ backgroundColor: color }}
-          aria-hidden="true"
-        />
-        <span className="text-sm font-bold text-ink">{formatted}</span>
+      <p className="border-b border-line/60 pb-1.5 text-xs font-semibold text-ink-muted">
+        {firstPoint.payload?.fullLabel}
+      </p>
+      <div className="mt-2 space-y-1.5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: color }}
+              aria-hidden="true"
+            />
+            <span className="text-xs font-medium text-ink-muted">{primaryLabel}</span>
+          </div>
+          <span className="text-xs font-bold text-ink">
+            {formatValueWithUnit(primaryVal, valueType, units, lang)}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: secondaryColor }}
+              aria-hidden="true"
+            />
+            <span className="text-xs font-medium text-ink-muted">{secondaryLabel}</span>
+          </div>
+          <span className="text-xs font-bold text-ink">
+            {formatValueWithUnit(secondaryVal, valueType, units, lang)}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -197,6 +267,10 @@ export function AreaChart({
   subtitle,
   data,
   color = '#2A7EBD',
+  seriesLabel,
+  secondaryData,
+  secondaryColor = '#D97706',
+  secondaryLabel,
   valueType = 'liters',
   aggregation,
   showTimeframeToggle = true,
@@ -207,7 +281,10 @@ export function AreaChart({
   const isAr = lang === 'ar';
   const [timeframe, setTimeframe] = useState<'daily' | 'weekly'>('daily');
   const rawId = useId();
-  const gradientId = `area-grad-${rawId.replace(/:/g, '')}`;
+  const cleanId = rawId.replace(/:/g, '');
+  const gradientId = `area-grad-${cleanId}`;
+  const secondaryGradientId = `area-grad-sec-${cleanId}`;
+  const hasSecondary = Array.isArray(secondaryData) && secondaryData.length > 0;
 
   const units = useMemo<UnitLabels>(
     () => ({
@@ -239,30 +316,56 @@ export function AreaChart({
       : 'sum');
 
   const chartData = useMemo<ChartPoint[]>(() => {
+    const secondaryMap = new Map<string, number>();
+    if (hasSecondary && secondaryData) {
+      secondaryData.forEach((pt) => {
+        secondaryMap.set(pt.date, pt.value);
+      });
+    }
+
+    const mergedRaw: Array<{ date: string; value: number; secondaryValue?: number }> = (() => {
+      if (!hasSecondary || !secondaryData) {
+        return data.map((point) => ({ date: point.date, value: point.value }));
+      }
+      const primaryMap = new Map(data.map((pt) => [pt.date, pt.value]));
+      const dateSet = new Set<string>([
+        ...data.map((pt) => pt.date),
+        ...secondaryData.map((pt) => pt.date),
+      ]);
+      return Array.from(dateSet)
+        .sort()
+        .map((date) => ({
+          date,
+          value: primaryMap.get(date) ?? 0,
+          secondaryValue: secondaryMap.get(date) ?? 0,
+        }));
+    })();
+
     if (!showTimeframeToggle || timeframe === 'daily') {
-      return data.map((point) => ({
+      return mergedRaw.map((point) => ({
         label: formatDateLabel(point.date, lang),
         fullLabel: formatFullDateLabel(point.date, lang),
         value: point.value,
+        ...(hasSecondary ? { secondaryValue: point.secondaryValue ?? 0 } : {}),
       }));
     }
 
-    if (data.length === 0) return [];
+    if (mergedRaw.length === 0) return [];
 
-    const isIntraday = isDateTimeString(data[0].date);
-    const bucketSize = isIntraday ? Math.max(2, Math.ceil(data.length / 4)) : 7;
+    const isIntraday = isDateTimeString(mergedRaw[0].date);
+    const bucketSize = isIntraday ? Math.max(2, Math.ceil(mergedRaw.length / 4)) : 7;
     const buckets: ChartPoint[] = [];
 
-    for (let i = 0; i < data.length; i += bucketSize) {
-      const slice = data.slice(i, i + bucketSize);
-      const sum = slice.reduce((acc, item) => acc + item.value, 0);
-      const aggregated =
-        effectiveAggregation === 'average'
-          ? Number((sum / slice.length).toFixed(2))
-          : valueType === 'hours'
-            ? Number(sum.toFixed(1))
-            : Math.round(sum);
+    const aggSlice = (vals: number[]) => {
+      const sum = vals.reduce((acc, v) => acc + v, 0);
+      if (effectiveAggregation === 'average') {
+        return Number((sum / Math.max(1, vals.length)).toFixed(2));
+      }
+      return valueType === 'hours' ? Number(sum.toFixed(1)) : Math.round(sum);
+    };
 
+    for (let i = 0; i < mergedRaw.length; i += bucketSize) {
+      const slice = mergedRaw.slice(i, i + bucketSize);
       const groupNum = Math.floor(i / bucketSize) + 1;
       const startLabel = formatDateLabel(slice[0].date, lang);
       const endLabel = formatDateLabel(slice[slice.length - 1].date, lang);
@@ -273,13 +376,28 @@ export function AreaChart({
         fullLabel: isIntraday
           ? `${formatFullDateLabel(slice[0].date, lang)} – ${formatDateLabel(slice[slice.length - 1].date, lang)}`
           : `${weekCode} (${startLabel} – ${endLabel})`,
-        value: aggregated,
+        value: aggSlice(slice.map((item) => item.value)),
+        ...(hasSecondary
+          ? { secondaryValue: aggSlice(slice.map((item) => item.secondaryValue ?? 0)) }
+          : {}),
       });
     }
     return buckets;
-  }, [data, timeframe, showTimeframeToggle, effectiveAggregation, valueType, lang, isAr]);
+  }, [
+    data,
+    secondaryData,
+    hasSecondary,
+    timeframe,
+    showTimeframeToggle,
+    effectiveAggregation,
+    valueType,
+    lang,
+    isAr,
+  ]);
 
   const activeTimeframeLabel = timeframe === 'weekly' ? t.dashboard.weekly : t.dashboard.daily;
+  const resolvedPrimaryLabel = seriesLabel || (isAr ? 'الخزان الرئيسي' : 'Major Tank');
+  const resolvedSecondaryLabel = secondaryLabel || (isAr ? 'الخزان الفرعي' : 'Minor Tank');
 
   return (
     <ChartCard
@@ -296,14 +414,44 @@ export function AreaChart({
       ariaLabel={showTimeframeToggle ? `${title} (${activeTimeframeLabel})` : title}
       className={className}
     >
+      {hasSecondary ? (
+        <div
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="mb-3 flex flex-wrap items-center justify-center gap-4 text-xs font-semibold text-ink"
+        >
+          <span className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-offwhite/80 px-2.5 py-1">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: color }}
+              aria-hidden="true"
+            />
+            <span>{resolvedPrimaryLabel}</span>
+          </span>
+          <span className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-offwhite/80 px-2.5 py-1">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: secondaryColor }}
+              aria-hidden="true"
+            />
+            <span>{resolvedSecondaryLabel}</span>
+          </span>
+        </div>
+      ) : null}
+
       <div dir="ltr" className="w-full">
         <ResponsiveContainer width="100%" height={290}>
           <RechartsAreaChart data={chartData} margin={{ top: 10, right: 12, left: 0, bottom: 4 }}>
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor={color} stopOpacity={0.28} />
+                <stop offset="5%" stopColor={color} stopOpacity={0.26} />
                 <stop offset="95%" stopColor={color} stopOpacity={0.02} />
               </linearGradient>
+              {hasSecondary ? (
+                <linearGradient id={secondaryGradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={secondaryColor} stopOpacity={0.22} />
+                  <stop offset="95%" stopColor={secondaryColor} stopOpacity={0.02} />
+                </linearGradient>
+              ) : null}
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="#DDE3EA" vertical={false} />
             <XAxis
@@ -326,12 +474,22 @@ export function AreaChart({
             />
             <Tooltip
               content={
-                <AreaTooltip valueType={valueType} color={color} units={units} lang={lang} />
+                <AreaTooltip
+                  valueType={valueType}
+                  color={color}
+                  primaryLabel={resolvedPrimaryLabel}
+                  secondaryColor={secondaryColor}
+                  secondaryLabel={resolvedSecondaryLabel}
+                  hasSecondary={hasSecondary}
+                  units={units}
+                  lang={lang}
+                />
               }
             />
             <Area
               type="monotone"
               dataKey="value"
+              name={resolvedPrimaryLabel}
               stroke={color}
               strokeWidth={2.5}
               fillOpacity={1}
@@ -343,6 +501,24 @@ export function AreaChart({
                 fill: color,
               }}
             />
+            {hasSecondary ? (
+              <Area
+                type="monotone"
+                dataKey="secondaryValue"
+                name={resolvedSecondaryLabel}
+                stroke={secondaryColor}
+                strokeWidth={2.25}
+                strokeDasharray="6 3"
+                fillOpacity={1}
+                fill={`url(#${secondaryGradientId})`}
+                activeDot={{
+                  r: 5,
+                  strokeWidth: 2,
+                  stroke: '#FFFFFF',
+                  fill: secondaryColor,
+                }}
+              />
+            ) : null}
           </RechartsAreaChart>
         </ResponsiveContainer>
       </div>
@@ -353,17 +529,20 @@ export function AreaChart({
           <tr>
             <th scope="col">{isAr ? 'الفترة' : 'Period'}</th>
             <th scope="col">
-              {valueType === 'currency' ||
-              valueType === 'egp' ||
-              valueType === 'egpPerKm' ||
-              valueType === 'egpPerHr'
-                ? isAr
-                  ? 'التكلفة'
-                  : 'Cost'
-                : isAr
-                  ? 'القيمة'
-                  : 'Value'}
+              {hasSecondary
+                ? resolvedPrimaryLabel
+                : valueType === 'currency' ||
+                    valueType === 'egp' ||
+                    valueType === 'egpPerKm' ||
+                    valueType === 'egpPerHr'
+                  ? isAr
+                    ? 'التكلفة'
+                    : 'Cost'
+                  : isAr
+                    ? 'القيمة'
+                    : 'Value'}
             </th>
+            {hasSecondary ? <th scope="col">{resolvedSecondaryLabel}</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -371,6 +550,9 @@ export function AreaChart({
             <tr key={point.fullLabel}>
               <td>{point.fullLabel}</td>
               <td>{formatValueWithUnit(point.value, valueType, units, lang)}</td>
+              {hasSecondary ? (
+                <td>{formatValueWithUnit(point.secondaryValue ?? 0, valueType, units, lang)}</td>
+              ) : null}
             </tr>
           ))}
         </tbody>

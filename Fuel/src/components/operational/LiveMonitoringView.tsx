@@ -20,13 +20,13 @@ import {
   Truck,
 } from 'lucide-react';
 import { useTranslation } from '@/components/providers/LanguageProvider';
-import { Badge, Button, ErrorState, ExportReportButton, Select, toast } from '@/components/ui';
+import { Badge, Button, ErrorState, ExportReportButton, Select, toast, type SelectOption } from '@/components/ui';
 import { exportFormattedReport, type ExportFormat } from '@/lib/reportExporter';
 import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
-import { LIVE_DATA, cairoTodayIso } from '@/lib/liveDefaults';
+import { FUEL_PRICE_EGP_PER_LITER, LIVE_DATA, cairoTodayIso } from '@/lib/liveDefaults';
 import { isDemoMode } from '@/lib/demoMode';
+import { fetchTankCountByVehicle } from '@/components/reports/dualTankReportUtils';
 import {
-  translateFleetGroup,
   translateKpiSubtitle,
   translateKpiTitle,
   translateKpiValue,
@@ -267,12 +267,15 @@ function formatLiters(value: number): string {
   return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value)} Ltr`;
 }
 
+const VEHICLE_OPTION_PREFIX = 'vehicle:';
+
 export function LiveMonitoringView() {
   const filters = useAppStore((s) => s.filters);
   const setVehicleGroup = useAppStore((s) => s.setVehicleGroup);
   const { lang, t } = useTranslation();
 
   const [selectedDateTime, setSelectedDateTime] = useState<string>('');
+  const [selectedVehicleNo, setSelectedVehicleNo] = useState<string | null>(null);
 
   // Live data: the summary cards show TODAY only (Cairo, from 12:00 AM). At midnight a new day starts by
   // itself; the numbers are refreshed every 5 minutes.
@@ -290,7 +293,10 @@ export function LiveMonitoringView() {
     return () => clearInterval(timer);
   }, []);
   const liveFilters = useMemo(
-    () => (LIVE_DATA ? { ...filters, dateRange: { start: liveDay, end: liveDay } } : filters),
+    () =>
+      LIVE_DATA
+        ? { ...filters, vehicleGroup: 'all', dateRange: { start: liveDay, end: liveDay } }
+        : { ...filters, vehicleGroup: 'all' },
     [filters, liveDay]
   );
   const [exporting, setExporting] = useState(false);
@@ -332,43 +338,89 @@ export function LiveMonitoringView() {
     setMapStatus(next);
   }, []);
 
-  const vehicleGroupOptions = useMemo(
-    () => [
-      { value: 'all', label: t.common.allVehicles },
-      { value: 'Group A', label: translateFleetGroup('Group A', lang) },
-      { value: 'Group B', label: translateFleetGroup('Group B', lang) },
-      { value: 'Heavy Vehicles', label: translateFleetGroup('Heavy Vehicles', lang) },
-      { value: 'Light Vehicles', label: translateFleetGroup('Light Vehicles', lang) },
-    ],
-    [lang, t]
-  );
-
-  // Fetch top summary KPI metrics
+  // Fetch top summary KPI metrics, active live vehicles, and vehicle profiles
   const {
     data: kpiData,
     loading: kpiLoading,
     error: kpiError,
     refetch: refetchKpis,
   } = useSimulatedFetch(async () => {
-    const [kpis, movingFuel, liveStatus] = await Promise.all([
+    const [kpis, movingFuel, liveStatus, vehicleProfiles, tankCountByVehicle] = await Promise.all([
       api.getKPIs(liveFilters),
       api.getMovingFuelData(liveFilters),
       api.getLiveMonitoring(),
+      api.getVehicleProfiles().catch(() => []),
+      fetchTankCountByVehicle().catch(() => new Map<string, 'single' | 'multi'>()),
     ]);
     return {
       kpis,
+      movingFuelVehicles: movingFuel.vehicles,
+      liveVehicles: liveStatus.vehicles,
+      vehicleProfiles,
+      tankCountByVehicle,
       totalDistance: movingFuel.totalDistance,
       totalOperatingHours: movingFuel.totalOperatingHours,
       efficiencyRatio: movingFuel.efficiencyRatio,
       totalActiveVehicles: liveStatus.totalActiveVehicles,
     };
-  }, [selectedDateTime, filters.vehicleGroup, liveDay, liveTick]);
+  }, [selectedDateTime, liveDay, liveTick]);
+
+  // Build deduplicated list of individual vehicles present in live monitoring / register / moving fuel
+  const availableVehicleNos = useMemo(() => {
+    if (!kpiData) return [];
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    const add = (plate?: string | null) => {
+      const cleaned = plate?.trim();
+      if (!cleaned || seen.has(cleaned)) return;
+      seen.add(cleaned);
+      ordered.push(cleaned);
+    };
+    kpiData.liveVehicles.forEach((v) => add(v.vehicleNo));
+    kpiData.vehicleProfiles.forEach((p) => add(p.vehicleNo));
+    kpiData.movingFuelVehicles.forEach((v) => add(v.vehicleNo));
+    return ordered;
+  }, [kpiData]);
+
+  // Clear stale single-vehicle selection if vehicle list changes (e.g., live <-> demo switch)
+  useEffect(() => {
+    if (selectedVehicleNo && availableVehicleNos.length > 0 && !availableVehicleNos.includes(selectedVehicleNo)) {
+      setSelectedVehicleNo(null);
+    }
+  }, [selectedVehicleNo, availableVehicleNos]);
+
+  const vehicleScopeOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: 'all', label: t.common.allVehicles },
+      ...availableVehicleNos.map((vehicleNo) => ({
+        value: `${VEHICLE_OPTION_PREFIX}${vehicleNo}`,
+        label: vehicleNo,
+      })),
+    ],
+    [availableVehicleNos, t]
+  );
+
+  const selectedScopeValue = selectedVehicleNo
+    ? `${VEHICLE_OPTION_PREFIX}${selectedVehicleNo}`
+    : 'all';
+
+  const handleScopeChange = (nextValue: string) => {
+    if (nextValue.startsWith(VEHICLE_OPTION_PREFIX)) {
+      setSelectedVehicleNo(nextValue.slice(VEHICLE_OPTION_PREFIX.length));
+    } else {
+      setSelectedVehicleNo(null);
+    }
+    if (filters.vehicleGroup !== 'all') {
+      setVehicleGroup('all');
+    }
+  };
 
   const activeVehiclesCount = useMemo(() => {
+    if (selectedVehicleNo) return 1;
     if (kpiData?.totalActiveVehicles) return kpiData.totalActiveVehicles;
     const vehiclesKpi = kpiData?.kpis.find((k) => k.id === 'total-vehicles');
     return vehiclesKpi?.value ?? 120;
-  }, [kpiData]);
+  }, [kpiData, selectedVehicleNo]);
 
   // Dual-Tank Summary Rows: Top Row (Major Tank) & Second Row (Minor Tank)
   const tankSummaryRows = useMemo<TankSummaryRowConfig[]>(() => {
@@ -381,6 +433,152 @@ export function LiveMonitoringView() {
 
     const refuelLitersKpi = kpiData.kpis.find((item) => item.id === 'total-refueled-liters');
     const refuelCostKpi = kpiData.kpis.find((item) => item.id === 'total-refuel-cost');
+    const distanceKpi = kpiData.kpis.find((item) => item.id === 'total-distance');
+    const hoursKpi = kpiData.kpis.find((item) => item.id === 'operating-hours');
+    const isLiveApiResponse = Boolean(refuelCostKpi);
+
+    const majorBadgeLabel = t.liveMonitoring.majorTank;
+    const minorBadgeLabel = t.liveMonitoring.minorTank;
+
+    // When a specific individual vehicle is selected from the dropdown, compute its exact metrics
+    if (selectedVehicleNo) {
+      const matched = kpiData.movingFuelVehicles.find((v) => v.vehicleNo === selectedVehicleNo);
+      const totalConsumptionLiters = Math.round(matched?.fuel ?? 0);
+      const totalRefueledLiters = Math.round(
+        matched?.totalRefueledLiters ??
+          (isLiveApiResponse ? 0 : Math.round((matched?.fuel ?? 0) * 1.039))
+      );
+      const totalRefuelCostEgp = Math.round(totalRefueledLiters * FUEL_PRICE_EGP_PER_LITER);
+      const fuelConsumptionCostEgp = Math.round((matched?.fuel ?? 0) * FUEL_PRICE_EGP_PER_LITER);
+      const totalDistance = Math.round(matched?.distance ?? 0);
+      const totalOperatingHours = Math.round(matched?.operatingHours ?? 0);
+      const consumptionRateKmPerL =
+        matched && matched.fuel > 0 ? matched.distance / matched.fuel : 0;
+
+      const majorGroups = buildTankSummaryGroups({
+        idPrefix: '',
+        tankBadge: majorBadgeLabel,
+        tankBadgeClassName: 'border-ocean/25 bg-white/90 text-ocean-strong',
+        totalRefuelCostEgp,
+        refuelCostChangePercent: 0,
+        refuelCostChangeDirection: 'neutral',
+        refuelCostComparedTo: (refuelCostKpi ?? costKpi)?.comparedTo ?? 'vs yesterday',
+        totalRefueledLiters,
+        refuelsChangePercent: 0,
+        refuelsChangeDirection: 'neutral',
+        refuelsComparedTo: (refuelLitersKpi ?? entriesKpi)?.comparedTo ?? 'vs yesterday',
+        fuelConsumptionCostEgp,
+        consumptionCostChangePercent: 0,
+        consumptionCostChangeDirection: 'neutral',
+        consumptionCostComparedTo: consumptionKpi?.comparedTo ?? 'vs yesterday',
+        totalConsumptionLiters,
+        consumptionChangePercent: 0,
+        consumptionChangeDirection: 'neutral',
+        consumptionComparedTo: consumptionKpi?.comparedTo ?? 'vs yesterday',
+        consumptionRateKmPerL,
+        rateChangePercent: 0,
+        rateChangeDirection: 'neutral',
+        rateComparedTo: mileageKpi?.comparedTo ?? 'vs yesterday',
+        totalDistance,
+        distanceChangePercent: 0,
+        distanceChangeDirection: 'neutral',
+        distanceComparedTo: distanceKpi?.comparedTo ?? 'vs yesterday',
+        totalOperatingHours,
+        hoursChangePercent: 0,
+        hoursChangeDirection: 'neutral',
+        hoursComparedTo: hoursKpi?.comparedTo ?? 'vs yesterday',
+      });
+
+      const configuredTankCount = kpiData.tankCountByVehicle.get(selectedVehicleNo);
+      const hasMinorTank =
+        typeof matched?.hasMinorTank === 'boolean'
+          ? matched.hasMinorTank
+          : Boolean(matched?.minorTank) || configuredTankCount === 'multi';
+      const m = matched?.minorTank;
+
+      const minorConsumptionLiters = m
+        ? Math.round(m.fuel)
+        : !isLiveApiResponse && hasMinorTank
+          ? Math.round(totalConsumptionLiters * 0.32)
+          : 0;
+      const minorRefueledLiters = m
+        ? Math.round(m.totalRefueledLiters ?? 0)
+        : !isLiveApiResponse && hasMinorTank
+          ? Math.round(totalRefueledLiters * 0.32)
+          : 0;
+      const minorRefuelCostEgp = Math.round(minorRefueledLiters * FUEL_PRICE_EGP_PER_LITER);
+      const minorConsumptionCostEgp = Math.round(minorConsumptionLiters * FUEL_PRICE_EGP_PER_LITER);
+      const minorTotalDistance = m
+        ? Math.round(m.distance)
+        : !isLiveApiResponse && hasMinorTank
+          ? Math.round(totalDistance * 0.34)
+          : 0;
+      const minorTotalOperatingHours = m
+        ? Math.round(m.operatingHours)
+        : !isLiveApiResponse && hasMinorTank
+          ? Math.round(totalOperatingHours * 0.34)
+          : 0;
+      const minorRateKmPerL =
+        minorConsumptionLiters > 0 ? minorTotalDistance / minorConsumptionLiters : 0;
+
+      const minorGroups = buildTankSummaryGroups({
+        idPrefix: 'minor-',
+        tankBadge: minorBadgeLabel,
+        tankBadgeClassName: 'border-royal/25 bg-white/90 text-royal',
+        totalRefuelCostEgp: minorRefuelCostEgp,
+        refuelCostChangePercent: 0,
+        refuelCostChangeDirection: 'neutral',
+        refuelCostComparedTo: (refuelCostKpi ?? costKpi)?.comparedTo ?? 'vs yesterday',
+        totalRefueledLiters: minorRefueledLiters,
+        refuelsChangePercent: 0,
+        refuelsChangeDirection: 'neutral',
+        refuelsComparedTo: (refuelLitersKpi ?? entriesKpi)?.comparedTo ?? 'vs yesterday',
+        fuelConsumptionCostEgp: minorConsumptionCostEgp,
+        consumptionCostChangePercent: 0,
+        consumptionCostChangeDirection: 'neutral',
+        consumptionCostComparedTo: consumptionKpi?.comparedTo ?? 'vs yesterday',
+        totalConsumptionLiters: minorConsumptionLiters,
+        consumptionChangePercent: 0,
+        consumptionChangeDirection: 'neutral',
+        consumptionComparedTo: consumptionKpi?.comparedTo ?? 'vs yesterday',
+        consumptionRateKmPerL: minorRateKmPerL,
+        rateChangePercent: 0,
+        rateChangeDirection: 'neutral',
+        rateComparedTo: mileageKpi?.comparedTo ?? 'vs yesterday',
+        totalDistance: minorTotalDistance,
+        distanceChangePercent: 0,
+        distanceChangeDirection: 'neutral',
+        distanceComparedTo: distanceKpi?.comparedTo ?? 'vs yesterday',
+        totalOperatingHours: minorTotalOperatingHours,
+        hoursChangePercent: 0,
+        hoursChangeDirection: 'neutral',
+        hoursComparedTo: hoursKpi?.comparedTo ?? 'vs yesterday',
+      });
+
+      return [
+        {
+          id: 'major',
+          labelEn: 'Major Tank',
+          labelAr: 'الخزان الرئيسي',
+          subtitleEn: 'Single-tank vehicles & primary tank on two-tank vehicles',
+          subtitleAr: 'المركبات ذات الخزان الواحد والخزان الأساسي في المركبات ثنائية الخزان',
+          pillClassName: 'border-ocean/25 bg-primary-50 text-ocean-strong',
+          dotClassName: 'bg-ocean-strong',
+          groups: majorGroups,
+        },
+        {
+          id: 'minor',
+          labelEn: 'Minor Tank',
+          labelAr: 'الخزان الفرعي',
+          subtitleEn: 'Secondary tank on two-tank vehicles',
+          subtitleAr: 'الخزان الثانوي في المركبات ثنائية الخزان',
+          pillClassName: 'border-royal/25 bg-[#ECEFFA] text-royal',
+          dotClassName: 'bg-royal',
+          groups: minorGroups,
+        },
+      ];
+    }
+
     const totalConsumptionLiters = consumptionKpi?.value ?? 91246;
     // live: refuels and their cost as measured; samples: as the design estimated them
     const totalRefueledLiters = refuelLitersKpi?.value ?? Math.round(totalConsumptionLiters * 1.039);
@@ -388,12 +586,7 @@ export function LiveMonitoringView() {
     const fuelConsumptionCostEgp = refuelCostKpi
       ? (costKpi?.value ?? 0)
       : Math.round(totalRefuelCostEgp * (totalConsumptionLiters / Math.max(1, totalRefueledLiters)));
-    const distanceKpi = kpiData.kpis.find((item) => item.id === 'total-distance');
-    const hoursKpi = kpiData.kpis.find((item) => item.id === 'operating-hours');
     const consumptionRateKmPerL = mileageKpi?.value ?? kpiData.efficiencyRatio;
-
-    const majorBadgeLabel = t.liveMonitoring.majorTank;
-    const minorBadgeLabel = t.liveMonitoring.minorTank;
 
     const majorGroups = buildTankSummaryGroups({
       idPrefix: '',
@@ -432,7 +625,6 @@ export function LiveMonitoringView() {
     // Minor Tank (secondary tank on two-tank vehicles):
     // Uses explicit backend minor-tank KPIs when available; in live mode defaults to 0 until
     // secondary-tank sensor feeds arrive; in demo/sample mode shows proportional sample metrics.
-    const isLiveApiResponse = Boolean(refuelCostKpi);
     const minorRefuelCostKpi = kpiData.kpis.find(
       (item) => item.id === 'minor-total-refuel-cost' || item.id === 'minor-refuel-cost'
     );
@@ -535,7 +727,7 @@ export function LiveMonitoringView() {
         groups: minorGroups,
       },
     ];
-  }, [kpiData, t]);
+  }, [kpiData, selectedVehicleNo, t]);
 
   const handleResetToNow = () => {
     setSelectedDateTime(getCurrentLocalDateTime());
@@ -603,11 +795,8 @@ export function LiveMonitoringView() {
             value: selectedDateTime ? selectedDateTime.replace('T', ' ') : isArNow ? 'الحالي' : 'Current',
           },
           {
-            label: isArNow ? 'مجموعة المركبات' : 'Vehicle Group',
-            value:
-              filters.vehicleGroup === 'all'
-                ? t.common.allVehicles
-                : translateFleetGroup(filters.vehicleGroup, lang),
+            label: isArNow ? 'المركبة' : 'Vehicle',
+            value: selectedVehicleNo ?? t.common.allVehicles,
           },
           {
             label: isArNow ? 'المركبات النشطة' : 'Active Vehicles',
@@ -679,12 +868,12 @@ export function LiveMonitoringView() {
           </div>
 
           <Select
-            aria-label={isAr ? 'مجموعة المركبات' : 'Vehicle Group'}
-            value={filters.vehicleGroup}
-            onChange={(e) => setVehicleGroup(e.target.value)}
-            options={vehicleGroupOptions}
+            aria-label={isAr ? 'المركبة' : 'Vehicle'}
+            value={selectedScopeValue}
+            onChange={(e) => handleScopeChange(e.target.value)}
+            options={vehicleScopeOptions}
             className="h-9 text-xs sm:text-sm"
-            wrapperClassName="w-full sm:w-44"
+            wrapperClassName="w-full sm:w-52"
           />
 
           <div

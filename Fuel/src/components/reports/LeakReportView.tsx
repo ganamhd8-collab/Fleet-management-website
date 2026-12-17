@@ -47,12 +47,25 @@ import {
   type Language,
 } from '@/lib/i18n';
 import type { ExportFormat } from '@/lib/reportExporter';
-import { formatEgp, formatNumber } from '@/lib/utils';
+import { cn, formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
-import type { LeakIncidentRow, LeakResolutionStatus, TimeSeriesDataPoint } from '@/types';
+import type {
+  LeakIncidentRow,
+  LeakResolutionStatus,
+  TankKind,
+  TimeSeriesDataPoint,
+} from '@/types';
 import { DEFAULT_DATE_RANGE, LIVE_DATA, daysBetween, cairoTodayIso } from '@/lib/liveDefaults';
+import { isDemoMode } from '@/lib/demoMode';
 import { matchesSearch } from '@/lib/search';
+import {
+  MAJOR_TANK_COLOR,
+  MINOR_TANK_COLOR,
+  fetchTankCountByVehicle,
+  hashSeed,
+  matchesTankSearch,
+} from './dualTankReportUtils';
 
 const PAGE_SIZE = 10;
 
@@ -88,8 +101,104 @@ function translateLeakStatus(status: LeakResolutionStatus, isAr: boolean): strin
   return 'غير معالَج';
 }
 
+interface DualTankLeakRow extends LeakIncidentRow {
+  tankType: TankKind;
+  isSyntheticMinor?: boolean;
+}
+
+interface LeakKpiSummary {
+  totalLeakedVolume: number;
+  totalEvents: number;
+  totalLeakCostEgp: number;
+  activeUnresolvedCount: number;
+  highSeverityCount: number;
+}
+
+function aggregateLeakKpis(rows: DualTankLeakRow[]): LeakKpiSummary {
+  const totalLeakedVolume = rows.reduce((sum, r) => sum + r.volumeLostLiters, 0);
+  const totalEvents = rows.length;
+  const totalLeakCostEgp = rows.reduce((sum, r) => sum + r.estimatedLossEgp, 0);
+  const activeUnresolvedCount = rows.filter((r) => r.resolutionStatus !== 'resolved').length;
+  const highSeverityCount = rows.filter((r) => r.severity === 'high').length;
+  return {
+    totalLeakedVolume,
+    totalEvents,
+    totalLeakCostEgp,
+    activeUnresolvedCount,
+    highSeverityCount,
+  };
+}
+
+function buildMinorLeakTimestamp(iso: string, seed: number): string {
+  try {
+    const parsed = parseISO(iso);
+    if (!isValid(parsed)) return iso;
+    const shifted = new Date(parsed.getTime() - (22 + (seed % 55)) * 60_000);
+    if (shifted.toISOString().slice(0, 10) !== iso.slice(0, 10)) return iso;
+    return shifted.toISOString();
+  } catch {
+    return iso;
+  }
+}
+
+function buildDualTankLeakRows(
+  rows: LeakIncidentRow[],
+  tankCountByVehicle: Map<string, 'single' | 'multi'>,
+  isLive: boolean,
+  localMinorResolved: Record<string, boolean>
+): DualTankLeakRow[] {
+  const expanded: DualTankLeakRow[] = [];
+  const hasAnyExplicitMinor = rows.some((r) => r.tankType === 'minor');
+
+  for (const row of rows) {
+    if (row.tankType === 'major' || row.tankType === 'minor') {
+      expanded.push({ ...row, tankType: row.tankType });
+      continue;
+    }
+
+    expanded.push({ ...row, tankType: 'major' });
+
+    if (!isLive && !hasAnyExplicitMinor) {
+      const configured = tankCountByVehicle.get(row.vehicleNo);
+      const isMultiTank =
+        configured !== undefined ? configured === 'multi' : row.fleetGroup === 'Heavy Vehicles';
+      const seed = hashSeed(`${row.id}:${row.vehicleNo}`);
+      if (isMultiTank && seed % 4 !== 0) {
+        const factor = 0.35 + (seed % 14) * 0.01;
+        const minorId = `${row.id}-MINOR`;
+        const volumeLostLiters = Number(Math.max(2, row.volumeLostLiters * factor).toFixed(1));
+        const unitPrice =
+          row.volumeLostLiters > 0 ? row.estimatedLossEgp / row.volumeLostLiters : 15.5;
+        const estimatedLossEgp = Math.round(volumeLostLiters * unitPrice);
+        const dropRateLitersPerMin = Number(
+          Math.max(0.5, row.dropRateLitersPerMin * (0.65 + (seed % 5) * 0.05)).toFixed(1)
+        );
+        const override = localMinorResolved[minorId];
+        const resolutionStatus: LeakResolutionStatus =
+          override === true ? 'resolved' : override === false ? 'unresolved' : row.resolutionStatus;
+
+        expanded.push({
+          ...row,
+          id: minorId,
+          tankType: 'minor',
+          isSyntheticMinor: true,
+          timestamp: buildMinorLeakTimestamp(row.timestamp, seed),
+          volumeLostLiters,
+          estimatedLossEgp,
+          dropRateLitersPerMin,
+          notes: `Minor Tank — ${row.notes}`,
+          linkedAlertId: row.linkedAlertId ? `${row.linkedAlertId}-MINOR` : undefined,
+          resolutionStatus,
+        });
+      }
+    }
+  }
+
+  return expanded.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
 function buildLeakVehicleOptions(
-  incidents: LeakIncidentRow[],
+  incidents: DualTankLeakRow[],
   selectedGroup: string,
   allVehiclesLabel: string,
   allInGroupLabel: string,
@@ -111,15 +220,16 @@ function buildLeakVehicleOptions(
 }
 
 function filterLeakRows(
-  incidents: LeakIncidentRow[],
+  incidents: DualTankLeakRow[],
   dateRange: { start: string; end: string },
   selectedSeverity: string,
   selectedStatus: string,
   selectedGroup: string,
   selectedVehicle: string,
   searchQuery: string,
-  lang: Language
-): LeakIncidentRow[] {
+  lang: Language,
+  tankFilter: string = 'all'
+): DualTankLeakRow[] {
   const q = searchQuery.trim().toLowerCase();
   return incidents.filter((row) => {
     if (row.date < dateRange.start || row.date > dateRange.end) return false;
@@ -134,6 +244,7 @@ function filterLeakRows(
     }
     if (selectedGroup !== 'all' && row.fleetGroup !== selectedGroup) return false;
     if (selectedVehicle !== 'all' && row.vehicleNo !== selectedVehicle) return false;
+    if (tankFilter !== 'all' && row.tankType !== tankFilter) return false;
     if (q) {
       const matches =
         matchesSearch(q, row.id) ||
@@ -142,7 +253,8 @@ function filterLeakRows(
         matchesSearch(q, translateFleetGroup(row.fleetGroup, lang)) ||
         matchesSearch(q, row.location) ||
         matchesSearch(q, row.notes) ||
-        matchesSearch(q, row.linkedAlertId);
+        matchesSearch(q, row.linkedAlertId) ||
+        matchesTankSearch(q, row.tankType);
       if (!matches) return false;
     }
     return true;
@@ -161,12 +273,15 @@ interface LeakFilterExportBarProps {
   selectedStatus: string;
   onStatusChange: (status: string) => void;
   statusOptions: SelectOption[];
-  selectedGroup: string;
-  onGroupChange: (group: string) => void;
-  groupOptions: SelectOption[];
+  selectedGroup?: string;
+  onGroupChange?: (group: string) => void;
+  groupOptions?: SelectOption[];
   selectedVehicle: string;
   onVehicleChange: (vehicle: string) => void;
   vehicleOptions: SelectOption[];
+  selectedTank?: string;
+  onTankChange?: (tank: string) => void;
+  tankOptions?: SelectOption[];
   searchQuery: string;
   onSearchChange: (value: string) => void;
   hasActiveFilters: boolean;
@@ -191,12 +306,12 @@ function LeakFilterExportBar({
   selectedStatus,
   onStatusChange,
   statusOptions,
-  selectedGroup,
-  onGroupChange,
-  groupOptions,
   selectedVehicle,
   onVehicleChange,
   vehicleOptions,
+  selectedTank,
+  onTankChange,
+  tankOptions,
   searchQuery,
   onSearchChange,
   hasActiveFilters,
@@ -211,6 +326,7 @@ function LeakFilterExportBar({
   const matchCountLabel = isAr
     ? `${formatNumber(matchCount, 0)} ${matchCount === 1 ? 'حادثة' : 'حوادث'}`
     : `${formatNumber(matchCount, 0)} ${matchCount === 1 ? 'incident' : 'incidents'}`;
+  const hasTankSelect = Boolean(tankOptions && onTankChange && selectedTank !== undefined);
 
   return (
     <section
@@ -276,8 +392,13 @@ function LeakFilterExportBar({
         />
       </div>
 
-      {/* Row 2: Balanced 4-Column Filter Grid */}
-      <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Row 2: Balanced Filter Grid */}
+      <div
+        className={cn(
+          'mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2',
+          hasTankSelect ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+        )}
+      >
         <Select
           aria-label={isAr ? 'تصفية حسب مستوى التسريب' : 'Filter by leak level'}
           value={selectedSeverity}
@@ -295,20 +416,22 @@ function LeakFilterExportBar({
         />
 
         <Select
-          aria-label={isAr ? 'تصفية حسب مجموعة المركبات' : 'Filter by vehicle group'}
-          value={selectedGroup}
-          onChange={(e) => onGroupChange(e.target.value)}
-          options={groupOptions}
-          wrapperClassName="w-full"
-        />
-
-        <Select
           aria-label={isAr ? 'تصفية حسب مركبة محددة' : 'Filter by specific vehicle'}
           value={selectedVehicle}
           onChange={(e) => onVehicleChange(e.target.value)}
           options={vehicleOptions}
           wrapperClassName="w-full"
         />
+
+        {hasTankSelect ? (
+          <Select
+            aria-label={isAr ? 'تصفية حسب نوع الخزان' : 'Filter by tank type'}
+            value={selectedTank!}
+            onChange={(e) => onTankChange!(e.target.value)}
+            options={tankOptions!}
+            wrapperClassName="w-full"
+          />
+        ) : null}
       </div>
     </section>
   );
@@ -340,17 +463,57 @@ export function LeakReportView() {
   const [tableStatus, setTableStatus] = useState('all');
   const [tableGroup, setTableGroup] = useState('all');
   const [tableVehicle, setTableVehicle] = useState('all');
+  const [tableTankFilter, setTableTankFilter] = useState<'all' | TankKind>('all');
   const [tableSearch, setTableSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [localMinorResolved, setLocalMinorResolved] = useState<Record<string, boolean>>({});
 
-  const incidents = useAppStore((s) => s.leakIncidents);
+  const isLive = LIVE_DATA && !isDemoMode();
+
+  const tankFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: 'all', label: isAr ? 'جميع الخزانات' : 'All Tanks' },
+      { value: 'major', label: t.liveMonitoring.majorTank },
+      { value: 'minor', label: t.liveMonitoring.minorTank },
+    ],
+    [isAr, t]
+  );
+
+  const storeIncidents = useAppStore((s) => s.leakIncidents);
   const setLeakAcknowledged = useAppStore((s) => s.setLeakAcknowledged);
   const focusedRecord = useAppStore((s) => s.focusedRecord);
   const setFocusedRecord = useAppStore((s) => s.setFocusedRecord);
 
   const focusedLeakId = focusedRecord?.target === 'leak' ? focusedRecord.id : null;
 
-  const { loading, error, refetch } = useSimulatedFetch(() => api.getLeakReport(), []);
+  const { data: fetchedData, loading, error, refetch } = useSimulatedFetch(async () => {
+    const [, tankCountByVehicle] = await Promise.all([
+      api.getLeakReport(),
+      fetchTankCountByVehicle(),
+    ]);
+    return { tankCountByVehicle };
+  }, []);
+
+  const tankCountByVehicle = useMemo(
+    () => fetchedData?.tankCountByVehicle ?? new Map<string, 'single' | 'multi'>(),
+    [fetchedData]
+  );
+
+  const incidents = useMemo<DualTankLeakRow[]>(
+    () => buildDualTankLeakRows(storeIncidents, tankCountByVehicle, isLive, localMinorResolved),
+    [storeIncidents, tankCountByVehicle, isLive, localMinorResolved]
+  );
+
+  const handleToggleLeakAck = React.useCallback(
+    (row: DualTankLeakRow, nextChecked: boolean) => {
+      if (row.isSyntheticMinor) {
+        setLocalMinorResolved((prev) => ({ ...prev, [row.id]: nextChecked }));
+      } else {
+        setLeakAcknowledged(row.id, nextChecked);
+      }
+    },
+    [setLeakAcknowledged]
+  );
 
   const leakLevelOptions = useMemo<SelectOption[]>(
     () => [
@@ -394,11 +557,17 @@ export function LeakReportView() {
     [lang]
   );
 
-  const exportColumns = useMemo<ExportColumn<LeakIncidentRow>[]>(
+  const exportColumns = useMemo<ExportColumn<DualTankLeakRow>[]>(
     () => [
       { key: 'id', header: isAr ? 'رقم الحدث' : 'Event ID' },
       { key: 'timestamp', header: isAr ? 'التاريخ والوقت' : 'Timestamp' },
       { key: 'vehicleNo', header: isAr ? 'المركبة' : 'Vehicle' },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        format: (val) =>
+          val === 'minor' ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank,
+      },
       {
         key: 'fleetGroup',
         header: isAr ? 'مجموعة المركبات' : 'Vehicle Group',
@@ -448,7 +617,7 @@ export function LeakReportView() {
       },
       { key: 'notes', header: isAr ? 'الملاحظات' : 'Notes' },
     ],
-    [isAr, lang]
+    [isAr, lang, t]
   );
 
   // ---- Summary Cards Derived Data ----
@@ -479,21 +648,14 @@ export function LeakReportView() {
     [incidents, cardDateRange, cardSeverity, cardStatus, cardGroup, cardVehicle, cardSearch, lang]
   );
 
-  const kpis = useMemo(() => {
-    const totalLeakedVolume = cardRows.reduce((sum, r) => sum + r.volumeLostLiters, 0);
-    const totalEvents = cardRows.length;
-    const totalLeakCostEgp = cardRows.reduce((sum, r) => sum + r.estimatedLossEgp, 0);
-    const activeUnresolvedCount = cardRows.filter((r) => r.resolutionStatus !== 'resolved').length;
-    const highSeverityCount = cardRows.filter((r) => r.severity === 'high').length;
-
-    return {
-      totalLeakedVolume,
-      totalEvents,
-      totalLeakCostEgp,
-      activeUnresolvedCount,
-      highSeverityCount,
-    };
-  }, [cardRows]);
+  const majorKpis = useMemo(
+    () => aggregateLeakKpis(cardRows.filter((r) => r.tankType === 'major')),
+    [cardRows]
+  );
+  const minorKpis = useMemo(
+    () => aggregateLeakKpis(cardRows.filter((r) => r.tankType === 'minor')),
+    [cardRows]
+  );
 
   // ---- Figures Derived Data ----
   const figureVehicleOptions = useMemo(
@@ -533,58 +695,58 @@ export function LeakReportView() {
   );
 
   const chartSeries = useMemo(() => {
-    const byDate = new Map<
+    const majorByDate = new Map<
       string,
-      {
-        date: string;
-        volumeLostLiters: number;
-        costEgp: number;
-        events: number;
-      }
+      { volumeLostLiters: number; costEgp: number; events: number }
     >();
+    const minorByDate = new Map<
+      string,
+      { volumeLostLiters: number; costEgp: number; events: number }
+    >();
+    const dateSet = new Set<string>();
+
     for (const row of figureRows) {
-      const existing = byDate.get(row.date) ?? {
-        date: row.date,
-        volumeLostLiters: 0,
-        costEgp: 0,
-        events: 0,
-      };
+      dateSet.add(row.date);
+      const map = row.tankType === 'minor' ? minorByDate : majorByDate;
+      const existing = map.get(row.date) ?? { volumeLostLiters: 0, costEgp: 0, events: 0 };
       existing.volumeLostLiters += row.volumeLostLiters;
       existing.costEgp += row.estimatedLossEgp;
       existing.events += 1;
-      byDate.set(row.date, existing);
+      map.set(row.date, existing);
     }
 
     // days without an event are 0 (else the line joins the event days as if every day had them)
-    if (LIVE_DATA) {
+    if (isLive) {
       const today = cairoTodayIso();
       const end = figureDateRange.end && figureDateRange.end < today ? figureDateRange.end : today;
       for (const day of daysBetween(figureDateRange.start, end)) {
-        if (!byDate.has(day))
-          byDate.set(day, {
-            date: day,
-            volumeLostLiters: 0,
-            costEgp: 0,
-            events: 0,
-          });
+        dateSet.add(day);
       }
     }
-    const sorted = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
-    const volume: TimeSeriesDataPoint[] = sorted.map((d) => ({
-      date: d.date,
-      value: Number(d.volumeLostLiters.toFixed(1)),
-    }));
-    const events: TimeSeriesDataPoint[] = sorted.map((d) => ({
-      date: d.date,
-      value: d.events,
-    }));
-    const cost: TimeSeriesDataPoint[] = sorted.map((d) => ({
-      date: d.date,
-      value: Math.round(d.costEgp),
-    }));
+    const sortedDates = Array.from(dateSet).sort((a, b) => a.localeCompare(b));
+    const empty = { volumeLostLiters: 0, costEgp: 0, events: 0 };
+    const buildSeries = (
+      map: Map<string, { volumeLostLiters: number; costEgp: number; events: number }>
+    ) => ({
+      volume: sortedDates.map<TimeSeriesDataPoint>((date) => ({
+        date,
+        value: Number((map.get(date) ?? empty).volumeLostLiters.toFixed(1)),
+      })),
+      events: sortedDates.map<TimeSeriesDataPoint>((date) => ({
+        date,
+        value: (map.get(date) ?? empty).events,
+      })),
+      cost: sortedDates.map<TimeSeriesDataPoint>((date) => ({
+        date,
+        value: Math.round((map.get(date) ?? empty).costEgp),
+      })),
+    });
 
-    return { volume, events, cost };
-  }, [figureRows, figureDateRange]);
+    return {
+      major: buildSeries(majorByDate),
+      minor: buildSeries(minorByDate),
+    };
+  }, [figureRows, figureDateRange, isLive]);
 
   // ---- Table Derived Data ----
   const tableVehicleOptions = useMemo(
@@ -609,7 +771,8 @@ export function LeakReportView() {
         tableGroup,
         tableVehicle,
         tableSearch,
-        lang
+        lang,
+        tableTankFilter
       ),
     [
       incidents,
@@ -620,6 +783,7 @@ export function LeakReportView() {
       tableVehicle,
       tableSearch,
       lang,
+      tableTankFilter,
     ]
   );
 
@@ -632,6 +796,7 @@ export function LeakReportView() {
     tableStatus,
     tableGroup,
     tableVehicle,
+    tableTankFilter,
     tableSearch,
   ]);
 
@@ -647,6 +812,7 @@ export function LeakReportView() {
       setTableStatus('all');
       setTableGroup('all');
       setTableVehicle('all');
+      setTableTankFilter('all');
       setTableSearch('');
     }
   }, [focusedLeakId, incidents.length, tableRows]);
@@ -730,6 +896,7 @@ export function LeakReportView() {
     setTableStatus('all');
     setTableGroup('all');
     setTableVehicle('all');
+    setTableTankFilter('all');
     setTableSearch('');
   };
   const hasActiveTableFilters =
@@ -739,18 +906,19 @@ export function LeakReportView() {
     tableStatus !== 'all' ||
     tableGroup !== 'all' ||
     tableVehicle !== 'all' ||
+    tableTankFilter !== 'all' ||
     tableSearch.trim() !== '';
 
-  const handleMarkResolved = (incidentId: string, vehicleNo: string) => {
-    setLeakAcknowledged(incidentId, true);
+  const handleMarkResolved = (row: DualTankLeakRow) => {
+    handleToggleLeakAck(row, true);
     toast.success(
       isAr
-        ? `تمت مراجعة ومعالجة حادثة التسريب ${incidentId} (${vehicleNo}) ومزامنة التنبيه المرتبط.`
-        : `Leak incident ${incidentId} (${vehicleNo}) marked as acknowledged & resolved (synced with Fuel Alerts).`
+        ? `تمت مراجعة ومعالجة حادثة التسريب ${row.id} (${row.vehicleNo}) ومزامنة التنبيه المرتبط.`
+        : `Leak incident ${row.id} (${row.vehicleNo}) marked as acknowledged & resolved (synced with Fuel Alerts).`
     );
   };
 
-  const columns = useMemo<DataTableColumn<LeakIncidentRow>[]>(
+  const columns = useMemo<DataTableColumn<DualTankLeakRow>[]>(
     () => [
       {
         key: 'timestamp',
@@ -779,6 +947,31 @@ export function LeakReportView() {
             </div>
           </div>
         ),
+      },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        sortable: true,
+        render: (val) => {
+          const isMinor = val === 'minor';
+          return (
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                isMinor
+                  ? 'border-amber-300/70 bg-amber-50 text-amber-800'
+                  : 'border-ocean/25 bg-primary-50 text-ocean-strong'
+              )}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: isMinor ? MINOR_TANK_COLOR : MAJOR_TANK_COLOR }}
+                aria-hidden="true"
+              />
+              {isMinor ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank}
+            </span>
+          );
+        },
       },
       {
         key: 'location',
@@ -875,7 +1068,7 @@ export function LeakReportView() {
                   checked={isAcknowledged}
                   onChange={(e) => {
                     const nextChecked = e.target.checked;
-                    setLeakAcknowledged(row.id, nextChecked);
+                    handleToggleLeakAck(row, nextChecked);
                     toast.success(
                       nextChecked
                         ? isAr
@@ -949,7 +1142,7 @@ export function LeakReportView() {
               </Badge>
               <button
                 type="button"
-                onClick={() => handleMarkResolved(row.id, row.vehicleNo)}
+                onClick={() => handleMarkResolved(row)}
                 className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ocean-strong transition-colors hover:border-ocean hover:bg-primary-50"
               >
                 {isAr ? 'معالجة' : 'Resolve'}
@@ -960,7 +1153,7 @@ export function LeakReportView() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isAr, lang, t, setLeakAcknowledged, setFocusedRecord]
+    [isAr, lang, t, handleToggleLeakAck, setFocusedRecord]
   );
 
   return (
@@ -1030,11 +1223,30 @@ export function LeakReportView() {
               resetLabel={t.common.reset}
             />
 
+            <div className="flex flex-wrap items-center gap-3 px-0.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-ocean/25 bg-primary-50 px-2.5 py-0.5 font-semibold text-ocean-strong">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                  aria-hidden="true"
+                />
+                {t.liveMonitoring.majorTank}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: MINOR_TANK_COLOR }}
+                  aria-hidden="true"
+                />
+                {t.liveMonitoring.minorTank}
+              </span>
+            </div>
+
             <section
               aria-label={isAr ? 'مؤشرات ملخص التسريبات' : 'Leak summary KPIs'}
               className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
             >
-              <div className="rounded-card border border-line/80 bg-white p-5 shadow-card">
+              <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {isAr ? 'إجمالي الكمية المسرَّبة المقدّرة' : 'Total Estimated Leaked Volume'}
@@ -1043,17 +1255,37 @@ export function LeakReportView() {
                     <Droplets className="h-5 w-5" aria-hidden="true" />
                   </span>
                 </div>
-                <p className="mt-3 text-2xl font-bold tracking-tight text-danger-dark">
-                  {formatNumber(kpis.totalLeakedVolume, 1)} {t.common.ltr}
-                </p>
-                <p className="mt-2 text-xs text-ink-muted">
-                  {isAr
-                    ? 'إجمالي الانخفاضات غير المبررة في الخزان خلال الفترة'
-                    : 'Cumulative unexplained tank drops in range'}
-                </p>
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
+                    </span>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-danger-dark">
+                      {formatNumber(majorKpis.totalLeakedVolume, 1)} {t.common.ltr}
+                    </p>
+                  </div>
+                  <div className="border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <p className="mt-1 text-base font-bold tracking-tight text-danger-dark">
+                      {formatNumber(minorKpis.totalLeakedVolume, 1)} {t.common.ltr}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-card border border-line/80 bg-white p-5 shadow-card">
+              <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {isAr ? 'إجمالي حالات التسريب' : 'Total Leak Events'}
@@ -1062,18 +1294,49 @@ export function LeakReportView() {
                     <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                   </span>
                 </div>
-                <p className="mt-3 text-2xl font-bold tracking-tight text-ink">
-                  {formatNumber(kpis.totalEvents, 0)}{' '}
-                  <span className="text-sm font-semibold text-ink-muted">{t.common.events}</span>
-                </p>
-                <p className="mt-2 text-xs text-ink-muted">
-                  {isAr
-                    ? `${kpis.highSeverityCount} حالة عالية الخطورة`
-                    : `${kpis.highSeverityCount} high-level ${kpis.highSeverityCount === 1 ? 'event' : 'events'}`}
-                </p>
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
+                    </span>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-ink">
+                      {formatNumber(majorKpis.totalEvents, 0)}{' '}
+                      <span className="text-xs font-semibold text-ink-muted">{t.common.events}</span>
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      {isAr
+                        ? `${majorKpis.highSeverityCount} حالة عالية الخطورة`
+                        : `${majorKpis.highSeverityCount} high-level`}
+                    </p>
+                  </div>
+                  <div className="border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                      {formatNumber(minorKpis.totalEvents, 0)}{' '}
+                      <span className="text-xs font-semibold text-ink-muted">{t.common.events}</span>
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      {isAr
+                        ? `${minorKpis.highSeverityCount} حالة عالية الخطورة`
+                        : `${minorKpis.highSeverityCount} high-level`}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-card border border-line/80 bg-white p-5 shadow-card">
+              <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {isAr ? 'إجمالي تكلفة التسريب' : 'Total Leak Cost'}
@@ -1082,17 +1345,37 @@ export function LeakReportView() {
                     <Banknote className="h-5 w-5" aria-hidden="true" />
                   </span>
                 </div>
-                <p className="mt-3 text-2xl font-bold tracking-tight text-ink">
-                  {formatEgp(kpis.totalLeakCostEgp, 0, lang)}
-                </p>
-                <p className="mt-2 text-xs text-ink-muted">
-                  {isAr
-                    ? 'محسوبة وفق السعر المرجعي الحالي للديزل بالجنيه المصري'
-                    : 'Calculated at current EGP diesel benchmark'}
-                </p>
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
+                    </span>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-ink">
+                      {formatEgp(majorKpis.totalLeakCostEgp, 0, lang)}
+                    </p>
+                  </div>
+                  <div className="border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                      {formatEgp(minorKpis.totalLeakCostEgp, 0, lang)}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div className="rounded-card border border-line/80 bg-white p-5 shadow-card">
+              <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
                     {isAr ? 'التسريبات النشطة / غير المعالَجة' : 'Active / Unresolved Leaks'}
@@ -1101,36 +1384,77 @@ export function LeakReportView() {
                     <ShieldAlert className="h-5 w-5" aria-hidden="true" />
                   </span>
                 </div>
-                <div className="mt-3 flex items-center gap-2.5">
-                  <p
-                    className={
-                      kpis.activeUnresolvedCount > 0
-                        ? 'text-2xl font-bold tracking-tight text-danger-dark'
-                        : 'text-2xl font-bold tracking-tight text-success-dark'
-                    }
-                  >
-                    {formatNumber(kpis.activeUnresolvedCount, 0)}
-                  </p>
-                  <Badge
-                    variant={kpis.activeUnresolvedCount > 0 ? 'danger' : 'success'}
-                    size="sm"
-                    dot
-                    pulse={kpis.activeUnresolvedCount > 0}
-                  >
-                    {kpis.activeUnresolvedCount > 0
-                      ? isAr
-                        ? 'يلزم إجراء'
-                        : 'Action Required'
-                      : isAr
-                        ? 'تمت معالجة الكل'
-                        : 'All Resolved'}
-                  </Badge>
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
+                    </span>
+                    <div className="mt-1 flex items-center gap-2">
+                      <p
+                        className={
+                          majorKpis.activeUnresolvedCount > 0
+                            ? 'text-xl font-bold tracking-tight text-danger-dark'
+                            : 'text-xl font-bold tracking-tight text-success-dark'
+                        }
+                      >
+                        {formatNumber(majorKpis.activeUnresolvedCount, 0)}
+                      </p>
+                      <Badge
+                        variant={majorKpis.activeUnresolvedCount > 0 ? 'danger' : 'success'}
+                        size="sm"
+                        dot
+                        pulse={majorKpis.activeUnresolvedCount > 0}
+                      >
+                        {majorKpis.activeUnresolvedCount > 0
+                          ? isAr
+                            ? 'يلزم إجراء'
+                            : 'Action Required'
+                          : isAr
+                            ? 'تمت المعالجة'
+                            : 'All Resolved'}
+                      </Badge>
+                    </div>
+                  </div>
+                  <div className="border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <div className="mt-1 flex items-center gap-2">
+                      <p
+                        className={
+                          minorKpis.activeUnresolvedCount > 0
+                            ? 'text-base font-bold tracking-tight text-danger-dark'
+                            : 'text-base font-bold tracking-tight text-success-dark'
+                        }
+                      >
+                        {formatNumber(minorKpis.activeUnresolvedCount, 0)}
+                      </p>
+                      <Badge
+                        variant={minorKpis.activeUnresolvedCount > 0 ? 'danger' : 'success'}
+                        size="sm"
+                        dot={minorKpis.activeUnresolvedCount > 0}
+                      >
+                        {minorKpis.activeUnresolvedCount > 0
+                          ? isAr
+                            ? 'يلزم إجراء'
+                            : 'Action Required'
+                          : isAr
+                            ? 'تمت المعالجة'
+                            : 'All Resolved'}
+                      </Badge>
+                    </div>
+                  </div>
                 </div>
-                <p className="mt-2 text-xs text-ink-muted">
-                  {isAr
-                    ? 'يشمل الحالات المفتوحة غير المعالَجة وقيد التحقيق'
-                    : 'Includes open unresolved & investigating cases'}
-                </p>
               </div>
             </section>
           </div>
@@ -1186,8 +1510,12 @@ export function LeakReportView() {
                     ? 'حجم الوقود المفقود غير المبرر يوميًا (لتر)'
                     : 'Daily unexplained fuel volume lost (Liters)'
                 }
-                data={chartSeries.volume}
-                color="#C2413A"
+                data={chartSeries.major.volume}
+                color={MAJOR_TANK_COLOR}
+                seriesLabel={t.liveMonitoring.majorTank}
+                secondaryData={chartSeries.minor.volume}
+                secondaryColor={MINOR_TANK_COLOR}
+                secondaryLabel={t.liveMonitoring.minorTank}
                 valueType="liters"
                 showTimeframeToggle={false}
               />
@@ -1198,8 +1526,12 @@ export function LeakReportView() {
                     ? 'العدد اليومي لحالات تسريب الوقود المكتشفة'
                     : 'Daily count of detected fuel leak events'
                 }
-                data={chartSeries.events}
-                color="#C98A1B"
+                data={chartSeries.major.events}
+                color={MAJOR_TANK_COLOR}
+                seriesLabel={t.liveMonitoring.majorTank}
+                secondaryData={chartSeries.minor.events}
+                secondaryColor={MINOR_TANK_COLOR}
+                secondaryLabel={t.liveMonitoring.minorTank}
                 valueType="count"
                 showTimeframeToggle={false}
               />
@@ -1210,8 +1542,12 @@ export function LeakReportView() {
                     ? 'الخسارة المالية اليومية المقدّرة من التسريبات (ج.م)'
                     : 'Daily estimated financial loss from leaks (EGP)'
                 }
-                data={chartSeries.cost}
-                color="#283A88"
+                data={chartSeries.major.cost}
+                color={MAJOR_TANK_COLOR}
+                seriesLabel={t.liveMonitoring.majorTank}
+                secondaryData={chartSeries.minor.cost}
+                secondaryColor={MINOR_TANK_COLOR}
+                secondaryLabel={t.liveMonitoring.minorTank}
                 valueType="egp"
                 showTimeframeToggle={false}
               />
@@ -1242,6 +1578,9 @@ export function LeakReportView() {
               selectedVehicle={tableVehicle}
               onVehicleChange={setTableVehicle}
               vehicleOptions={tableVehicleOptions}
+              selectedTank={tableTankFilter}
+              onTankChange={(val) => setTableTankFilter(val as 'all' | TankKind)}
+              tankOptions={tankFilterOptions}
               searchQuery={tableSearch}
               onSearchChange={setTableSearch}
               hasActiveFilters={hasActiveTableFilters}
@@ -1289,9 +1628,11 @@ export function LeakReportView() {
                 rowClassName={(row) =>
                   row.id === focusedLeakId
                     ? 'bg-primary-50/85 ring-1 ring-inset ring-ocean/40'
-                    : row.resolutionStatus === 'unresolved' && row.severity === 'high'
-                      ? 'bg-danger-light/25 hover:bg-danger-light/40'
-                      : ''
+                    : row.tankType === 'minor'
+                      ? 'bg-amber-50/35 hover:bg-amber-50/65'
+                      : row.resolutionStatus === 'unresolved' && row.severity === 'high'
+                        ? 'bg-danger-light/25 hover:bg-danger-light/40'
+                        : ''
                 }
                 caption={isAr ? 'سجل حوادث تسريب الوقود للأسطول' : 'Fleet fuel leak incident log'}
                 emptyMessage={

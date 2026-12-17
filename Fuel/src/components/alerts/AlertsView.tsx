@@ -46,7 +46,7 @@ import { useSimulatedFetch } from '@/hooks/useSimulatedFetch';
 import { API_CONFIG, api } from '@/services/api';
 import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/lib/utils';
-import type { AlertItem, AlertType, TimeSeriesDataPoint } from '@/types';
+import type { AlertItem, AlertType, TankKind, TimeSeriesDataPoint } from '@/types';
 import {
   DEFAULT_DATE_RANGE,
   SNAPSHOT_TIME,
@@ -54,7 +54,15 @@ import {
   daysBetween,
   cairoTodayIso,
 } from '@/lib/liveDefaults';
+import { isDemoMode } from '@/lib/demoMode';
 import { matchesSearch } from '@/lib/search';
+import {
+  MAJOR_TANK_COLOR,
+  MINOR_TANK_COLOR,
+  fetchTankCountByVehicle,
+  hashSeed,
+  matchesTankSearch,
+} from '@/components/reports/dualTankReportUtils';
 
 const PAGE_SIZE = 20;
 const MOCK_SNAPSHOT_TIME = SNAPSHOT_TIME;
@@ -211,9 +219,89 @@ const ALERT_MESSAGES_AR: Record<string, string> = {
     'وصلت شريحة SIM 8920-0145-6671 إلى 85% من حصة البيانات الشهرية (1.70 / 2.00 جيجابايت؛ المتبقي 307 ميجابايت).',
 };
 
+interface DualTankAlertItem extends AlertItem {
+  tankType: TankKind;
+  isSyntheticMinor?: boolean;
+}
+
+const TANK_ALERT_TYPES = new Set<AlertType>([
+  'full_tank',
+  'sudden_decrease',
+  'low_level',
+  'refuel',
+]);
+
 function getAlertMessage(item: AlertItem, lang: Language): string {
   if (lang === 'en') return item.message;
-  return ALERT_MESSAGES_AR[item.id] ?? item.message;
+  const baseId = item.id.replace(/-MINOR$/, '');
+  const arBase = ALERT_MESSAGES_AR[item.id] ?? ALERT_MESSAGES_AR[baseId];
+  if (item.id.endsWith('-MINOR') && arBase) {
+    return `الخزان الفرعي — ${arBase}`;
+  }
+  return arBase ?? item.message;
+}
+
+function buildMinorTimestamp(isoTimestamp: string, seed: number): string {
+  try {
+    const parsed = parseISO(isoTimestamp);
+    if (!isValid(parsed)) return isoTimestamp;
+    const shiftMinutes = 25 + (seed % 65);
+    const shifted = new Date(parsed.getTime() - shiftMinutes * 60_000);
+    // Keep on the same calendar day so date-range and trend alignment remain intact
+    if (shifted.toISOString().slice(0, 10) !== isoTimestamp.slice(0, 10)) {
+      return isoTimestamp;
+    }
+    return shifted.toISOString();
+  } catch {
+    return isoTimestamp;
+  }
+}
+
+function buildDualTankAlerts(
+  baseAlerts: AlertItem[],
+  tankCountByVehicle: Map<string, 'single' | 'multi'>,
+  isLive: boolean,
+  localAckIds: Record<string, true>
+): DualTankAlertItem[] {
+  const result: DualTankAlertItem[] = [];
+  const hasAnyExplicitMinor = baseAlerts.some((a) => a.tankType === 'minor');
+
+  for (const item of baseAlerts) {
+    if (item.tankType === 'major' || item.tankType === 'minor') {
+      result.push({
+        ...item,
+        tankType: item.tankType,
+      });
+      continue;
+    }
+
+    result.push({
+      ...item,
+      tankType: 'major',
+    });
+
+    // In Demo / Sample mode, generate realistic secondary-tank alerts for two-tank vehicles
+    if (!isLive && !hasAnyExplicitMinor && TANK_ALERT_TYPES.has(item.type)) {
+      const configured = tankCountByVehicle.get(item.vehicleNo);
+      const isMultiTank =
+        configured !== undefined ? configured === 'multi' : hashSeed(item.vehicleNo) % 3 === 0;
+      const seed = hashSeed(`${item.id}:${item.vehicleNo}`);
+      if (isMultiTank && seed % 5 !== 0) {
+        const minorId = `${item.id}-MINOR`;
+        result.push({
+          ...item,
+          id: minorId,
+          tankType: 'minor',
+          isSyntheticMinor: true,
+          timestamp: buildMinorTimestamp(item.timestamp, seed),
+          status: localAckIds[minorId] ? 'acknowledged' : item.status,
+          message: `Minor Tank — ${item.message}`,
+        });
+      }
+    }
+  }
+
+  return result.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 }
 
 function translateSeverity(severity: AlertItem['severity'], lang: Language): string {
@@ -224,46 +312,59 @@ function translateSeverity(severity: AlertItem['severity'], lang: Language): str
 }
 
 function filterAlertsList(
-  alerts: AlertItem[],
+  alerts: DualTankAlertItem[],
   dateRange: { start: string; end: string },
   typeFilter: string,
   statusFilter: string,
   searchQuery: string,
-  lang: Language
-): AlertItem[] {
+  lang: Language,
+  tankFilter: string = 'all'
+): DualTankAlertItem[] {
   const q = searchQuery.trim().toLowerCase();
   return alerts.filter((item) => {
     const itemDate = item.timestamp.slice(0, 10);
     if (itemDate < dateRange.start || itemDate > dateRange.end) return false;
     if (typeFilter !== 'all' && item.type !== typeFilter) return false;
     if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+    if (tankFilter !== 'all' && item.tankType !== tankFilter) return false;
 
     if (q) {
       const matchesVehicle = matchesSearch(q, item.vehicleNo);
       const matchesMessage =
         matchesSearch(q, item.message) || matchesSearch(q, getAlertMessage(item, lang));
       const matchesId = matchesSearch(q, item.id);
-      if (!matchesVehicle && !matchesMessage && !matchesId) return false;
+      const matchesTank = matchesTankSearch(q, item.tankType);
+      if (!matchesVehicle && !matchesMessage && !matchesId && !matchesTank) return false;
     }
     return true;
   });
 }
 
-function computeCountsByType(
-  items: AlertItem[]
-): Record<AlertType, { total: number; active: number }> {
-  const counts: Record<AlertType, { total: number; active: number }> = {
-    full_tank: { total: 0, active: 0 },
-    sudden_decrease: { total: 0, active: 0 },
-    low_level: { total: 0, active: 0 },
-    refuel: { total: 0, active: 0 },
-    mobile_plan_expiration: { total: 0, active: 0 },
-    mobile_data_limit: { total: 0, active: 0 },
+interface DualTankAlertCount {
+  major: { total: number; active: number };
+  minor: { total: number; active: number };
+}
+
+function computeDualTankCountsByType(
+  items: DualTankAlertItem[]
+): Record<AlertType, DualTankAlertCount> {
+  const empty = (): DualTankAlertCount => ({
+    major: { total: 0, active: 0 },
+    minor: { total: 0, active: 0 },
+  });
+  const counts: Record<AlertType, DualTankAlertCount> = {
+    full_tank: empty(),
+    sudden_decrease: empty(),
+    low_level: empty(),
+    refuel: empty(),
+    mobile_plan_expiration: empty(),
+    mobile_data_limit: empty(),
   };
   items.forEach((a) => {
-    counts[a.type].total += 1;
+    const bucket = a.tankType === 'minor' ? counts[a.type].minor : counts[a.type].major;
+    bucket.total += 1;
     if (a.status === 'unacknowledged') {
-      counts[a.type].active += 1;
+      bucket.active += 1;
     }
   });
   return counts;
@@ -278,6 +379,10 @@ interface AlertFilterBarProps {
   statusFilter: string;
   onStatusChange: (value: string) => void;
   statusOptions: SelectOption[];
+  tankFilter?: string;
+  onTankChange?: (value: string) => void;
+  tankOptions?: SelectOption[];
+  tankAriaLabel?: string;
   dateRange: { start: string; end: string };
   onDateRangeChange: (start: string, end: string) => void;
   searchQuery: string;
@@ -303,6 +408,10 @@ function AlertFilterBar({
   statusFilter,
   onStatusChange,
   statusOptions,
+  tankFilter,
+  onTankChange,
+  tankOptions,
+  tankAriaLabel,
   dateRange,
   onDateRangeChange,
   searchQuery,
@@ -345,6 +454,15 @@ function AlertFilterBar({
             options={statusOptions}
             wrapperClassName="w-full sm:w-44"
           />
+          {tankOptions && onTankChange && tankFilter !== undefined ? (
+            <Select
+              aria-label={tankAriaLabel ?? 'Filter by tank'}
+              value={tankFilter}
+              onChange={(e) => onTankChange(e.target.value)}
+              options={tankOptions}
+              wrapperClassName="w-full sm:w-44"
+            />
+          ) : null}
           <DateRangePicker
             startDate={dateRange.start}
             endDate={dateRange.end}
@@ -401,11 +519,24 @@ export function AlertsView() {
   // ---- Independent filter state: Table ----
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [tableTankFilter, setTableTankFilter] = useState<'all' | TankKind>('all');
   const [dateRange, setDateRange] = useState(DEFAULT_DATE_RANGE);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [localAckIds, setLocalAckIds] = useState<Record<string, true>>({});
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+
+  const isLive = LIVE_DATA && !isDemoMode();
+
+  const tankFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: 'all', label: isAr ? 'جميع الخزانات' : 'All Tanks' },
+      { value: 'major', label: t.liveMonitoring.majorTank },
+      { value: 'minor', label: t.liveMonitoring.minorTank },
+    ],
+    [isAr, t]
+  );
 
   const alertTypeOptions = useMemo(
     () => [
@@ -432,7 +563,7 @@ export function AlertsView() {
     [t]
   );
 
-  const alerts = useAppStore((s) => s.alerts);
+  const storeAlerts = useAppStore((s) => s.alerts);
   const setAlertStatus = useAppStore((s) => s.setAlertStatus);
   const markAlertsAcknowledged = useAppStore((s) => s.markAlertsAcknowledged);
   const mergeExternalAlerts = useAppStore((s) => s.mergeExternalAlerts);
@@ -441,13 +572,29 @@ export function AlertsView() {
 
   const focusedAlertId = focusedRecord?.target === 'alert' ? focusedRecord.id : null;
 
-  const { data, loading, error, refetch } = useSimulatedFetch(() => api.getAlerts(), []);
+  const { data, loading, error, refetch } = useSimulatedFetch(async () => {
+    const [fetchedAlerts, tankCountByVehicle] = await Promise.all([
+      api.getAlerts(),
+      fetchTankCountByVehicle(),
+    ]);
+    return { fetchedAlerts, tankCountByVehicle };
+  }, []);
 
   useEffect(() => {
-    if (data && data.length > 0) {
-      mergeExternalAlerts(data);
+    if (data?.fetchedAlerts && data.fetchedAlerts.length > 0) {
+      mergeExternalAlerts(data.fetchedAlerts);
     }
   }, [data, mergeExternalAlerts]);
+
+  const tankCountByVehicle = useMemo(
+    () => data?.tankCountByVehicle ?? new Map<string, 'single' | 'multi'>(),
+    [data]
+  );
+
+  const alerts = useMemo<DualTankAlertItem[]>(
+    () => buildDualTankAlerts(storeAlerts, tankCountByVehicle, isLive, localAckIds),
+    [storeAlerts, tankCountByVehicle, isLive, localAckIds]
+  );
 
   const showFeedback = useCallback((msg: string) => {
     setFeedbackMessage(msg);
@@ -459,17 +606,32 @@ export function AlertsView() {
 
   const handleAcknowledge = useCallback(
     (alertId: string, vehicleNo: string) => {
-      setAlertStatus(alertId, 'acknowledged');
+      if (alertId.endsWith('-MINOR')) {
+        setLocalAckIds((prev) => ({ ...prev, [alertId]: true }));
+      } else {
+        setAlertStatus(alertId, 'acknowledged');
+      }
       showFeedback(`${t.alerts.ackSingleToast} ${vehicleNo}`);
     },
     [setAlertStatus, showFeedback, t]
   );
 
   const handleAcknowledgeAllVisible = () => {
-    const unackIds = filteredAlerts.filter((a) => a.status === 'unacknowledged').map((a) => a.id);
-    if (unackIds.length === 0) return;
+    const unack = filteredAlerts.filter((a) => a.status === 'unacknowledged');
+    if (unack.length === 0) return;
 
-    markAlertsAcknowledged(unackIds);
+    const storeIds = unack.filter((a) => !a.isSyntheticMinor).map((a) => a.id);
+    const minorIds = unack.filter((a) => a.isSyntheticMinor).map((a) => a.id);
+    if (storeIds.length > 0) markAlertsAcknowledged(storeIds);
+    if (minorIds.length > 0) {
+      setLocalAckIds((prev) => {
+        const next = { ...prev };
+        minorIds.forEach((id) => {
+          next[id] = true;
+        });
+        return next;
+      });
+    }
     showFeedback(t.alerts.ackAllToast);
   };
 
@@ -483,7 +645,10 @@ export function AlertsView() {
     [alerts, cardDateRange, cardStatusFilter, cardSearchQuery, lang]
   );
 
-  const cardCountsByType = useMemo(() => computeCountsByType(cardScopedAlerts), [cardScopedAlerts]);
+  const cardCountsByType = useMemo(
+    () => computeDualTankCountsByType(cardScopedAlerts),
+    [cardScopedAlerts]
+  );
 
   // ---- Figures derived data ----
   const figureFilteredAlerts = useMemo(
@@ -500,14 +665,14 @@ export function AlertsView() {
   );
 
   const figureCountsByType = useMemo(
-    () => computeCountsByType(figureFilteredAlerts),
+    () => computeDualTankCountsByType(figureFilteredAlerts),
     [figureFilteredAlerts]
   );
 
   const alertTrendSeries = useMemo(() => {
     // live data: every day of the chosen dates (days without alerts are 0, not skipped)
     const today = cairoTodayIso();
-    const uniqueDates = LIVE_DATA
+    const uniqueDates = isLive
       ? daysBetween(
           figureDateRange.start,
           figureDateRange.end && figureDateRange.end < today ? figureDateRange.end : today
@@ -516,7 +681,15 @@ export function AlertsView() {
           (a, b) => a.localeCompare(b)
         );
 
-    const series: Record<AlertType, TimeSeriesDataPoint[]> = {
+    const major: Record<AlertType, TimeSeriesDataPoint[]> = {
+      full_tank: [],
+      sudden_decrease: [],
+      low_level: [],
+      refuel: [],
+      mobile_plan_expiration: [],
+      mobile_data_limit: [],
+    };
+    const minor: Record<AlertType, TimeSeriesDataPoint[]> = {
       full_tank: [],
       sudden_decrease: [],
       low_level: [],
@@ -526,20 +699,29 @@ export function AlertsView() {
     };
 
     ALL_ALERT_TYPES.forEach((type) => {
-      const byDate = new Map<string, number>();
+      const majorByDate = new Map<string, number>();
+      const minorByDate = new Map<string, number>();
       figureFilteredAlerts.forEach((item) => {
         if (item.type !== type) return;
         const d = item.timestamp.slice(0, 10);
-        byDate.set(d, (byDate.get(d) ?? 0) + 1);
+        if (item.tankType === 'minor') {
+          minorByDate.set(d, (minorByDate.get(d) ?? 0) + 1);
+        } else {
+          majorByDate.set(d, (majorByDate.get(d) ?? 0) + 1);
+        }
       });
-      series[type] = uniqueDates.map((date) => ({
+      major[type] = uniqueDates.map((date) => ({
         date,
-        value: byDate.get(date) ?? 0,
+        value: majorByDate.get(date) ?? 0,
+      }));
+      minor[type] = uniqueDates.map((date) => ({
+        date,
+        value: minorByDate.get(date) ?? 0,
       }));
     });
 
-    return series;
-  }, [figureFilteredAlerts, figureDateRange]);
+    return { major, minor };
+  }, [figureFilteredAlerts, figureDateRange, isLive]);
 
   const visibleFigureTypes = useMemo<AlertType[]>(
     () => (figureTypeFilter === 'all' ? ALL_ALERT_TYPES : [figureTypeFilter as AlertType]),
@@ -557,8 +739,17 @@ export function AlertsView() {
 
   // ---- Table derived data ----
   const filteredAlerts = useMemo(
-    () => filterAlertsList(alerts, dateRange, typeFilter, statusFilter, searchQuery, lang),
-    [alerts, dateRange, typeFilter, statusFilter, searchQuery, lang]
+    () =>
+      filterAlertsList(
+        alerts,
+        dateRange,
+        typeFilter,
+        statusFilter,
+        searchQuery,
+        lang,
+        tableTankFilter
+      ),
+    [alerts, dateRange, typeFilter, statusFilter, searchQuery, lang, tableTankFilter]
   );
 
   const hasActiveCardFilters =
@@ -578,6 +769,7 @@ export function AlertsView() {
   const hasActiveTableFilters =
     typeFilter !== 'all' ||
     statusFilter !== 'all' ||
+    tableTankFilter !== 'all' ||
     dateRange.start !== DEFAULT_DATE_RANGE.start ||
     dateRange.end !== DEFAULT_DATE_RANGE.end ||
     searchQuery.trim() !== '';
@@ -599,13 +791,14 @@ export function AlertsView() {
   const handleResetTableFilters = () => {
     setTypeFilter('all');
     setStatusFilter('all');
+    setTableTankFilter('all');
     setDateRange(DEFAULT_DATE_RANGE);
     setSearchQuery('');
   };
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [typeFilter, statusFilter, dateRange.start, dateRange.end, searchQuery]);
+  }, [typeFilter, statusFilter, tableTankFilter, dateRange.start, dateRange.end, searchQuery]);
 
   // Auto-locate focused alert when arriving from Leak Report or Refuel Report
   useEffect(() => {
@@ -618,6 +811,7 @@ export function AlertsView() {
       // Clear restrictive table filters so the linked alert becomes visible
       setTypeFilter('all');
       setStatusFilter('all');
+      setTableTankFilter('all');
       setDateRange(DEFAULT_DATE_RANGE);
       setSearchQuery('');
     }
@@ -629,7 +823,7 @@ export function AlertsView() {
     return filteredAlerts.slice(startIdx, startIdx + PAGE_SIZE);
   }, [filteredAlerts, currentPage]);
 
-  const exportColumns = useMemo<ExportColumn<AlertItem>[]>(
+  const exportColumns = useMemo<ExportColumn<DualTankAlertItem>[]>(
     () => [
       { key: 'id', header: isAr ? 'معرّف التنبيه' : 'Alert ID' },
       {
@@ -638,6 +832,12 @@ export function AlertsView() {
         format: (val) => t.alerts.types[val as AlertType] ?? String(val),
       },
       { key: 'vehicleNo', header: t.alerts.cols.vehicle },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        format: (val) =>
+          val === 'minor' ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank,
+      },
       {
         key: 'severity',
         header: isAr ? 'الخطورة' : 'Severity',
@@ -688,7 +888,7 @@ export function AlertsView() {
     { reportTitle: t.nav.alerts, sectionKind: 'table' }
   );
 
-  const columns = useMemo<DataTableColumn<AlertItem>[]>(
+  const columns = useMemo<DataTableColumn<DualTankAlertItem>[]>(
     () => [
       {
         key: 'type',
@@ -716,6 +916,31 @@ export function AlertsView() {
         render: (val) => (
           <span className="font-mono text-xs font-semibold text-ink">{String(val)}</span>
         ),
+      },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        sortable: true,
+        render: (val) => {
+          const isMinor = val === 'minor';
+          return (
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                isMinor
+                  ? 'border-amber-300/70 bg-amber-50 text-amber-800'
+                  : 'border-ocean/25 bg-primary-50 text-ocean-strong'
+              )}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: isMinor ? MINOR_TANK_COLOR : MAJOR_TANK_COLOR }}
+                aria-hidden="true"
+              />
+              {isMinor ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank}
+            </span>
+          );
+        },
       },
       {
         key: 'message',
@@ -905,6 +1130,25 @@ export function AlertsView() {
           resetLabel={t.common.reset}
         />
 
+        <div className="flex flex-wrap items-center gap-3 px-0.5 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-ocean/25 bg-primary-50 px-2.5 py-0.5 font-semibold text-ocean-strong">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: MAJOR_TANK_COLOR }}
+              aria-hidden="true"
+            />
+            {t.liveMonitoring.majorTank}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: MINOR_TANK_COLOR }}
+              aria-hidden="true"
+            />
+            {t.liveMonitoring.minorTank}
+          </span>
+        </div>
+
         <section
           aria-label={isAr ? 'عدد التنبيهات حسب النوع' : 'Alert counts by type'}
           className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
@@ -921,32 +1165,62 @@ export function AlertsView() {
                 onClick={() => setCardTypeFilter((prev) => (prev === type ? 'all' : type))}
                 aria-pressed={isSelected}
                 className={cn(
-                  'flex items-center justify-between gap-3 rounded-card border bg-white p-4 text-start shadow-card transition-all duration-150 hover:shadow-card-hover',
+                  'flex flex-col justify-between gap-3 rounded-card border bg-white p-4 text-start shadow-card transition-all duration-150 hover:shadow-card-hover',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean',
                   isSelected ? 'border-ocean ring-1 ring-ocean/30' : 'border-line/80',
                   isDimmed && 'opacity-60 hover:opacity-100'
                 )}
               >
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-medium text-ink-muted">
+                <div className="flex w-full items-start justify-between gap-3">
+                  <p className="truncate text-xs font-semibold uppercase tracking-wide text-ink-muted">
                     {t.alerts.types[type]}
                   </p>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <p className="text-2xl font-bold text-ink">{stats.total}</p>
-                    <span className="text-xs font-medium text-ink-muted">
-                      {stats.active} {t.alerts.activeLabel}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl',
+                      visual.cardAccent
+                    )}
+                  >
+                    {visual.icon}
+                  </span>
+                </div>
+
+                <div className="w-full space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-ocean-strong">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.majorTank}
                     </span>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-xl font-bold text-ink">{stats.major.total}</span>
+                      <span className="text-[11px] font-medium text-ink-muted">
+                        ({stats.major.active} {t.alerts.activeLabel})
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-line/60 pt-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: MINOR_TANK_COLOR }}
+                        aria-hidden="true"
+                      />
+                      {t.liveMonitoring.minorTank}
+                    </span>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-base font-bold text-ink">{stats.minor.total}</span>
+                      <span className="text-[11px] font-medium text-ink-muted">
+                        ({stats.minor.active} {t.alerts.activeLabel})
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
-                    visual.cardAccent
-                  )}
-                >
-                  {visual.icon}
-                </span>
               </button>
             );
           })}
@@ -994,15 +1268,18 @@ export function AlertsView() {
             )}
           >
             {visibleFigureTypes.map((type) => {
-              const visual = ALERT_VISUALS[type];
               const stats = figureCountsByType[type];
               return (
                 <AreaChart
                   key={type}
                   title={t.alerts.types[type]}
-                  subtitle={`${stats.total} ${t.alerts.triggeredLabel} · ${stats.active} ${t.alerts.activeLabel}`}
-                  data={alertTrendSeries[type]}
-                  color={visual.chartColor}
+                  subtitle={`${t.liveMonitoring.majorTank}: ${stats.major.total} (${stats.major.active} ${t.alerts.activeLabel}) · ${t.liveMonitoring.minorTank}: ${stats.minor.total} (${stats.minor.active} ${t.alerts.activeLabel})`}
+                  data={alertTrendSeries.major[type]}
+                  color={MAJOR_TANK_COLOR}
+                  seriesLabel={t.liveMonitoring.majorTank}
+                  secondaryData={alertTrendSeries.minor[type]}
+                  secondaryColor={MINOR_TANK_COLOR}
+                  secondaryLabel={t.liveMonitoring.minorTank}
                   valueType="count"
                   showTimeframeToggle={false}
                   loading={loading}
@@ -1024,6 +1301,10 @@ export function AlertsView() {
           statusFilter={statusFilter}
           onStatusChange={setStatusFilter}
           statusOptions={alertStatusOptions}
+          tankFilter={tableTankFilter}
+          onTankChange={(val) => setTableTankFilter(val as 'all' | TankKind)}
+          tankOptions={tankFilterOptions}
+          tankAriaLabel={isAr ? 'تصفية حسب نوع الخزان' : 'Filter by tank type'}
           dateRange={dateRange}
           onDateRangeChange={(start, end) => setDateRange({ start, end })}
           searchQuery={searchQuery}
@@ -1077,9 +1358,11 @@ export function AlertsView() {
                   rowClassName={(row) =>
                     row.id === focusedAlertId
                       ? 'bg-primary-50/85 ring-1 ring-inset ring-ocean/40'
-                      : row.status === 'unacknowledged'
-                        ? 'bg-primary-50/35'
-                        : ''
+                      : row.tankType === 'minor'
+                        ? 'bg-amber-50/35 hover:bg-amber-50/65'
+                        : row.status === 'unacknowledged'
+                          ? 'bg-primary-50/35'
+                          : ''
                   }
                   caption={t.alerts.title}
                   emptyMessage={t.alerts.emptyMessage}
@@ -1092,6 +1375,7 @@ export function AlertsView() {
                 ) : (
                   paginatedAlerts.map((item) => {
                     const visual = ALERT_VISUALS[item.type];
+                    const isMinor = item.tankType === 'minor';
                     return (
                       <div
                         key={item.id}
@@ -1099,13 +1383,34 @@ export function AlertsView() {
                           'space-y-2.5 p-4',
                           item.id === focusedAlertId
                             ? 'bg-primary-50/85 ring-1 ring-inset ring-ocean/40'
-                            : item.status === 'unacknowledged' && 'bg-primary-50/30'
+                            : isMinor
+                              ? 'bg-amber-50/35'
+                              : item.status === 'unacknowledged' && 'bg-primary-50/30'
                         )}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <Badge variant={visual.variant} icon={visual.icon} size="sm">
-                            {t.alerts.types[item.type]}
-                          </Badge>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={visual.variant} icon={visual.icon} size="sm">
+                              {t.alerts.types[item.type]}
+                            </Badge>
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                                isMinor
+                                  ? 'border-amber-300/70 bg-amber-50 text-amber-800'
+                                  : 'border-ocean/25 bg-primary-50 text-ocean-strong'
+                              )}
+                            >
+                              <span
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{
+                                  backgroundColor: isMinor ? MINOR_TANK_COLOR : MAJOR_TANK_COLOR,
+                                }}
+                                aria-hidden="true"
+                              />
+                              {isMinor ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank}
+                            </span>
+                          </div>
                           <span className="font-mono text-xs font-bold text-ink">
                             {item.vehicleNo}
                           </span>

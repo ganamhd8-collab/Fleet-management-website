@@ -45,9 +45,17 @@ import {
 } from '@/lib/i18n';
 import { cn, formatEgp, formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
-import type { CostDayFigure, TimeSeriesDataPoint, VehicleCostEfficiencyRow } from '@/types';
+import type { CostDayFigure, TankKind, TimeSeriesDataPoint, VehicleCostEfficiencyRow } from '@/types';
 import { LIVE_DATA } from '@/lib/liveDefaults';
+import { isDemoMode } from '@/lib/demoMode';
 import { matchesSearch } from '@/lib/search';
+import {
+  MAJOR_TANK_COLOR,
+  MINOR_TANK_COLOR,
+  fetchTankCountByVehicle,
+  hashSeed,
+  matchesTankSearch,
+} from '@/components/reports/dualTankReportUtils';
 
 const PAGE_SIZE = 10;
 
@@ -60,28 +68,307 @@ const VEHICLE_GROUP_VALUES = [
 ] as const;
 
 interface CostVehicleRow extends VehicleCostEfficiencyRow {
+  rowId: string;
+  tankType: TankKind;
+  hasMinorTank: boolean;
   totalRefuelingCostEgp: number;
   totalFuelConsumedCostEgp: number;
   refueledLiters: number;
   daily?: CostDayFigure[];
 }
 
-/** Live data: the server sends each vehicle's real figures for the chosen days (no scaling). */
-function liveRows(vehicles: VehicleCostEfficiencyRow[]): CostVehicleRow[] {
-  return vehicles.map((v) => ({
-    ...v,
-    refueledLiters: v.refueledLiters ?? 0,
-    totalRefuelingCostEgp: v.totalRefuelingCostEgp ?? 0,
-    totalFuelConsumedCostEgp: v.totalFuelConsumedCostEgp ?? v.totalFuelCostEgp,
-  }));
+interface CostKpiSummary {
+  totalFuelCostEgp: number;
+  totalRefuelingCostEgp: number;
+  totalRefueledLiters: number;
+  totalFuelConsumedCostEgp: number;
+  consumedSharePercent: number;
+  totalDistanceKm: number;
+  totalOperatingHours: number;
+  totalLiters: number;
+  costPerKmEgp: number;
+  costPerOperatingHourEgp: number;
+  totalLeakLossEgp: number;
+  totalLeakedLiters: number;
+  vehiclesWithLeaks: number;
+}
+
+function aggregateCostKpis(rows: CostVehicleRow[], unitPriceEgp: number): CostKpiSummary {
+  const totalFuelCostEgp = rows.reduce((sum, v) => sum + v.totalFuelCostEgp, 0);
+  const totalDistanceKm = rows.reduce((sum, v) => sum + v.distanceKm, 0);
+  const totalOperatingHours = rows.reduce((sum, v) => sum + v.operatingHours, 0);
+  const totalLiters = rows.reduce((sum, v) => sum + v.fuelConsumedLiters, 0);
+  const totalLeakLossEgp = rows.reduce((sum, v) => sum + v.leakLossCostEgp, 0);
+  const totalLeakedLiters = rows.reduce((sum, v) => sum + v.leakedLiters, 0);
+  const vehiclesWithLeaks = rows.filter((v) => v.leakLossCostEgp > 0).length;
+
+  const totalFuelConsumedCostEgp = Math.round(totalLiters * unitPriceEgp);
+  const totalRefueledLiters = Number(
+    rows.reduce((sum, v) => sum + v.refueledLiters, 0).toFixed(1)
+  );
+  const totalRefuelingCostEgp = Math.round(totalRefueledLiters * unitPriceEgp);
+  const consumedSharePercent =
+    totalRefuelingCostEgp > 0
+      ? Math.round((totalFuelConsumedCostEgp / totalRefuelingCostEgp) * 100)
+      : 0;
+
+  const costPerKmEgp = totalDistanceKm > 0 ? totalFuelCostEgp / totalDistanceKm : 0;
+  const costPerOperatingHourEgp =
+    totalOperatingHours > 0 ? totalFuelCostEgp / totalOperatingHours : 0;
+
+  return {
+    totalFuelCostEgp,
+    totalRefuelingCostEgp,
+    totalRefueledLiters,
+    totalFuelConsumedCostEgp,
+    consumedSharePercent,
+    totalDistanceKm,
+    totalOperatingHours,
+    totalLiters,
+    costPerKmEgp,
+    costPerOperatingHourEgp,
+    totalLeakLossEgp,
+    totalLeakedLiters,
+    vehiclesWithLeaks,
+  };
+}
+
+/** Expand vehicles into Major Tank rows (all vehicles) + Minor Tank rows (two-tank vehicles only). */
+function expandCostRowsWithTanks(
+  vehicles: VehicleCostEfficiencyRow[],
+  scale: number,
+  unitPriceEgp: number,
+  tankCountByVehicle: Map<string, 'single' | 'multi'>,
+  isLive: boolean
+): CostVehicleRow[] {
+  const expanded: CostVehicleRow[] = [];
+  const vehiclesWithExplicitMinor = new Set(
+    vehicles.filter((v) => v.tankType === 'minor').map((v) => v.vehicleNo)
+  );
+
+  for (const v of vehicles) {
+    const buildMajorValues = () => {
+      if (isLive) {
+        return {
+          ...v,
+          refueledLiters: v.refueledLiters ?? 0,
+          totalRefuelingCostEgp: v.totalRefuelingCostEgp ?? 0,
+          totalFuelConsumedCostEgp: v.totalFuelConsumedCostEgp ?? v.totalFuelCostEgp,
+        };
+      }
+      const distanceKm = Math.max(1, Math.round(v.distanceKm * scale));
+      const operatingHours = Math.max(1, Number((v.operatingHours * scale).toFixed(1)));
+      const fuelConsumedLiters = Number(Math.max(0.5, v.fuelConsumedLiters * scale).toFixed(1));
+      const leakedLiters = Number((v.leakedLiters * scale).toFixed(1));
+      const totalFuelCostEgp = Math.max(10, Math.round(v.totalFuelCostEgp * scale));
+      const totalFuelConsumedCostEgp = Math.round(fuelConsumedLiters * unitPriceEgp);
+      const totalRefueledLiters = Number((fuelConsumedLiters * 1.045 + leakedLiters).toFixed(1));
+      const totalRefuelingCostEgp = Math.round(totalRefueledLiters * unitPriceEgp);
+      return {
+        ...v,
+        distanceKm,
+        operatingHours,
+        fuelConsumedLiters,
+        totalFuelCostEgp,
+        totalRefuelingCostEgp,
+        totalFuelConsumedCostEgp,
+        refueledLiters: totalRefueledLiters,
+        plannedBudgetEgp: Math.round(v.plannedBudgetEgp * scale),
+        costPerKmEgp: distanceKm > 0 ? Number((totalFuelCostEgp / distanceKm).toFixed(2)) : 0,
+        costPerOperatingHourEgp:
+          operatingHours > 0 ? Number((totalFuelCostEgp / operatingHours).toFixed(2)) : 0,
+        idleHours: Number((v.idleHours * scale).toFixed(1)),
+        idleFuelLiters: Number((v.idleFuelLiters * scale).toFixed(1)),
+        idleWasteCostEgp: Math.round(v.idleWasteCostEgp * scale),
+        leakedLiters,
+        leakLossCostEgp: Math.round(v.leakLossCostEgp * scale),
+        potentialSavingsEgp: Math.round(v.potentialSavingsEgp * scale),
+      };
+    };
+
+    const configured = tankCountByVehicle.get(v.vehicleNo);
+    const hasMinorTank =
+      typeof v.hasMinorTank === 'boolean'
+        ? v.hasMinorTank
+        : Boolean(v.minorTank) ||
+          vehiclesWithExplicitMinor.has(v.vehicleNo) ||
+          (configured !== undefined ? configured === 'multi' : v.fleetGroup === 'Heavy Vehicles');
+
+    if (v.tankType === 'major' || v.tankType === 'minor') {
+      const vals = buildMajorValues();
+      expanded.push({
+        ...vals,
+        rowId: `${v.vehicleNo}::${v.tankType}`,
+        tankType: v.tankType,
+        hasMinorTank: v.tankType === 'minor' ? true : hasMinorTank,
+      });
+      continue;
+    }
+
+    const majorRow: CostVehicleRow = {
+      ...buildMajorValues(),
+      rowId: `${v.vehicleNo}::major`,
+      tankType: 'major',
+      hasMinorTank,
+    };
+    expanded.push(majorRow);
+
+    if (hasMinorTank) {
+      if (v.minorTank) {
+        const m = v.minorTank;
+        const mult = isLive ? 1 : scale;
+        const distanceKm = Math.round((m.distanceKm ?? 0) * mult);
+        const operatingHours = Number(((m.operatingHours ?? 0) * mult).toFixed(1));
+        const fuelConsumedLiters = Number(((m.fuelConsumedLiters ?? 0) * mult).toFixed(1));
+        const leakedLiters = Number(((m.leakedLiters ?? 0) * mult).toFixed(1));
+        const totalFuelConsumedCostEgp = Math.round(
+          (m.totalFuelConsumedCostEgp ?? fuelConsumedLiters * unitPriceEgp) * (isLive ? 1 : scale)
+        );
+        const totalFuelCostEgp = Math.round(
+          (m.totalFuelCostEgp ?? totalFuelConsumedCostEgp) * (isLive ? 1 : scale)
+        );
+        const refueledLiters = Number(((m.refueledLiters ?? 0) * mult).toFixed(1));
+        const totalRefuelingCostEgp = Math.round(
+          (m.totalRefuelingCostEgp ?? refueledLiters * unitPriceEgp) * (isLive ? 1 : scale)
+        );
+        const minorDaily: CostDayFigure[] | undefined =
+          m.daily ??
+          v.daily?.map((d) => ({
+            date: d.date,
+            km: d.minorKm ?? 0,
+            usedL: d.minorUsedL ?? 0,
+            refuelL: d.minorRefuelL ?? 0,
+            lossL: d.minorLossL ?? 0,
+            engineH: d.minorEngineH ?? 0,
+          }));
+        expanded.push({
+          ...majorRow,
+          rowId: `${v.vehicleNo}::minor`,
+          tankType: 'minor',
+          hasMinorTank: true,
+          distanceKm,
+          operatingHours,
+          fuelConsumedLiters,
+          totalFuelCostEgp,
+          totalFuelConsumedCostEgp,
+          refueledLiters,
+          totalRefuelingCostEgp,
+          plannedBudgetEgp: Math.round((m.plannedBudgetEgp ?? 0) * mult),
+          costPerKmEgp:
+            m.costPerKmEgp ?? (distanceKm > 0 ? Number((totalFuelCostEgp / distanceKm).toFixed(2)) : 0),
+          costPerOperatingHourEgp:
+            m.costPerOperatingHourEgp ??
+            (operatingHours > 0 ? Number((totalFuelCostEgp / operatingHours).toFixed(2)) : 0),
+          idleHours: Number(((m.idleHours ?? 0) * mult).toFixed(1)),
+          idleFuelLiters: Number(((m.idleFuelLiters ?? 0) * mult).toFixed(1)),
+          idleWasteCostEgp: Math.round((m.idleWasteCostEgp ?? 0) * mult),
+          leakedLiters,
+          leakLossCostEgp: Math.round((m.leakLossCostEgp ?? leakedLiters * unitPriceEgp) * mult),
+          potentialSavingsEgp: Math.round((m.potentialSavingsEgp ?? 0) * mult),
+          daily: minorDaily,
+        });
+      } else if (isLive) {
+        const minorDaily: CostDayFigure[] | undefined = v.daily?.map((d) => ({
+          date: d.date,
+          km: d.minorKm ?? 0,
+          usedL: d.minorUsedL ?? 0,
+          refuelL: d.minorRefuelL ?? 0,
+          lossL: d.minorLossL ?? 0,
+          engineH: d.minorEngineH ?? 0,
+        }));
+        const sumKm = minorDaily ? minorDaily.reduce((s, d) => s + d.km, 0) : 0;
+        const sumUsedL = minorDaily ? minorDaily.reduce((s, d) => s + d.usedL, 0) : 0;
+        const sumRefuelL = minorDaily ? minorDaily.reduce((s, d) => s + d.refuelL, 0) : 0;
+        const sumLossL = minorDaily ? minorDaily.reduce((s, d) => s + d.lossL, 0) : 0;
+        const sumHrs = minorDaily ? minorDaily.reduce((s, d) => s + d.engineH, 0) : 0;
+        const consumedCost = Math.round(sumUsedL * unitPriceEgp);
+        const refuelCost = Math.round(sumRefuelL * unitPriceEgp);
+        const leakCost = Math.round(sumLossL * unitPriceEgp);
+        expanded.push({
+          ...majorRow,
+          rowId: `${v.vehicleNo}::minor`,
+          tankType: 'minor',
+          hasMinorTank: true,
+          distanceKm: Math.round(sumKm),
+          operatingHours: Number(sumHrs.toFixed(1)),
+          fuelConsumedLiters: Number(sumUsedL.toFixed(1)),
+          totalFuelCostEgp: consumedCost,
+          totalFuelConsumedCostEgp: consumedCost,
+          refueledLiters: Number(sumRefuelL.toFixed(1)),
+          totalRefuelingCostEgp: refuelCost,
+          plannedBudgetEgp: 0,
+          costPerKmEgp: sumKm >= 1 ? Number((consumedCost / sumKm).toFixed(2)) : 0,
+          costPerOperatingHourEgp: sumHrs >= 0.1 ? Number((consumedCost / sumHrs).toFixed(2)) : 0,
+          idleHours: 0,
+          idleFuelLiters: 0,
+          idleWasteCostEgp: 0,
+          leakedLiters: Number(sumLossL.toFixed(1)),
+          leakLossCostEgp: leakCost,
+          potentialSavingsEgp: leakCost,
+          daily: minorDaily,
+        });
+      } else {
+        // Demo / Sample mode: proportional secondary tank values for two-tank vehicles
+        const factor = 0.34 + (hashSeed(v.vehicleNo) % 13) * 0.01;
+        const distanceKm = Math.max(1, Math.round(majorRow.distanceKm * (factor * 0.95)));
+        const operatingHours = Math.max(
+          0.5,
+          Number((majorRow.operatingHours * factor).toFixed(1))
+        );
+        const fuelConsumedLiters = Number(
+          Math.max(0.3, majorRow.fuelConsumedLiters * factor).toFixed(1)
+        );
+        const leakedLiters = Number((majorRow.leakedLiters * (factor * 0.85)).toFixed(1));
+        const totalFuelConsumedCostEgp = Math.round(fuelConsumedLiters * unitPriceEgp);
+        const totalFuelCostEgp = totalFuelConsumedCostEgp;
+        const refueledLiters = Number((fuelConsumedLiters * 1.04 + leakedLiters).toFixed(1));
+        const totalRefuelingCostEgp = Math.round(refueledLiters * unitPriceEgp);
+        const idleHours = Number((majorRow.idleHours * factor).toFixed(1));
+        const idleFuelLiters = Number((majorRow.idleFuelLiters * factor).toFixed(1));
+        const idleWasteCostEgp = Math.round(majorRow.idleWasteCostEgp * factor);
+        const leakLossCostEgp = Math.round(leakedLiters * unitPriceEgp);
+        const potentialSavingsEgp = Math.round(majorRow.potentialSavingsEgp * factor);
+
+        expanded.push({
+          ...majorRow,
+          rowId: `${v.vehicleNo}::minor`,
+          tankType: 'minor',
+          hasMinorTank: true,
+          distanceKm,
+          operatingHours,
+          fuelConsumedLiters,
+          totalFuelCostEgp,
+          totalFuelConsumedCostEgp,
+          refueledLiters,
+          totalRefuelingCostEgp,
+          plannedBudgetEgp: Math.round(majorRow.plannedBudgetEgp * factor),
+          costPerKmEgp: distanceKm > 0 ? Number((totalFuelCostEgp / distanceKm).toFixed(2)) : 0,
+          costPerOperatingHourEgp:
+            operatingHours > 0 ? Number((totalFuelCostEgp / operatingHours).toFixed(2)) : 0,
+          idleHours,
+          idleFuelLiters,
+          idleWasteCostEgp,
+          leakedLiters,
+          leakLossCostEgp,
+          potentialSavingsEgp,
+        });
+      }
+    }
+  }
+
+  return expanded;
 }
 
 /** The real day-by-day figures of the chosen vehicles, one point per day (per month past 62 days). */
-function buildLiveTrendSeries(scopedVehicles: CostVehicleRow[], unitPriceEgp: number) {
+function buildLiveTrendSeries(
+  scopedVehicles: CostVehicleRow[],
+  unitPriceEgp: number,
+  sharedKeys?: string[]
+) {
   const buckets = new Map<string, { km: number; used: number; refuel: number; loss: number; hrs: number }>();
   const days = new Set<string>();
   scopedVehicles.forEach((v) => (v.daily ?? []).forEach((d) => days.add(d.date)));
-  const monthly = days.size > 62;
+  const monthly = (sharedKeys ? sharedKeys.length : days.size) > 62;
   scopedVehicles.forEach((v) =>
     (v.daily ?? []).forEach((d) => {
       const key = monthly ? d.date.slice(0, 7) + '-01' : d.date;
@@ -94,10 +381,11 @@ function buildLiveTrendSeries(scopedVehicles: CostVehicleRow[], unitPriceEgp: nu
       buckets.set(key, b);
     })
   );
-  const keys = Array.from(buckets.keys()).sort();
+  const keys = sharedKeys ?? Array.from(buckets.keys()).sort();
+  const emptyBucket = { km: 0, used: 0, refuel: 0, loss: 0, hrs: 0 };
   const egp = (l: number) => Math.round(l * unitPriceEgp);
   const pick = (f: (b: { km: number; used: number; refuel: number; loss: number; hrs: number }) => number) =>
-    keys.map((k) => ({ date: k, value: f(buckets.get(k)!) }));
+    keys.map((k) => ({ date: k, value: f(buckets.get(k) ?? emptyBucket) }));
   return {
     totalRefuelingCost: pick((b) => egp(b.refuel)),
     totalFuelConsumedCost: pick((b) => egp(b.used)),
@@ -117,43 +405,6 @@ function getPeriodScale(start: string, end: string): number {
   return Math.max(1 / 365, Math.min(1, days / 365));
 }
 
-function scaleVehiclesForPeriod(
-  vehicles: VehicleCostEfficiencyRow[],
-  scale: number,
-  unitPriceEgp: number
-): CostVehicleRow[] {
-  return vehicles.map((v) => {
-    const distanceKm = Math.max(1, Math.round(v.distanceKm * scale));
-    const operatingHours = Math.max(1, Number((v.operatingHours * scale).toFixed(1)));
-    const fuelConsumedLiters = Number(Math.max(0.5, v.fuelConsumedLiters * scale).toFixed(1));
-    const leakedLiters = Number((v.leakedLiters * scale).toFixed(1));
-    const totalFuelCostEgp = Math.max(10, Math.round(v.totalFuelCostEgp * scale));
-    const totalFuelConsumedCostEgp = Math.round(fuelConsumedLiters * unitPriceEgp);
-    const totalRefueledLiters = Number((fuelConsumedLiters * 1.045 + leakedLiters).toFixed(1));
-    const totalRefuelingCostEgp = Math.round(totalRefueledLiters * unitPriceEgp);
-    return {
-      ...v,
-      distanceKm,
-      operatingHours,
-      fuelConsumedLiters,
-      totalFuelCostEgp,
-      totalRefuelingCostEgp,
-      totalFuelConsumedCostEgp,
-      refueledLiters: totalRefueledLiters,
-      plannedBudgetEgp: Math.round(v.plannedBudgetEgp * scale),
-      costPerKmEgp: distanceKm > 0 ? Number((totalFuelCostEgp / distanceKm).toFixed(2)) : 0,
-      costPerOperatingHourEgp:
-        operatingHours > 0 ? Number((totalFuelCostEgp / operatingHours).toFixed(2)) : 0,
-      idleHours: Number((v.idleHours * scale).toFixed(1)),
-      idleFuelLiters: Number((v.idleFuelLiters * scale).toFixed(1)),
-      idleWasteCostEgp: Math.round(v.idleWasteCostEgp * scale),
-      leakedLiters,
-      leakLossCostEgp: Math.round(v.leakLossCostEgp * scale),
-      potentialSavingsEgp: Math.round(v.potentialSavingsEgp * scale),
-    };
-  });
-}
-
 function buildCostVehicleOptions(
   vehicles: CostVehicleRow[],
   selectedGroup: string,
@@ -165,6 +416,7 @@ function buildCostVehicleOptions(
     selectedGroup === 'all'
       ? vehicles
       : vehicles.filter((v) => v.fleetGroup === selectedGroup);
+  const uniquePlates = Array.from(new Set(pool.map((v) => v.vehicleNo))).sort();
   return [
     {
       value: 'all',
@@ -173,10 +425,7 @@ function buildCostVehicleOptions(
           ? allVehiclesLabel
           : `${allInGroupLabel} ${translateFleetGroup(selectedGroup, lang)}`,
     },
-    ...pool
-      .map((v) => v.vehicleNo)
-      .sort()
-      .map((vehicleNo) => ({ value: vehicleNo, label: vehicleNo })),
+    ...uniquePlates.map((vehicleNo) => ({ value: vehicleNo, label: vehicleNo })),
   ];
 }
 
@@ -295,9 +544,9 @@ interface CostFilterExportBarProps {
   startDateTime: string;
   endDateTime: string;
   onPeriodChange: (start: string, end: string) => void;
-  selectedGroup: string;
-  onGroupChange: (group: string) => void;
-  groupOptions: SelectOption[];
+  selectedGroup?: string;
+  onGroupChange?: (group: string) => void;
+  groupOptions?: SelectOption[];
   selectedVehicle: string;
   onVehicleChange: (vehicle: string) => void;
   vehicleOptions: SelectOption[];
@@ -317,9 +566,6 @@ function CostFilterExportBar({
   startDateTime,
   endDateTime,
   onPeriodChange,
-  selectedGroup,
-  onGroupChange,
-  groupOptions,
   selectedVehicle,
   onVehicleChange,
   vehicleOptions,
@@ -352,19 +598,11 @@ function CostFilterExportBar({
           />
 
           <Select
-            aria-label={isAr ? 'تصفية حسب مجموعة المركبات' : 'Filter by vehicle group'}
-            value={selectedGroup}
-            onChange={(e) => onGroupChange(e.target.value)}
-            options={groupOptions}
-            wrapperClassName="w-full sm:w-48"
-          />
-
-          <Select
             aria-label={isAr ? 'تصفية حسب مركبة محددة' : 'Filter by specific vehicle'}
             value={selectedVehicle}
             onChange={(e) => onVehicleChange(e.target.value)}
             options={vehicleOptions}
-            wrapperClassName="w-full sm:w-44"
+            wrapperClassName="w-full sm:w-48"
           />
 
           {hasActiveFilters ? (
@@ -411,14 +649,26 @@ export function CostAnalysisView() {
   const [tableEndDateTime, setTableEndDateTime] = useState<string>('');
   const [tableGroup, setTableGroup] = useState('all');
   const [tableVehicle, setTableVehicle] = useState('all');
+  const [tableTankFilter, setTableTankFilter] = useState<'all' | TankKind>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+
+  const isLive = LIVE_DATA && !isDemoMode();
+
+  const tankFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: 'all', label: isAr ? 'جميع الخزانات' : 'All Tanks' },
+      { value: 'major', label: t.liveMonitoring.majorTank },
+      { value: 'minor', label: t.liveMonitoring.minorTank },
+    ],
+    [isAr, t]
+  );
 
   useEffect(() => {
     const { start, end } = getDefaultTodayPeriod();
     setCardStartDateTime(start);
     setCardEndDateTime(end);
-    if (LIVE_DATA) {
+    if (isLive) {
       const d = new Date();
       d.setDate(d.getDate() - 6);
       setFigureStartDateTime(`${format(d, 'yyyy-MM-dd')}T00:00`);
@@ -428,9 +678,15 @@ export function CostAnalysisView() {
     setFigureEndDateTime(end);
     setTableStartDateTime(start);
     setTableEndDateTime(end);
-  }, []);
+  }, [isLive]);
 
   // each section asks the server for its own days (live data); the sample data is fetched once and scaled
+  const tankConfigFetch = useSimulatedFetch(fetchTankCountByVehicle, []);
+  const tankCountByVehicle = useMemo(
+    () => tankConfigFetch.data ?? new Map<string, 'single' | 'multi'>(),
+    [tankConfigFetch.data]
+  );
+
   const cardFetch = useSimulatedFetch(
     () => api.getCostAnalysis({ start: cardStartDateTime, end: cardEndDateTime }),
     [cardStartDateTime, cardEndDateTime]
@@ -447,6 +703,7 @@ export function CostAnalysisView() {
   const loading = cardFetch.loading;
   const error = cardFetch.error ?? figureFetch.error ?? tableFetch.error;
   const refetch = () => {
+    tankConfigFetch.refetch();
     cardFetch.refetch();
     figureFetch.refetch();
     tableFetch.refetch();
@@ -464,6 +721,12 @@ export function CostAnalysisView() {
   const exportColumns = useMemo<ExportColumn<CostVehicleRow>[]>(
     () => [
       { key: 'vehicleNo', header: isAr ? 'المركبة' : 'Vehicle' },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        format: (val) =>
+          val === 'minor' ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank,
+      },
       {
         key: 'fleetGroup',
         header: isAr ? 'مجموعة المركبات' : 'Vehicle Group',
@@ -500,12 +763,12 @@ export function CostAnalysisView() {
         header: isAr ? 'الوفورات المحتملة (ج.م)' : 'Potential Savings (EGP)',
       },
     ],
-    [isAr, lang]
+    [isAr, lang, t]
   );
 
   const unitPriceEgp = data?.fuelUnitPriceEgp ?? 15.5;
   const rowsFor = (d: typeof data, scale: number): CostVehicleRow[] =>
-    LIVE_DATA ? liveRows(d?.vehicles ?? []) : scaleVehiclesForPeriod(d?.vehicles ?? [], scale, unitPriceEgp);
+    expandCostRowsWithTanks(d?.vehicles ?? [], scale, unitPriceEgp, tankCountByVehicle, isLive);
 
   // ---- Summary Cards Derived Data ----
   const cardScale = useMemo(
@@ -515,7 +778,7 @@ export function CostAnalysisView() {
   const cardScaledVehicles = useMemo(
     () => rowsFor(data, cardScale),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, cardScale, unitPriceEgp]
+    [data, cardScale, unitPriceEgp, tankCountByVehicle, isLive]
   );
   const cardVehicleOptions = useMemo(
     () =>
@@ -533,45 +796,23 @@ export function CostAnalysisView() {
     [cardScaledVehicles, cardGroup, cardVehicle]
   );
 
-  const kpis = useMemo(() => {
-    const totalFuelCostEgp = cardScopedVehicles.reduce((sum, v) => sum + v.totalFuelCostEgp, 0);
-    const totalDistanceKm = cardScopedVehicles.reduce((sum, v) => sum + v.distanceKm, 0);
-    const totalOperatingHours = cardScopedVehicles.reduce((sum, v) => sum + v.operatingHours, 0);
-    const totalLiters = cardScopedVehicles.reduce((sum, v) => sum + v.fuelConsumedLiters, 0);
-    const totalLeakLossEgp = cardScopedVehicles.reduce((sum, v) => sum + v.leakLossCostEgp, 0);
-    const totalLeakedLiters = cardScopedVehicles.reduce((sum, v) => sum + v.leakedLiters, 0);
-    const vehiclesWithLeaks = cardScopedVehicles.filter((v) => v.leakLossCostEgp > 0).length;
+  const majorKpis = useMemo(
+    () =>
+      aggregateCostKpis(
+        cardScopedVehicles.filter((v) => v.tankType === 'major'),
+        unitPriceEgp
+      ),
+    [cardScopedVehicles, unitPriceEgp]
+  );
 
-    const totalFuelConsumedCostEgp = Math.round(totalLiters * unitPriceEgp);
-    const totalRefueledLiters = Number(
-      cardScopedVehicles.reduce((sum, v) => sum + v.refueledLiters, 0).toFixed(1)
-    );
-    const totalRefuelingCostEgp = Math.round(totalRefueledLiters * unitPriceEgp);
-    const consumedSharePercent =
-      totalRefuelingCostEgp > 0
-        ? Math.round((totalFuelConsumedCostEgp / totalRefuelingCostEgp) * 100)
-        : 0;
-
-    const costPerKmEgp = totalDistanceKm > 0 ? totalFuelCostEgp / totalDistanceKm : 0;
-    const costPerOperatingHourEgp =
-      totalOperatingHours > 0 ? totalFuelCostEgp / totalOperatingHours : 0;
-
-    return {
-      totalFuelCostEgp,
-      totalRefuelingCostEgp,
-      totalRefueledLiters,
-      totalFuelConsumedCostEgp,
-      consumedSharePercent,
-      totalDistanceKm,
-      totalOperatingHours,
-      totalLiters,
-      costPerKmEgp,
-      costPerOperatingHourEgp,
-      totalLeakLossEgp,
-      totalLeakedLiters,
-      vehiclesWithLeaks,
-    };
-  }, [cardScopedVehicles, unitPriceEgp]);
+  const minorKpis = useMemo(
+    () =>
+      aggregateCostKpis(
+        cardScopedVehicles.filter((v) => v.tankType === 'minor'),
+        unitPriceEgp
+      ),
+    [cardScopedVehicles, unitPriceEgp]
+  );
 
   // ---- Figures Derived Data ----
   const figureScale = useMemo(
@@ -581,7 +822,7 @@ export function CostAnalysisView() {
   const figureScaledVehicles = useMemo(
     () => rowsFor(figureFetch.data, figureScale),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [figureFetch.data, figureScale, unitPriceEgp]
+    [figureFetch.data, figureScale, unitPriceEgp, tankCountByVehicle, isLive]
   );
   const figureVehicleOptions = useMemo(
     () =>
@@ -610,18 +851,44 @@ export function CostAnalysisView() {
     return `${t.common.allVehicles} · ${figurePeriodLabel}`;
   }, [figureGroup, figureVehicle, figurePeriodLabel, lang, t]);
 
-  const costTrendSeries = useMemo(
-    () =>
-      LIVE_DATA
-        ? buildLiveTrendSeries(figureScopedVehicles, unitPriceEgp)
-        : buildCostTrendSeries(
+  const costTrendSeries = useMemo(() => {
+    const majorScoped = figureScopedVehicles.filter((v) => v.tankType === 'major');
+    const minorScoped = figureScopedVehicles.filter((v) => v.tankType === 'minor');
+    if (isLive) {
+      const allDays = new Set<string>();
+      figureScopedVehicles.forEach((v) => (v.daily ?? []).forEach((d) => allDays.add(d.date)));
+      const monthly = allDays.size > 62;
+      const sharedKeys = Array.from(
+        new Set(Array.from(allDays).map((d) => (monthly ? d.slice(0, 7) + '-01' : d)))
+      ).sort();
+      return {
+        major: buildLiveTrendSeries(majorScoped, unitPriceEgp, sharedKeys),
+        minor: buildLiveTrendSeries(minorScoped, unitPriceEgp, sharedKeys),
+      };
+    }
+    return {
+      major: buildCostTrendSeries(
         figureStartDateTime,
         figureEndDateTime,
-        figureScopedVehicles,
-        `${figureGroup}:${figureVehicle}`
+        majorScoped,
+        `${figureGroup}:${figureVehicle}:major`
       ),
-    [figureStartDateTime, figureEndDateTime, figureScopedVehicles, figureGroup, figureVehicle, unitPriceEgp]
-  );
+      minor: buildCostTrendSeries(
+        figureStartDateTime,
+        figureEndDateTime,
+        minorScoped,
+        `${figureGroup}:${figureVehicle}:minor`
+      ),
+    };
+  }, [
+    figureStartDateTime,
+    figureEndDateTime,
+    figureScopedVehicles,
+    figureGroup,
+    figureVehicle,
+    unitPriceEgp,
+    isLive,
+  ]);
 
   // ---- Table Derived Data ----
   const tableScale = useMemo(
@@ -631,7 +898,7 @@ export function CostAnalysisView() {
   const tableScaledVehicles = useMemo(
     () => rowsFor(tableFetch.data, tableScale),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tableFetch.data, tableScale, unitPriceEgp]
+    [tableFetch.data, tableScale, unitPriceEgp, tankCountByVehicle, isLive]
   );
   const tableVehicleOptions = useMemo(
     () =>
@@ -655,14 +922,17 @@ export function CostAnalysisView() {
 
   const tableRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return tableScopedVehicles;
-    return tableScopedVehicles.filter(
-      (v) =>
+    return tableScopedVehicles.filter((v) => {
+      if (tableTankFilter !== 'all' && v.tankType !== tableTankFilter) return false;
+      if (!q) return true;
+      return (
         matchesSearch(q, v.vehicleNo) ||
         matchesSearch(q, v.fleetGroup) ||
-        matchesSearch(q, translateFleetGroup(v.fleetGroup, lang))
-    );
-  }, [tableScopedVehicles, searchQuery, lang]);
+        matchesSearch(q, translateFleetGroup(v.fleetGroup, lang)) ||
+        matchesTankSearch(q, v.tankType)
+      );
+    });
+  }, [tableScopedVehicles, tableTankFilter, searchQuery, lang]);
 
   const tableTotals = useMemo(() => {
     const totalIdleWasteEgp = tableRows.reduce((sum, v) => sum + v.idleWasteCostEgp, 0);
@@ -672,7 +942,7 @@ export function CostAnalysisView() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [tableStartDateTime, tableEndDateTime, tableGroup, tableVehicle, searchQuery]);
+  }, [tableStartDateTime, tableEndDateTime, tableGroup, tableVehicle, tableTankFilter, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(tableRows.length / PAGE_SIZE));
   const paginatedRows = useMemo(() => {
@@ -731,13 +1001,17 @@ export function CostAnalysisView() {
   const handleResetTableFilters = () => {
     setTableGroup('all');
     setTableVehicle('all');
+    setTableTankFilter('all');
     setSearchQuery('');
   };
 
   const hasActiveCardFilters = cardGroup !== 'all' || cardVehicle !== 'all';
   const hasActiveFigureFilters = figureGroup !== 'all' || figureVehicle !== 'all';
   const hasActiveTableFilters =
-    tableGroup !== 'all' || tableVehicle !== 'all' || searchQuery.trim() !== '';
+    tableGroup !== 'all' ||
+    tableVehicle !== 'all' ||
+    tableTankFilter !== 'all' ||
+    searchQuery.trim() !== '';
 
   const targetCostPerKm = data?.targetCostPerKmEgp ?? 0;
   const targetCostPerHour = data?.targetCostPerHourEgp ?? 0;
@@ -765,6 +1039,31 @@ export function CostAnalysisView() {
                 {status.label}
               </Badge>
             </div>
+          );
+        },
+      },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        sortable: true,
+        render: (val) => {
+          const isMinor = val === 'minor';
+          return (
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                isMinor
+                  ? 'border-amber-300/70 bg-amber-50 text-amber-800'
+                  : 'border-ocean/25 bg-primary-50 text-ocean-strong'
+              )}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: isMinor ? MINOR_TANK_COLOR : MAJOR_TANK_COLOR }}
+                aria-hidden="true"
+              />
+              {isMinor ? t.liveMonitoring.minorTank : t.liveMonitoring.majorTank}
+            </span>
           );
         },
       },
@@ -912,8 +1211,8 @@ export function CostAnalysisView() {
     [targetCostPerKm, targetCostPerHour, isAr, isRTL, lang, t, currencyUnit, perKmUnit, perHrUnit]
   );
 
-  const isAboveTargetCostPerKm = kpis.costPerKmEgp > targetCostPerKm;
-  const isAboveTargetCostPerHour = kpis.costPerOperatingHourEgp > targetCostPerHour;
+  const isAboveTargetCostPerKm = majorKpis.costPerKmEgp > targetCostPerKm;
+  const isAboveTargetCostPerHour = majorKpis.costPerOperatingHourEgp > targetCostPerHour;
 
   if (error || (!loading && !data)) {
     return (
@@ -959,6 +1258,25 @@ export function CostAnalysisView() {
           resetLabel={t.common.reset}
         />
 
+        <div className="flex flex-wrap items-center gap-3 px-0.5 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-ocean/25 bg-primary-50 px-2.5 py-0.5 font-semibold text-ocean-strong">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: MAJOR_TANK_COLOR }}
+              aria-hidden="true"
+            />
+            {t.liveMonitoring.majorTank}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: MINOR_TANK_COLOR }}
+              aria-hidden="true"
+            />
+            {t.liveMonitoring.minorTank}
+          </span>
+        </div>
+
         {loading ? (
           <section
             aria-label={isAr ? 'ملخص مؤشرات التكلفة المالية' : 'Financial KPI summary'}
@@ -983,21 +1301,43 @@ export function CostAnalysisView() {
                   <Droplets className="h-5 w-5" aria-hidden="true" />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-bold tracking-tight text-royal">
-                {formatEgp(kpis.totalRefuelingCostEgp, 0, lang)}
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                <span className="font-semibold text-ink">
-                  {formatNumber(kpis.totalRefueledLiters, 1)} {t.common.ltr}
-                </span>
-                <span>·</span>
-                <span>
-                  {isAr ? 'تعبئات رصدها حساس الوقود' : 'Refuels detected by the fuel sensor'}
-                </span>
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.majorTank}
+                  </span>
+                  <p className="mt-1 text-xl font-bold tracking-tight text-royal">
+                    {formatEgp(majorKpis.totalRefuelingCostEgp, 0, lang)}
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {formatNumber(majorKpis.totalRefueledLiters, 1)} {t.common.ltr}
+                  </p>
+                </div>
+                <div className="border-t border-line/60 pt-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MINOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.minorTank}
+                  </span>
+                  <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                    {formatEgp(minorKpis.totalRefuelingCostEgp, 0, lang)}
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {formatNumber(minorKpis.totalRefueledLiters, 1)} {t.common.ltr}
+                  </p>
+                </div>
               </div>
             </div>
 
-            {/* Card 3: Total Fuel Consumed Cost (NEW) */}
+            {/* Card 2: Total Fuel Consumed Cost */}
             <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card transition-shadow duration-200 hover:shadow-card-hover">
               <div className="flex items-start justify-between gap-3">
                 <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
@@ -1007,21 +1347,45 @@ export function CostAnalysisView() {
                   <Fuel className="h-5 w-5" aria-hidden="true" />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-bold tracking-tight text-success-dark">
-                {formatEgp(kpis.totalFuelConsumedCostEgp, 0, lang)}
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                <Badge variant="success" size="sm">
-                  {kpis.consumedSharePercent}% {isAr ? 'من التزود' : 'of refueled'}
-                </Badge>
-                <span>
-                  {formatNumber(kpis.totalLiters, 1)} {t.common.ltr}{' '}
-                  {isAr ? 'مستهلك فعليًا' : 'burned'}
-                </span>
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.majorTank}
+                  </span>
+                  <p className="mt-1 text-xl font-bold tracking-tight text-success-dark">
+                    {formatEgp(majorKpis.totalFuelConsumedCostEgp, 0, lang)}
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {formatNumber(majorKpis.totalLiters, 1)} {t.common.ltr} ·{' '}
+                    {majorKpis.consumedSharePercent}% {isAr ? 'من التزود' : 'of refueled'}
+                  </p>
+                </div>
+                <div className="border-t border-line/60 pt-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MINOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.minorTank}
+                  </span>
+                  <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                    {formatEgp(minorKpis.totalFuelConsumedCostEgp, 0, lang)}
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {formatNumber(minorKpis.totalLiters, 1)} {t.common.ltr} ·{' '}
+                    {minorKpis.consumedSharePercent}% {isAr ? 'من التزود' : 'of refueled'}
+                  </p>
+                </div>
               </div>
             </div>
 
-            {/* Card 4: Cost per Kilometer (EGP/km) */}
+            {/* Card 3: Cost per Kilometer (EGP/km) */}
             <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card transition-shadow duration-200 hover:shadow-card-hover">
               <div className="flex items-start justify-between gap-3">
                 <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
@@ -1031,40 +1395,64 @@ export function CostAnalysisView() {
                   <Gauge className="h-5 w-5" aria-hidden="true" />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-bold tracking-tight text-ink">
-                {currencyUnit} {kpis.costPerKmEgp.toFixed(2)}
-                <span className="ms-1 text-sm font-semibold text-ink-muted">{perKmUnit}</span>
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
-                    isAboveTargetCostPerKm
-                      ? 'bg-warning-light text-warning-dark'
-                      : 'bg-success-light text-success-dark'
-                  )}
-                >
-                  {isAboveTargetCostPerKm ? (
-                    <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  {isAboveTargetCostPerKm
-                    ? isAr
-                      ? 'أعلى من متوسط العام'
-                      : 'Above year average'
-                    : isAr
-                      ? 'ضمن متوسط العام'
-                      : 'Within year average'}
-                </span>
-                <span className="text-xs text-ink-muted">
-                  {isAr ? 'متوسط العام:' : 'Year average:'} {currencyUnit} {targetCostPerKm.toFixed(2)}
-                  {perKmUnit}
-                </span>
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.majorTank}
+                  </span>
+                  <p className="mt-1 text-xl font-bold tracking-tight text-ink">
+                    {currencyUnit} {majorKpis.costPerKmEgp.toFixed(2)}
+                    <span className="ms-1 text-xs font-semibold text-ink-muted">{perKmUnit}</span>
+                  </p>
+                  <span
+                    className={cn(
+                      'mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                      isAboveTargetCostPerKm
+                        ? 'bg-warning-light text-warning-dark'
+                        : 'bg-success-light text-success-dark'
+                    )}
+                  >
+                    {isAboveTargetCostPerKm ? (
+                      <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {isAboveTargetCostPerKm
+                      ? isAr
+                        ? 'أعلى من متوسط العام'
+                        : 'Above year average'
+                      : isAr
+                        ? 'ضمن متوسط العام'
+                        : 'Within year average'}
+                  </span>
+                </div>
+                <div className="border-t border-line/60 pt-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MINOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.minorTank}
+                  </span>
+                  <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                    {currencyUnit} {minorKpis.costPerKmEgp.toFixed(2)}
+                    <span className="ms-1 text-xs font-semibold text-ink-muted">{perKmUnit}</span>
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {isAr ? 'متوسط العام:' : 'Year avg:'} {currencyUnit} {targetCostPerKm.toFixed(2)}
+                    {perKmUnit}
+                  </p>
+                </div>
               </div>
             </div>
 
-            {/* Card 5: Estimated Fuel Leak Loss (EGP) */}
+            {/* Card 4: Estimated Fuel Leak Loss (EGP) */}
             <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card transition-shadow duration-200 hover:shadow-card-hover">
               <div className="flex items-start justify-between gap-3">
                 <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
@@ -1074,26 +1462,47 @@ export function CostAnalysisView() {
                   <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-bold tracking-tight text-danger-dark">
-                {formatEgp(kpis.totalLeakLossEgp, 0, lang)}
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                <Badge variant={kpis.vehiclesWithLeaks > 0 ? 'danger' : 'success'} size="sm">
-                  {formatNumber(kpis.totalLeakedLiters, 1)} {t.common.ltr}{' '}
-                  {isAr ? 'مفقود' : 'lost'}
-                </Badge>
-                <span>
-                  {kpis.vehiclesWithLeaks}{' '}
-                  {isAr
-                    ? kpis.vehiclesWithLeaks === 1
-                      ? 'مركبة متأثرة'
-                      : 'مركبات متأثرة'
-                    : `${kpis.vehiclesWithLeaks === 1 ? 'vehicle' : 'vehicles'} impacted`}
-                </span>
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.majorTank}
+                  </span>
+                  <p className="mt-1 text-xl font-bold tracking-tight text-danger-dark">
+                    {formatEgp(majorKpis.totalLeakLossEgp, 0, lang)}
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {formatNumber(majorKpis.totalLeakedLiters, 1)} {t.common.ltr}{' '}
+                    {isAr ? 'مفقود' : 'lost'} · {majorKpis.vehiclesWithLeaks}{' '}
+                    {isAr ? 'مركبات' : 'vehicles'}
+                  </p>
+                </div>
+                <div className="border-t border-line/60 pt-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MINOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.minorTank}
+                  </span>
+                  <p className="mt-1 text-base font-bold tracking-tight text-danger-dark">
+                    {formatEgp(minorKpis.totalLeakLossEgp, 0, lang)}
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {formatNumber(minorKpis.totalLeakedLiters, 1)} {t.common.ltr}{' '}
+                    {isAr ? 'مفقود' : 'lost'} · {minorKpis.vehiclesWithLeaks}{' '}
+                    {isAr ? 'مركبات' : 'vehicles'}
+                  </p>
+                </div>
               </div>
             </div>
 
-            {/* Card 6: Cost per Operating Hour (EGP/hr) */}
+            {/* Card 5: Cost per Operating Hour (EGP/hr) */}
             <div className="flex flex-col justify-between rounded-card border border-line/80 bg-white p-5 shadow-card transition-shadow duration-200 hover:shadow-card-hover">
               <div className="flex items-start justify-between gap-3">
                 <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
@@ -1103,36 +1512,60 @@ export function CostAnalysisView() {
                   <Timer className="h-5 w-5" aria-hidden="true" />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-bold tracking-tight text-ink">
-                {currencyUnit} {kpis.costPerOperatingHourEgp.toFixed(2)}
-                <span className="ms-1 text-sm font-semibold text-ink-muted">{perHrUnit}</span>
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
-                    isAboveTargetCostPerHour
-                      ? 'bg-warning-light text-warning-dark'
-                      : 'bg-success-light text-success-dark'
-                  )}
-                >
-                  {isAboveTargetCostPerHour ? (
-                    <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  {isAboveTargetCostPerHour
-                    ? isAr
-                      ? 'أعلى من متوسط العام'
-                      : 'Above year average'
-                    : isAr
-                      ? 'ضمن متوسط العام'
-                      : 'Within year average'}
-                </span>
-                <span className="text-xs text-ink-muted">
-                  {formatNumber(kpis.totalOperatingHours, 1)} {t.common.hrs}{' '}
-                  {isAr ? 'إجمالي' : 'total'}
-                </span>
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-ocean/25 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold text-ocean-strong">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.majorTank}
+                  </span>
+                  <p className="mt-1 text-xl font-bold tracking-tight text-ink">
+                    {currencyUnit} {majorKpis.costPerOperatingHourEgp.toFixed(2)}
+                    <span className="ms-1 text-xs font-semibold text-ink-muted">{perHrUnit}</span>
+                  </p>
+                  <span
+                    className={cn(
+                      'mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                      isAboveTargetCostPerHour
+                        ? 'bg-warning-light text-warning-dark'
+                        : 'bg-success-light text-success-dark'
+                    )}
+                  >
+                    {isAboveTargetCostPerHour ? (
+                      <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {isAboveTargetCostPerHour
+                      ? isAr
+                        ? 'أعلى من متوسط العام'
+                        : 'Above year average'
+                      : isAr
+                        ? 'ضمن متوسط العام'
+                        : 'Within year average'}
+                  </span>
+                </div>
+                <div className="border-t border-line/60 pt-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: MINOR_TANK_COLOR }}
+                      aria-hidden="true"
+                    />
+                    {t.liveMonitoring.minorTank}
+                  </span>
+                  <p className="mt-1 text-base font-bold tracking-tight text-ink">
+                    {currencyUnit} {minorKpis.costPerOperatingHourEgp.toFixed(2)}
+                    <span className="ms-1 text-xs font-semibold text-ink-muted">{perHrUnit}</span>
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {formatNumber(minorKpis.totalOperatingHours, 1)} {t.common.hrs}{' '}
+                    {isAr ? 'إجمالي' : 'total'}
+                  </p>
+                </div>
               </div>
             </div>
           </section>
@@ -1181,8 +1614,12 @@ export function CostAnalysisView() {
           <AreaChart
             title={isAr ? 'إجمالي تكلفة التزود بالوقود' : 'Total Refueling Cost'}
             subtitle={figureScopeSubtitle}
-            data={costTrendSeries.totalRefuelingCost}
-            color="#283A88"
+            data={costTrendSeries.major.totalRefuelingCost}
+            color={MAJOR_TANK_COLOR}
+            seriesLabel={t.liveMonitoring.majorTank}
+            secondaryData={costTrendSeries.minor.totalRefuelingCost}
+            secondaryColor={MINOR_TANK_COLOR}
+            secondaryLabel={t.liveMonitoring.minorTank}
             valueType="egp"
             showTimeframeToggle={false}
             loading={figureFetch.loading}
@@ -1190,8 +1627,12 @@ export function CostAnalysisView() {
           <AreaChart
             title={isAr ? 'إجمالي تكلفة الوقود المستهلك' : 'Total Fuel Consumed Cost'}
             subtitle={figureScopeSubtitle}
-            data={costTrendSeries.totalFuelConsumedCost}
-            color="#1E6A4C"
+            data={costTrendSeries.major.totalFuelConsumedCost}
+            color={MAJOR_TANK_COLOR}
+            seriesLabel={t.liveMonitoring.majorTank}
+            secondaryData={costTrendSeries.minor.totalFuelConsumedCost}
+            secondaryColor={MINOR_TANK_COLOR}
+            secondaryLabel={t.liveMonitoring.minorTank}
             valueType="egp"
             showTimeframeToggle={false}
             loading={figureFetch.loading}
@@ -1199,8 +1640,12 @@ export function CostAnalysisView() {
           <AreaChart
             title={isAr ? 'التكلفة لكل كيلومتر' : 'Cost per Kilometer'}
             subtitle={figureScopeSubtitle}
-            data={costTrendSeries.costPerKm}
-            color="#48B0B8"
+            data={costTrendSeries.major.costPerKm}
+            color={MAJOR_TANK_COLOR}
+            seriesLabel={t.liveMonitoring.majorTank}
+            secondaryData={costTrendSeries.minor.costPerKm}
+            secondaryColor={MINOR_TANK_COLOR}
+            secondaryLabel={t.liveMonitoring.minorTank}
             valueType="egpPerKm"
             showTimeframeToggle={false}
             loading={figureFetch.loading}
@@ -1208,8 +1653,12 @@ export function CostAnalysisView() {
           <AreaChart
             title={isAr ? 'التكلفة لكل ساعة تشغيل' : 'Cost per Operating Hour'}
             subtitle={figureScopeSubtitle}
-            data={costTrendSeries.costPerOperatingHour}
-            color="#2A7EBD"
+            data={costTrendSeries.major.costPerOperatingHour}
+            color={MAJOR_TANK_COLOR}
+            seriesLabel={t.liveMonitoring.majorTank}
+            secondaryData={costTrendSeries.minor.costPerOperatingHour}
+            secondaryColor={MINOR_TANK_COLOR}
+            secondaryLabel={t.liveMonitoring.minorTank}
             valueType="egpPerHr"
             showTimeframeToggle={false}
             loading={figureFetch.loading}
@@ -1217,8 +1666,12 @@ export function CostAnalysisView() {
           <AreaChart
             title={isAr ? 'الخسارة المقدّرة لتسريب الوقود' : 'Estimated Fuel Leak Loss'}
             subtitle={figureScopeSubtitle}
-            data={costTrendSeries.leakLoss}
-            color="#C2413A"
+            data={costTrendSeries.major.leakLoss}
+            color={MAJOR_TANK_COLOR}
+            seriesLabel={t.liveMonitoring.majorTank}
+            secondaryData={costTrendSeries.minor.leakLoss}
+            secondaryColor={MINOR_TANK_COLOR}
+            secondaryLabel={t.liveMonitoring.minorTank}
             valueType="egp"
             showTimeframeToggle={false}
             loading={figureFetch.loading}
@@ -1282,6 +1735,13 @@ export function CostAnalysisView() {
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-3">
+              <Select
+                aria-label={isAr ? 'تصفية حسب نوع الخزان' : 'Filter by tank type'}
+                value={tableTankFilter}
+                onChange={(e) => setTableTankFilter(e.target.value as 'all' | TankKind)}
+                options={tankFilterOptions}
+                wrapperClassName="w-full sm:w-44"
+              />
               <Input
                 aria-label={
                   isAr ? 'بحث في جدول كفاءة التكلفة' : 'Search vehicles in cost efficiency table'
@@ -1302,7 +1762,10 @@ export function CostAnalysisView() {
               <DataTable
                 columns={columns}
                 data={paginatedRows}
-                rowKey={(row) => row.vehicleNo}
+                rowKey={(row) => row.rowId}
+                rowClassName={(row) =>
+                  row.tankType === 'minor' ? 'bg-amber-50/35 hover:bg-amber-50/65' : ''
+                }
                 caption={
                   isAr
                     ? 'تفصيل كفاءة تكاليف الوقود للمركبات بالجنيه المصري'

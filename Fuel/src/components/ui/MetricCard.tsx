@@ -10,6 +10,20 @@ export interface MetricCardTrend {
   label?: string;
 }
 
+export interface MetricCardTankBadge {
+  label: string;
+  dotColor: string;
+  badgeClassName?: string;
+}
+
+export interface MetricCardSecondaryMetric {
+  label: string;
+  value: string;
+  dotColor: string;
+  badgeClassName?: string;
+  note?: string;
+}
+
 export interface MetricCardProps {
   title: string;
   value: string;
@@ -17,6 +31,8 @@ export interface MetricCardProps {
   icon: React.ReactNode;
   color?: MetricCardColor;
   trend?: MetricCardTrend;
+  primaryBadge?: MetricCardTankBadge;
+  secondaryMetric?: MetricCardSecondaryMetric;
   className?: string;
 }
 
@@ -36,6 +52,8 @@ export function MetricCard({
   icon,
   color = 'primary',
   trend,
+  primaryBadge,
+  secondaryMetric,
   className,
 }: MetricCardProps) {
   return (
@@ -78,8 +96,54 @@ export function MetricCard({
 
       <div className="mt-4">
         <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">{title}</p>
-        <p className="mt-1.5 text-3xl font-bold tracking-tight text-ink">{value}</p>
-        <p className="mt-1 text-xs text-ink-muted">{subtitle}</p>
+
+        {primaryBadge ? (
+          <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold',
+                primaryBadge.badgeClassName ?? 'border-ocean/25 bg-primary-50 text-ocean-strong'
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: primaryBadge.dotColor }}
+              />
+              <span>{primaryBadge.label}</span>
+            </span>
+            <p className="text-2xl font-bold tracking-tight text-ink">{value}</p>
+          </div>
+        ) : (
+          <p className="mt-1.5 text-3xl font-bold tracking-tight text-ink">{value}</p>
+        )}
+
+        {secondaryMetric ? (
+          <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2 border-t border-line/70 pt-2.5">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold',
+                secondaryMetric.badgeClassName ??
+                  'border-amber-300/70 bg-amber-50 text-amber-800'
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: secondaryMetric.dotColor }}
+              />
+              <span>{secondaryMetric.label}</span>
+            </span>
+            <div className="text-end">
+              <p className="text-lg font-bold tracking-tight text-ink">{secondaryMetric.value}</p>
+              {secondaryMetric.note ? (
+                <p className="text-[10px] font-medium text-ink-muted">{secondaryMetric.note}</p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <p className="mt-2 text-xs text-ink-muted">{subtitle}</p>
       </div>
     </div>
   );

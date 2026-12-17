@@ -42,12 +42,24 @@ import { localizeDateString, translateFleetGroup, type Language } from '@/lib/i1
 import { exportFormattedReport, type ExportFormat } from '@/lib/reportExporter';
 import { formatNumber } from '@/lib/utils';
 import { api } from '@/services/api';
-import type { MovingFuelData, MovingFuelVehicle, TimeSeriesDataPoint } from '@/types';
+import type { MovingFuelData, MovingFuelVehicle, TankKind, TimeSeriesDataPoint } from '@/types';
 import { CURRENT_MONTH_LABEL, LIVE_DATA, cairoTodayIso, daysBetween } from '@/lib/liveDefaults';
 import { isDemoMode } from '@/lib/demoMode';
 import { matchesSearch } from '@/lib/search';
 
 const TABLE_PAGE_SIZE = 31;
+const MAJOR_TANK_COLOR = '#2A7EBD';
+const MINOR_TANK_COLOR = '#D97706';
+
+interface TankAggregateMetrics {
+  operatingHours: number;
+  distance: number;
+  fuel: number;
+  efficiencyKmPerL: number;
+  consumptionLPer100km: number;
+  refuelCount: number;
+  totalRefueledLiters: number;
+}
 
 interface MovingVehicleRow extends MovingFuelVehicle {
   fleetGroup: string;
@@ -56,11 +68,28 @@ interface MovingVehicleRow extends MovingFuelVehicle {
   refuelCount: number;
   totalRefueledLiters: number;
   isTopPerformer: boolean;
+  hasMinorTank: boolean;
+  minorOperatingHours: number;
+  minorDistance: number;
+  minorFuel: number;
+  minorEfficiency: number;
+  minorConsumptionPer100km: number;
+  minorRefuelCount: number;
+  minorTotalRefueledLiters: number;
+  minorDaily?: {
+    date: string;
+    hours: number;
+    km: number;
+    fuel: number;
+    refuels: number;
+    refuelL: number;
+  }[];
 }
 
 interface MovingVehicleDailyRow extends MovingVehicleRow {
   rowId: string;
   date: string;
+  tankType: TankKind;
 }
 
 function formatTableDate(isoDate: string, lang: Language): string {
@@ -89,7 +118,7 @@ function distributeIntegerByWeights(total: number, weights: number[]): number[] 
   const weightSum = weights.reduce((s, w) => s + w, 0) || 1;
   const exact = weights.map((w) => (total * w) / weightSum);
   const floors = exact.map((val) => Math.floor(val));
-  let remainder = total - floors.reduce((s, n) => s + n, 0);
+  const remainder = total - floors.reduce((s, n) => s + n, 0);
   const order = exact
     .map((val, idx) => ({ idx, frac: val - floors[idx] }))
     .sort((a, b) => b.frac - a.frac);
@@ -97,6 +126,182 @@ function distributeIntegerByWeights(total: number, weights: number[]): number[] 
     floors[order[i].idx] += 1;
   }
   return floors;
+}
+
+function appendTankDailyRows(params: {
+  target: MovingVehicleDailyRow[];
+  vehicle: MovingVehicleRow;
+  tankType: TankKind;
+  rangeDays: string[];
+  useLiveDailyOnly: boolean;
+  dailyFeed?: {
+    date: string;
+    hours: number;
+    km: number;
+    fuel: number;
+    refuels: number;
+    refuelL: number;
+  }[];
+  totalHours: number;
+  totalDistance: number;
+  totalFuel: number;
+  totalRefuelCount: number;
+  totalRefueledLiters: number;
+  allowTopBadge: boolean;
+}) {
+  const {
+    target,
+    vehicle,
+    tankType,
+    rangeDays,
+    useLiveDailyOnly,
+    dailyFeed,
+    totalHours,
+    totalDistance,
+    totalFuel,
+    totalRefuelCount,
+    totalRefueledLiters,
+    allowTopBadge,
+  } = params;
+
+  const hasDailyFeed = Array.isArray(dailyFeed);
+
+  if (hasDailyFeed || useLiveDailyOnly) {
+    const dailyMap = new Map<
+      string,
+      { hours: number; km: number; fuel: number; refuels: number; refuelL: number }
+    >();
+
+    (dailyFeed ?? []).forEach((d) => {
+      const key = d.date.slice(0, 10);
+      const existing = dailyMap.get(key) ?? {
+        hours: 0,
+        km: 0,
+        fuel: 0,
+        refuels: 0,
+        refuelL: 0,
+      };
+      existing.hours += d.hours || 0;
+      existing.km += d.km || 0;
+      existing.fuel += d.fuel || 0;
+      existing.refuels += d.refuels || 0;
+      existing.refuelL += d.refuelL || 0;
+      dailyMap.set(key, existing);
+    });
+
+    // Fallback for single-day live payloads where backend omits the daily array
+    if (
+      dailyMap.size === 0 &&
+      rangeDays.length === 1 &&
+      (totalHours > 0 || totalDistance > 0 || totalFuel > 0)
+    ) {
+      dailyMap.set(rangeDays[0], {
+        hours: totalHours,
+        km: totalDistance,
+        fuel: totalFuel,
+        refuels: totalRefuelCount,
+        refuelL: totalRefueledLiters,
+      });
+    }
+
+    for (const day of rangeDays) {
+      const entry = dailyMap.get(day);
+      const operatingHours = Number((entry?.hours ?? 0).toFixed(1));
+      const distance = Number((entry?.km ?? 0).toFixed(1));
+      const fuel = Number((entry?.fuel ?? 0).toFixed(1));
+      const refuelCount = entry?.refuels ?? 0;
+      const refueledLiters = Number((entry?.refuelL ?? 0).toFixed(1));
+      const efficiency = fuel > 0 ? distance / fuel : 0;
+      const consumptionPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
+
+      target.push({
+        ...vehicle,
+        rowId: `${day}::${vehicle.vehicleNo}::${tankType}`,
+        date: day,
+        tankType,
+        operatingHours,
+        distance,
+        fuel,
+        efficiency,
+        consumptionPer100km,
+        refuelCount,
+        totalRefueledLiters: refueledLiters,
+        isTopPerformer: allowTopBadge && efficiency > 0,
+      });
+    }
+    return;
+  }
+
+  // Sample / Demo mode: deterministic per-day breakdown across every individual day in range
+  if (rangeDays.length === 1) {
+    const day = rangeDays[0];
+    const efficiency = totalFuel > 0 ? totalDistance / totalFuel : 0;
+    const consumptionPer100km = totalDistance > 0 ? (totalFuel / totalDistance) * 100 : 0;
+    target.push({
+      ...vehicle,
+      rowId: `${day}::${vehicle.vehicleNo}::${tankType}`,
+      date: day,
+      tankType,
+      operatingHours: Number(totalHours.toFixed(1)),
+      distance: Math.max(0, Math.round(totalDistance)),
+      fuel: Number(totalFuel.toFixed(1)),
+      efficiency,
+      consumptionPer100km,
+      refuelCount: totalRefuelCount,
+      totalRefueledLiters: Number(totalRefueledLiters.toFixed(1)),
+      isTopPerformer: allowTopBadge && efficiency > 0,
+    });
+    return;
+  }
+
+  const seedSalt = tankType === 'minor' ? ':minor' : '';
+  const baseSeed = hashSeed(`${vehicle.vehicleNo}${seedSalt}`);
+  const hoursWeights = rangeDays.map((day, idx) => {
+    const s = hashSeed(`${vehicle.vehicleNo}${seedSalt}:${day}`) + baseSeed * 0.1;
+    return Math.max(0.45, 1 + 0.18 * Math.sin(idx * 0.9 + s * 0.05) + 0.08 * Math.cos(idx * 1.7));
+  });
+  const distWeights = rangeDays.map((day, idx) => {
+    const s = hashSeed(`${vehicle.vehicleNo}${seedSalt}:d:${day}`);
+    return Math.max(0.45, 1 + 0.2 * Math.sin(idx * 0.85 + s * 0.04) + 0.08 * Math.cos(idx * 1.5));
+  });
+  const fuelWeights = distWeights.map((dw, idx) => {
+    const rateWave = 1 + 0.05 * Math.sin(idx * 1.1 + baseSeed * 0.07);
+    return Math.max(0.4, dw * rateWave);
+  });
+
+  const sumH = hoursWeights.reduce((s, w) => s + w, 0) || 1;
+  const sumD = distWeights.reduce((s, w) => s + w, 0) || 1;
+  const sumF = fuelWeights.reduce((s, w) => s + w, 0) || 1;
+  const dailyRefuelCounts = distributeIntegerByWeights(totalRefuelCount, fuelWeights);
+  const totalAssignedRefuels = dailyRefuelCounts.reduce((s, n) => s + n, 0);
+
+  rangeDays.forEach((day, idx) => {
+    const operatingHours = Number(((totalHours * hoursWeights[idx]) / sumH).toFixed(1));
+    const distance = Math.max(0, Math.round((totalDistance * distWeights[idx]) / sumD));
+    const fuel = Number(((totalFuel * fuelWeights[idx]) / sumF).toFixed(1));
+    const refuelCount = dailyRefuelCounts[idx] ?? 0;
+    const refueledLiters =
+      totalAssignedRefuels > 0
+        ? Number(((totalRefueledLiters * refuelCount) / totalAssignedRefuels).toFixed(1))
+        : 0;
+    const efficiency = fuel > 0 ? distance / fuel : 0;
+    const consumptionPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
+
+    target.push({
+      ...vehicle,
+      rowId: `${day}::${vehicle.vehicleNo}::${tankType}`,
+      date: day,
+      tankType,
+      operatingHours,
+      distance,
+      fuel,
+      efficiency,
+      consumptionPer100km,
+      refuelCount,
+      totalRefueledLiters: refueledLiters,
+      isTopPerformer: allowTopBadge && efficiency > 0,
+    });
+  });
 }
 
 function buildDailyBreakdownRows(
@@ -109,136 +314,45 @@ function buildDailyBreakdownRows(
   const rows: MovingVehicleDailyRow[] = [];
 
   for (const vehicle of vehicles) {
-    const hasDailyFeed = Array.isArray(vehicle.daily);
+    // Major Tank (all single-tank vehicles + primary tank on two-tank vehicles)
+    appendTankDailyRows({
+      target: rows,
+      vehicle,
+      tankType: 'major',
+      rangeDays,
+      useLiveDailyOnly,
+      dailyFeed: vehicle.daily,
+      totalHours: vehicle.operatingHours,
+      totalDistance: vehicle.distance,
+      totalFuel: vehicle.fuel,
+      totalRefuelCount: vehicle.refuelCount,
+      totalRefueledLiters: vehicle.totalRefueledLiters,
+      allowTopBadge: vehicle.isTopPerformer,
+    });
 
-    if (hasDailyFeed || useLiveDailyOnly) {
-      const dailyMap = new Map<
-        string,
-        { hours: number; km: number; fuel: number; refuels: number; refuelL: number }
-      >();
-
-      (vehicle.daily ?? []).forEach((d) => {
-        const key = d.date.slice(0, 10);
-        const existing = dailyMap.get(key) ?? {
-          hours: 0,
-          km: 0,
-          fuel: 0,
-          refuels: 0,
-          refuelL: 0,
-        };
-        existing.hours += d.hours || 0;
-        existing.km += d.km || 0;
-        existing.fuel += d.fuel || 0;
-        existing.refuels += d.refuels || 0;
-        existing.refuelL += d.refuelL || 0;
-        dailyMap.set(key, existing);
+    // Minor Tank (secondary tank on two-tank vehicles only; single-tank vehicles stay Major-only)
+    if (vehicle.hasMinorTank) {
+      appendTankDailyRows({
+        target: rows,
+        vehicle,
+        tankType: 'minor',
+        rangeDays,
+        useLiveDailyOnly,
+        dailyFeed: vehicle.minorDaily,
+        totalHours: vehicle.minorOperatingHours,
+        totalDistance: vehicle.minorDistance,
+        totalFuel: vehicle.minorFuel,
+        totalRefuelCount: vehicle.minorRefuelCount,
+        totalRefueledLiters: vehicle.minorTotalRefueledLiters,
+        allowTopBadge: false,
       });
-
-      // Fallback for single-day live payloads where backend omits the daily array
-      if (
-        dailyMap.size === 0 &&
-        rangeDays.length === 1 &&
-        (vehicle.operatingHours > 0 || vehicle.distance > 0 || vehicle.fuel > 0)
-      ) {
-        dailyMap.set(rangeDays[0], {
-          hours: vehicle.operatingHours,
-          km: vehicle.distance,
-          fuel: vehicle.fuel,
-          refuels: vehicle.refuelCount,
-          refuelL: vehicle.totalRefueledLiters,
-        });
-      }
-
-      for (const day of rangeDays) {
-        const entry = dailyMap.get(day);
-        const operatingHours = Number((entry?.hours ?? 0).toFixed(1));
-        const distance = Number((entry?.km ?? 0).toFixed(1));
-        const fuel = Number((entry?.fuel ?? 0).toFixed(1));
-        const refuelCount = entry?.refuels ?? 0;
-        const totalRefueledLiters = Number((entry?.refuelL ?? 0).toFixed(1));
-        const efficiency = fuel > 0 ? distance / fuel : 0;
-        const consumptionPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
-
-        rows.push({
-          ...vehicle,
-          rowId: `${day}::${vehicle.vehicleNo}`,
-          date: day,
-          operatingHours,
-          distance,
-          fuel,
-          efficiency,
-          consumptionPer100km,
-          refuelCount,
-          totalRefueledLiters,
-          isTopPerformer: vehicle.isTopPerformer && efficiency > 0,
-        });
-      }
-      continue;
     }
-
-    // Sample / Demo mode: deterministic per-day breakdown across every individual day in range
-    if (rangeDays.length === 1) {
-      const day = rangeDays[0];
-      rows.push({
-        ...vehicle,
-        rowId: `${day}::${vehicle.vehicleNo}`,
-        date: day,
-        isTopPerformer: vehicle.isTopPerformer && vehicle.efficiency > 0,
-      });
-      continue;
-    }
-
-    const baseSeed = hashSeed(vehicle.vehicleNo);
-    const hoursWeights = rangeDays.map((day, idx) => {
-      const s = hashSeed(`${vehicle.vehicleNo}:${day}`) + baseSeed * 0.1;
-      return Math.max(0.45, 1 + 0.18 * Math.sin(idx * 0.9 + s * 0.05) + 0.08 * Math.cos(idx * 1.7));
-    });
-    const distWeights = rangeDays.map((day, idx) => {
-      const s = hashSeed(`${vehicle.vehicleNo}:d:${day}`);
-      return Math.max(0.45, 1 + 0.2 * Math.sin(idx * 0.85 + s * 0.04) + 0.08 * Math.cos(idx * 1.5));
-    });
-    const fuelWeights = distWeights.map((dw, idx) => {
-      const rateWave = 1 + 0.05 * Math.sin(idx * 1.1 + baseSeed * 0.07);
-      return Math.max(0.4, dw * rateWave);
-    });
-
-    const sumH = hoursWeights.reduce((s, w) => s + w, 0) || 1;
-    const sumD = distWeights.reduce((s, w) => s + w, 0) || 1;
-    const sumF = fuelWeights.reduce((s, w) => s + w, 0) || 1;
-    const dailyRefuelCounts = distributeIntegerByWeights(vehicle.refuelCount, fuelWeights);
-    const totalAssignedRefuels = dailyRefuelCounts.reduce((s, n) => s + n, 0);
-
-    rangeDays.forEach((day, idx) => {
-      const operatingHours = Number(((vehicle.operatingHours * hoursWeights[idx]) / sumH).toFixed(1));
-      const distance = Math.max(0, Math.round((vehicle.distance * distWeights[idx]) / sumD));
-      const fuel = Number(((vehicle.fuel * fuelWeights[idx]) / sumF).toFixed(1));
-      const refuelCount = dailyRefuelCounts[idx] ?? 0;
-      const totalRefueledLiters =
-        totalAssignedRefuels > 0
-          ? Number(((vehicle.totalRefueledLiters * refuelCount) / totalAssignedRefuels).toFixed(1))
-          : 0;
-      const efficiency = fuel > 0 ? distance / fuel : 0;
-      const consumptionPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
-
-      rows.push({
-        ...vehicle,
-        rowId: `${day}::${vehicle.vehicleNo}`,
-        date: day,
-        operatingHours,
-        distance,
-        fuel,
-        efficiency,
-        consumptionPer100km,
-        refuelCount,
-        totalRefueledLiters,
-        isTopPerformer: vehicle.isTopPerformer && efficiency > 0,
-      });
-    });
   }
 
   return rows.sort((a, b) => {
     if (a.date !== b.date) return a.date.localeCompare(b.date);
-    return a.vehicleNo.localeCompare(b.vehicleNo);
+    if (a.vehicleNo !== b.vehicleNo) return a.vehicleNo.localeCompare(b.vehicleNo);
+    return a.tankType === b.tankType ? 0 : a.tankType === 'major' ? -1 : 1;
   });
 }
 
@@ -246,6 +360,7 @@ interface PeriodSnapshot {
   movingFuel: MovingFuelData;
   groupByVehicle: Map<string, string>;
   refuelsByVehicle: Map<string, { refuelCount: number; totalRefueledLiters: number }>;
+  tankCountByVehicle: Map<string, 'single' | 'multi'>;
   totalActiveVehicles: number;
 }
 
@@ -256,12 +371,15 @@ async function fetchPeriodSnapshot(start: string, end: string): Promise<PeriodSn
     customFilter: 'none',
   };
 
-  const [movingFuel, vehicleSummaries, kpis, monthlyRows] = await Promise.all([
-    api.getMovingFuelData(periodFilters),
-    api.getVehicleSummary(periodFilters),
-    api.getKPIs(periodFilters),
-    api.getMonthlyReport({ month: CURRENT_MONTH_LABEL }),
-  ]);
+  const [movingFuel, vehicleSummaries, kpis, monthlyRows, vehicleProfiles, tankConfigs] =
+    await Promise.all([
+      api.getMovingFuelData(periodFilters),
+      api.getVehicleSummary(periodFilters),
+      api.getKPIs(periodFilters),
+      api.getMonthlyReport({ month: CURRENT_MONTH_LABEL }),
+      api.getVehicleProfiles().catch(() => []),
+      api.getTankConfigs().catch(() => []),
+    ]);
 
   const groupByVehicle = new Map(
     vehicleSummaries.map((v) => [v.vehicleNo, v.fleetGroup ?? 'General'])
@@ -275,12 +393,21 @@ async function fetchPeriodSnapshot(start: string, end: string): Promise<PeriodSn
       },
     ])
   );
+  const vehicleNoById = new Map(vehicleProfiles.map((p) => [p.id, p.vehicleNo]));
+  const tankCountByVehicle = new Map<string, 'single' | 'multi'>();
+  tankConfigs.forEach((cfg) => {
+    const plate = vehicleNoById.get(cfg.vehicleId);
+    if (plate) {
+      tankCountByVehicle.set(plate, cfg.tankCount);
+    }
+  });
   const totalActiveVehicles = kpis.find((k) => k.id === 'total-vehicles')?.value ?? 120;
 
   return {
     movingFuel,
     groupByVehicle,
     refuelsByVehicle,
+    tankCountByVehicle,
     totalActiveVehicles,
   };
 }
@@ -288,20 +415,109 @@ async function fetchPeriodSnapshot(start: string, end: string): Promise<PeriodSn
 function buildMovingRows(snapshot: PeriodSnapshot | null): MovingVehicleRow[] {
   if (!snapshot) return [];
 
+  const isLive = LIVE_DATA && !isDemoMode();
+
   const withMetrics = snapshot.movingFuel.vehicles.map((v) => {
     const refuelInfo = snapshot.refuelsByVehicle.get(v.vehicleNo);
+    const fleetGroup = snapshot.groupByVehicle.get(v.vehicleNo) ?? 'General';
+    const majorRefuelCount = isLive
+      ? (v.refuelCount ?? 0)
+      : (refuelInfo?.refuelCount ?? Math.max(1, Math.round(v.fuel / 110)));
+    const majorTotalRefueledLiters = isLive
+      ? (v.totalRefueledLiters ?? 0)
+      : (refuelInfo?.totalRefueledLiters ?? Number((v.fuel * 1.035).toFixed(1)));
+
+    // Determine whether this vehicle has a secondary (Minor) tank
+    const hasInlineMinorDaily = Boolean(
+      v.daily?.some(
+        (d) =>
+          d.minorFuel !== undefined ||
+          d.minorKm !== undefined ||
+          d.minorHours !== undefined ||
+          d.minorRefuels !== undefined ||
+          d.minorRefuelL !== undefined
+      )
+    );
+    const configuredTankCount = snapshot.tankCountByVehicle.get(v.vehicleNo);
+    const hasMinorTank =
+      typeof v.hasMinorTank === 'boolean'
+        ? v.hasMinorTank
+        : Boolean(v.minorTank) ||
+          hasInlineMinorDaily ||
+          (configuredTankCount !== undefined
+            ? configuredTankCount === 'multi'
+            : fleetGroup === 'Heavy Vehicles');
+
+    let minorOperatingHours = 0;
+    let minorDistance = 0;
+    let minorFuel = 0;
+    let minorRefuelCount = 0;
+    let minorTotalRefueledLiters = 0;
+    let minorDaily: MovingVehicleRow['minorDaily'];
+
+    if (hasMinorTank) {
+      if (v.minorTank) {
+        minorOperatingHours = v.minorTank.operatingHours || 0;
+        minorDistance = v.minorTank.distance || 0;
+        minorFuel = v.minorTank.fuel || 0;
+        minorRefuelCount = v.minorTank.refuelCount ?? 0;
+        minorTotalRefueledLiters = v.minorTank.totalRefueledLiters ?? 0;
+        minorDaily = v.minorTank.daily;
+      } else if (hasInlineMinorDaily && v.daily) {
+        minorDaily = v.daily.map((d) => ({
+          date: d.date,
+          hours: d.minorHours ?? 0,
+          km: d.minorKm ?? 0,
+          fuel: d.minorFuel ?? 0,
+          refuels: d.minorRefuels ?? 0,
+          refuelL: d.minorRefuelL ?? 0,
+        }));
+        minorOperatingHours = Number(
+          minorDaily.reduce((s, d) => s + d.hours, 0).toFixed(1)
+        );
+        minorDistance = Number(minorDaily.reduce((s, d) => s + d.km, 0).toFixed(1));
+        minorFuel = Number(minorDaily.reduce((s, d) => s + d.fuel, 0).toFixed(1));
+        minorRefuelCount = minorDaily.reduce((s, d) => s + d.refuels, 0);
+        minorTotalRefueledLiters = Number(
+          minorDaily.reduce((s, d) => s + d.refuelL, 0).toFixed(1)
+        );
+      } else if (!isLive) {
+        // Sample / Demo mode: proportional secondary tank metrics for two-tank vehicles
+        const seedFactor = 0.36 + (hashSeed(v.vehicleNo) % 13) * 0.01; // 0.36 .. 0.48
+        minorOperatingHours = Number((v.operatingHours * seedFactor).toFixed(1));
+        minorDistance = Math.round(v.distance * (seedFactor * 0.96));
+        minorFuel = Number((v.fuel * seedFactor).toFixed(1));
+        minorRefuelCount = Math.max(1, Math.round(majorRefuelCount * seedFactor));
+        minorTotalRefueledLiters = Number((majorTotalRefueledLiters * seedFactor).toFixed(1));
+      } else if (v.daily) {
+        // Live mode with no minor-tank feed yet: explicit zeroed daily entries on matching dates
+        minorDaily = v.daily.map((d) => ({
+          date: d.date,
+          hours: 0,
+          km: 0,
+          fuel: 0,
+          refuels: 0,
+          refuelL: 0,
+        }));
+      }
+    }
+
     return {
       ...v,
-      fleetGroup: snapshot.groupByVehicle.get(v.vehicleNo) ?? 'General',
+      fleetGroup,
       efficiency: v.fuel > 0 ? v.distance / v.fuel : 0,
       consumptionPer100km: v.distance > 0 ? (v.fuel / v.distance) * 100 : 0,
-      // live data: the refuels of the chosen days, from the server
-      refuelCount: LIVE_DATA
-        ? (v.refuelCount ?? 0)
-        : (refuelInfo?.refuelCount ?? Math.max(1, Math.round(v.fuel / 110))),
-      totalRefueledLiters: LIVE_DATA
-        ? (v.totalRefueledLiters ?? 0)
-        : (refuelInfo?.totalRefueledLiters ?? Number((v.fuel * 1.035).toFixed(1))),
+      refuelCount: majorRefuelCount,
+      totalRefueledLiters: majorTotalRefueledLiters,
+      hasMinorTank,
+      minorOperatingHours,
+      minorDistance,
+      minorFuel,
+      minorEfficiency: minorFuel > 0 ? minorDistance / minorFuel : 0,
+      minorConsumptionPer100km: minorDistance > 0 ? (minorFuel / minorDistance) * 100 : 0,
+      minorRefuelCount,
+      minorTotalRefueledLiters,
+      minorDaily,
     };
   });
 
@@ -512,15 +728,225 @@ function buildLiveMetricTrendSeries(rows: MovingVehicleRow[]): MetricTrendSeries
   };
 }
 
+/** Live data: Minor Tank daily/monthly series aligned to the Major Tank date axis. */
+function buildLiveMinorMetricTrendSeries(
+  rows: MovingVehicleRow[],
+  anchorDates: string[]
+): MetricTrendSeries {
+  type B = {
+    hours: number;
+    km: number;
+    fuel: number;
+    refuels: number;
+    refuelL: number;
+  };
+  const days = new Set<string>();
+  rows.forEach((r) => (r.minorDaily ?? []).forEach((d) => days.add(d.date)));
+  const monthly = days.size > 62 || anchorDates.length > 62;
+  const buckets = new Map<string, B>();
+
+  anchorDates.forEach((k) => {
+    buckets.set(k, { hours: 0, km: 0, fuel: 0, refuels: 0, refuelL: 0 });
+  });
+
+  rows.forEach((r) => {
+    if (!r.hasMinorTank) return;
+    (r.minorDaily ?? []).forEach((d) => {
+      const key = monthly ? d.date.slice(0, 7) + '-01' : d.date;
+      const b = buckets.get(key) ?? {
+        hours: 0,
+        km: 0,
+        fuel: 0,
+        refuels: 0,
+        refuelL: 0,
+      };
+      b.hours += d.hours || 0;
+      b.km += d.km || 0;
+      b.fuel += d.fuel || 0;
+      b.refuels += d.refuels || 0;
+      b.refuelL += d.refuelL || 0;
+      buckets.set(key, b);
+    });
+  });
+
+  const keys = Array.from(buckets.keys()).sort();
+  const pick = (f: (b: B) => number) => keys.map((k) => ({ date: k, value: f(buckets.get(k)!) }));
+  return {
+    operatingHours: pick((b) => Number(b.hours.toFixed(1))),
+    distanceTraveled: pick((b) => Number(b.km.toFixed(1))),
+    totalFuelConsumed: pick((b) => Number(b.fuel.toFixed(1))),
+    fuelRateKmPerL: pick((b) =>
+      b.km >= 5 && b.fuel >= 1 ? Number((b.km / b.fuel).toFixed(2)) : 0
+    ),
+    fuelRateLPer100km: pick((b) =>
+      b.km >= 5 && b.fuel >= 1 ? Number(((b.fuel / b.km) * 100).toFixed(2)) : 0
+    ),
+    refuelCount: pick((b) => b.refuels),
+    totalRefueledLiters: pick((b) => Number(b.refuelL.toFixed(1))),
+  };
+}
+
+function buildZeroTrendSeries(anchorDates: string[]): MetricTrendSeries {
+  const zeroPoints = anchorDates.map((date) => ({ date, value: 0 }));
+  return {
+    operatingHours: zeroPoints,
+    distanceTraveled: zeroPoints,
+    totalFuelConsumed: zeroPoints,
+    fuelRateKmPerL: zeroPoints,
+    fuelRateLPer100km: zeroPoints,
+    refuelCount: zeroPoints,
+    totalRefueledLiters: zeroPoints,
+  };
+}
+
+function computeDualTankSummary(
+  snapshot: PeriodSnapshot | null,
+  allRows: MovingVehicleRow[],
+  scopedRows: MovingVehicleRow[],
+  selectedGroup: string,
+  selectedVehicle: string
+): {
+  major: TankAggregateMetrics;
+  minor: TankAggregateMetrics;
+  hasMinorVehicles: boolean;
+  minorVehicleCount: number;
+  activeVehiclesLabel: string;
+} {
+  const empty: TankAggregateMetrics = {
+    operatingHours: 0,
+    distance: 0,
+    fuel: 0,
+    efficiencyKmPerL: 0,
+    consumptionLPer100km: 0,
+    refuelCount: 0,
+    totalRefueledLiters: 0,
+  };
+
+  if (!snapshot) {
+    return {
+      major: empty,
+      minor: empty,
+      hasMinorVehicles: false,
+      minorVehicleCount: 0,
+      activeVehiclesLabel: '120',
+    };
+  }
+
+  const isLive = LIVE_DATA && !isDemoMode();
+  const minorVehicles = scopedRows.filter((r) => r.hasMinorTank);
+  const hasMinorVehicles = minorVehicles.length > 0;
+
+  const isFleetWideSample = !isLive && selectedGroup === 'all' && selectedVehicle === 'all';
+  if (isFleetWideSample) {
+    const efficiencyKmPerL = snapshot.movingFuel.efficiencyRatio;
+    const sampleFuel = allRows.reduce((sum, r) => sum + r.fuel, 0);
+    const scaleFactor = sampleFuel > 0 ? snapshot.movingFuel.totalFuel / sampleFuel : 1;
+    const sampleRefuelCount = allRows.reduce((sum, r) => sum + r.refuelCount, 0);
+    const sampleRefueledLiters = allRows.reduce((sum, r) => sum + r.totalRefueledLiters, 0);
+
+    const minorHoursSample = minorVehicles.reduce((sum, r) => sum + r.minorOperatingHours, 0);
+    const minorDistSample = minorVehicles.reduce((sum, r) => sum + r.minorDistance, 0);
+    const minorFuelSample = minorVehicles.reduce((sum, r) => sum + r.minorFuel, 0);
+    const minorRefuelCountSample = minorVehicles.reduce((sum, r) => sum + r.minorRefuelCount, 0);
+    const minorRefueledSample = minorVehicles.reduce(
+      (sum, r) => sum + r.minorTotalRefueledLiters,
+      0
+    );
+
+    const minorHours = Math.round(minorHoursSample * scaleFactor);
+    const minorDist = Math.round(minorDistSample * scaleFactor);
+    const minorFuel = Number((minorFuelSample * scaleFactor).toFixed(1));
+    const minorKmPerL = minorFuel > 0 ? minorDist / minorFuel : 0;
+    const minorLPer100 = minorDist > 0 ? (minorFuel / minorDist) * 100 : 0;
+
+    return {
+      major: {
+        operatingHours: snapshot.movingFuel.totalOperatingHours,
+        distance: snapshot.movingFuel.totalDistance,
+        fuel: snapshot.movingFuel.totalFuel,
+        efficiencyKmPerL,
+        consumptionLPer100km: efficiencyKmPerL > 0 ? 100 / efficiencyKmPerL : 0,
+        refuelCount: Math.round(sampleRefuelCount * scaleFactor),
+        totalRefueledLiters: Number((sampleRefueledLiters * scaleFactor).toFixed(1)),
+      },
+      minor: {
+        operatingHours: minorHours,
+        distance: minorDist,
+        fuel: minorFuel,
+        efficiencyKmPerL: minorKmPerL,
+        consumptionLPer100km: minorLPer100,
+        refuelCount: Math.round(minorRefuelCountSample * scaleFactor),
+        totalRefueledLiters: Number((minorRefueledSample * scaleFactor).toFixed(1)),
+      },
+      hasMinorVehicles,
+      minorVehicleCount: minorVehicles.length,
+      activeVehiclesLabel: String(snapshot.totalActiveVehicles),
+    };
+  }
+
+  const operatingHours = Number(
+    scopedRows.reduce((sum, r) => sum + r.operatingHours, 0).toFixed(1)
+  );
+  const distance = Number(scopedRows.reduce((sum, r) => sum + r.distance, 0).toFixed(1));
+  const fuel = Number(scopedRows.reduce((sum, r) => sum + r.fuel, 0).toFixed(1));
+  const efficiencyKmPerL = fuel > 0 ? distance / fuel : 0;
+  const consumptionLPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
+  const refuelCount = scopedRows.reduce((sum, r) => sum + r.refuelCount, 0);
+  const totalRefueledLiters = Number(
+    scopedRows.reduce((sum, r) => sum + r.totalRefueledLiters, 0).toFixed(1)
+  );
+
+  const minorHours = Number(
+    minorVehicles.reduce((sum, r) => sum + r.minorOperatingHours, 0).toFixed(1)
+  );
+  const minorDist = Number(
+    minorVehicles.reduce((sum, r) => sum + r.minorDistance, 0).toFixed(1)
+  );
+  const minorFuel = Number(minorVehicles.reduce((sum, r) => sum + r.minorFuel, 0).toFixed(1));
+  const minorKmPerL = minorFuel > 0 ? minorDist / minorFuel : 0;
+  const minorLPer100 = minorDist > 0 ? (minorFuel / minorDist) * 100 : 0;
+  const minorRefuelCount = minorVehicles.reduce((sum, r) => sum + r.minorRefuelCount, 0);
+  const minorRefueledLiters = Number(
+    minorVehicles.reduce((sum, r) => sum + r.minorTotalRefueledLiters, 0).toFixed(1)
+  );
+
+  return {
+    major: {
+      operatingHours,
+      distance,
+      fuel,
+      efficiencyKmPerL,
+      consumptionLPer100km,
+      refuelCount,
+      totalRefueledLiters,
+    },
+    minor: {
+      operatingHours: minorHours,
+      distance: minorDist,
+      fuel: minorFuel,
+      efficiencyKmPerL: minorKmPerL,
+      consumptionLPer100km: minorLPer100,
+      refuelCount: minorRefuelCount,
+      totalRefueledLiters: minorRefueledLiters,
+    },
+    hasMinorVehicles,
+    minorVehicleCount: minorVehicles.length,
+    activeVehiclesLabel:
+      selectedGroup === 'all' && selectedVehicle === 'all'
+        ? String(snapshot.totalActiveVehicles)
+        : `${scopedRows.length} / ${snapshot.totalActiveVehicles}`,
+  };
+}
+
 interface ReportControlBarProps {
   ariaLabel: string;
   sectionLabel: string;
   startDateTime: string;
   endDateTime: string;
   onPeriodChange: (start: string, end: string) => void;
-  selectedGroup: string;
-  onGroupChange: (group: string) => void;
-  groupOptions: SelectOption[];
+  selectedGroup?: string;
+  onGroupChange?: (group: string) => void;
+  groupOptions?: SelectOption[];
   selectedVehicle: string;
   onVehicleChange: (vehicle: string) => void;
   vehicleOptions: SelectOption[];
@@ -542,9 +968,6 @@ function ReportControlBar({
   startDateTime,
   endDateTime,
   onPeriodChange,
-  selectedGroup,
-  onGroupChange,
-  groupOptions,
   selectedVehicle,
   onVehicleChange,
   vehicleOptions,
@@ -580,18 +1003,10 @@ function ReportControlBar({
 
           <Select
             aria-label={sectionLabel}
-            value={selectedGroup}
-            onChange={(e) => onGroupChange(e.target.value)}
-            options={groupOptions}
-            wrapperClassName="w-full sm:w-44"
-          />
-
-          <Select
-            aria-label={sectionLabel}
             value={selectedVehicle}
             onChange={(e) => onVehicleChange(e.target.value)}
             options={vehicleOptions}
-            wrapperClassName="w-full sm:w-44"
+            wrapperClassName="w-full sm:w-48"
           />
 
           <div
@@ -657,6 +1072,7 @@ export function MovingFuelView() {
   const [tableEndDateTime, setTableEndDateTime] = useState<string>('');
   const [tableGroup, setTableGroup] = useState<string>('all');
   const [tableVehicle, setTableVehicle] = useState<string>('all');
+  const [tableTankFilter, setTableTankFilter] = useState<'all' | TankKind>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [tablePage, setTablePage] = useState<number>(1);
   const [exportingTable, setExportingTable] = useState(false);
@@ -773,61 +1189,22 @@ export function MovingFuelView() {
     });
   }, [cardAllRows, cardGroup, cardVehicle]);
 
-  const summaryMetrics = useMemo(() => {
-    if (!cardData) {
-      return {
-        operatingHours: 0,
-        distance: 0,
-        fuel: 0,
-        efficiencyKmPerL: 0,
-        consumptionLPer100km: 0,
-        refuelCount: 0,
-        totalRefueledLiters: 0,
-        activeVehiclesLabel: '120',
-      };
-    }
+  const dualSummaryMetrics = useMemo(
+    () =>
+      computeDualTankSummary(cardData, cardAllRows, cardScopedRows, cardGroup, cardVehicle),
+    [cardData, cardAllRows, cardScopedRows, cardGroup, cardVehicle]
+  );
 
-    const isFleetWide = !LIVE_DATA && cardGroup === 'all' && cardVehicle === 'all';
-    if (isFleetWide) {
-      const efficiencyKmPerL = cardData.movingFuel.efficiencyRatio;
-      const sampleFuel = cardAllRows.reduce((sum, r) => sum + r.fuel, 0);
-      const scaleFactor = sampleFuel > 0 ? cardData.movingFuel.totalFuel / sampleFuel : 1;
-      const sampleRefuelCount = cardAllRows.reduce((sum, r) => sum + r.refuelCount, 0);
-      const sampleRefueledLiters = cardAllRows.reduce((sum, r) => sum + r.totalRefueledLiters, 0);
-
-      return {
-        operatingHours: cardData.movingFuel.totalOperatingHours,
-        distance: cardData.movingFuel.totalDistance,
-        fuel: cardData.movingFuel.totalFuel,
-        efficiencyKmPerL,
-        consumptionLPer100km: efficiencyKmPerL > 0 ? 100 / efficiencyKmPerL : 0,
-        refuelCount: Math.round(sampleRefuelCount * scaleFactor),
-        totalRefueledLiters: Number((sampleRefueledLiters * scaleFactor).toFixed(1)),
-        activeVehiclesLabel: String(cardData.totalActiveVehicles),
-      };
-    }
-
-    const operatingHours = cardScopedRows.reduce((sum, r) => sum + r.operatingHours, 0);
-    const distance = cardScopedRows.reduce((sum, r) => sum + r.distance, 0);
-    const fuel = cardScopedRows.reduce((sum, r) => sum + r.fuel, 0);
-    const efficiencyKmPerL = fuel > 0 ? distance / fuel : 0;
-    const consumptionLPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
-    const refuelCount = cardScopedRows.reduce((sum, r) => sum + r.refuelCount, 0);
-    const totalRefueledLiters = Number(
-      cardScopedRows.reduce((sum, r) => sum + r.totalRefueledLiters, 0).toFixed(1)
-    );
-
-    return {
-      operatingHours,
-      distance,
-      fuel,
-      efficiencyKmPerL,
-      consumptionLPer100km,
-      refuelCount,
-      totalRefueledLiters,
-      activeVehiclesLabel: `${cardScopedRows.length} / ${cardData.totalActiveVehicles}`,
-    };
-  }, [cardData, cardAllRows, cardScopedRows, cardGroup, cardVehicle]);
+  const summaryMetrics = useMemo(
+    () => ({
+      ...dualSummaryMetrics.major,
+      minor: dualSummaryMetrics.minor,
+      hasMinorVehicles: dualSummaryMetrics.hasMinorVehicles,
+      minorVehicleCount: dualSummaryMetrics.minorVehicleCount,
+      activeVehiclesLabel: dualSummaryMetrics.activeVehiclesLabel,
+    }),
+    [dualSummaryMetrics]
+  );
 
   // real change vs the previous period of the same length (no badge when there is nothing to compare with)
   const cardTrends = useMemo(() => {
@@ -890,82 +1267,60 @@ export function MovingFuelView() {
     });
   }, [chartAllRows, chartGroup, chartVehicle]);
 
-  const chartMetricsTotals = useMemo(() => {
-    if (!chartData) {
-      return {
-        operatingHours: 0,
-        distance: 0,
-        fuel: 0,
-        efficiencyKmPerL: 0,
-        consumptionLPer100km: 0,
-        refuelCount: 0,
-        totalRefueledLiters: 0,
-        activeVehiclesLabel: '120',
-      };
-    }
+  const dualChartMetricsTotals = useMemo(
+    () =>
+      computeDualTankSummary(chartData, chartAllRows, chartScopedRows, chartGroup, chartVehicle),
+    [chartData, chartAllRows, chartScopedRows, chartGroup, chartVehicle]
+  );
 
-    const isFleetWide = !LIVE_DATA && chartGroup === 'all' && chartVehicle === 'all';
-    if (isFleetWide) {
-      const efficiencyKmPerL = chartData.movingFuel.efficiencyRatio;
-      const sampleFuel = chartAllRows.reduce((sum, r) => sum + r.fuel, 0);
-      const scaleFactor = sampleFuel > 0 ? chartData.movingFuel.totalFuel / sampleFuel : 1;
-      const sampleRefuelCount = chartAllRows.reduce((sum, r) => sum + r.refuelCount, 0);
-      const sampleRefueledLiters = chartAllRows.reduce((sum, r) => sum + r.totalRefueledLiters, 0);
-
-      return {
-        operatingHours: chartData.movingFuel.totalOperatingHours,
-        distance: chartData.movingFuel.totalDistance,
-        fuel: chartData.movingFuel.totalFuel,
-        efficiencyKmPerL,
-        consumptionLPer100km: efficiencyKmPerL > 0 ? 100 / efficiencyKmPerL : 0,
-        refuelCount: Math.round(sampleRefuelCount * scaleFactor),
-        totalRefueledLiters: Number((sampleRefueledLiters * scaleFactor).toFixed(1)),
-        activeVehiclesLabel: String(chartData.totalActiveVehicles),
-      };
-    }
-
-    const operatingHours = chartScopedRows.reduce((sum, r) => sum + r.operatingHours, 0);
-    const distance = chartScopedRows.reduce((sum, r) => sum + r.distance, 0);
-    const fuel = chartScopedRows.reduce((sum, r) => sum + r.fuel, 0);
-    const efficiencyKmPerL = fuel > 0 ? distance / fuel : 0;
-    const consumptionLPer100km = distance > 0 ? (fuel / distance) * 100 : 0;
-    const refuelCount = chartScopedRows.reduce((sum, r) => sum + r.refuelCount, 0);
-    const totalRefueledLiters = Number(
-      chartScopedRows.reduce((sum, r) => sum + r.totalRefueledLiters, 0).toFixed(1)
-    );
-
-    return {
-      operatingHours,
-      distance,
-      fuel,
-      efficiencyKmPerL,
-      consumptionLPer100km,
-      refuelCount,
-      totalRefueledLiters,
-      activeVehiclesLabel: `${chartScopedRows.length} / ${chartData.totalActiveVehicles}`,
-    };
-  }, [chartData, chartAllRows, chartScopedRows, chartGroup, chartVehicle]);
+  const chartMetricsTotals = useMemo(
+    () => ({
+      ...dualChartMetricsTotals.major,
+      minor: dualChartMetricsTotals.minor,
+      hasMinorVehicles: dualChartMetricsTotals.hasMinorVehicles,
+      activeVehiclesLabel: dualChartMetricsTotals.activeVehiclesLabel,
+    }),
+    [dualChartMetricsTotals]
+  );
 
   const chartTrendSeries = useMemo(() => {
+    const emptySeries: MetricTrendSeries = {
+      operatingHours: [],
+      distanceTraveled: [],
+      totalFuelConsumed: [],
+      fuelRateKmPerL: [],
+      fuelRateLPer100km: [],
+      refuelCount: [],
+      totalRefueledLiters: [],
+    };
     if (!chartData) {
-      return {
-        operatingHours: [] as TimeSeriesDataPoint[],
-        distanceTraveled: [] as TimeSeriesDataPoint[],
-        totalFuelConsumed: [] as TimeSeriesDataPoint[],
-        fuelRateKmPerL: [] as TimeSeriesDataPoint[],
-        fuelRateLPer100km: [] as TimeSeriesDataPoint[],
-        refuelCount: [] as TimeSeriesDataPoint[],
-        totalRefueledLiters: [] as TimeSeriesDataPoint[],
-      };
+      return { major: emptySeries, minor: emptySeries };
     }
 
-    if (LIVE_DATA) return buildLiveMetricTrendSeries(chartScopedRows);
-    return buildMetricTrendSeries(
+    const isLive = LIVE_DATA && !isDemoMode();
+    if (isLive) {
+      const major = buildLiveMetricTrendSeries(chartScopedRows);
+      const anchorDates = major.operatingHours.map((pt) => pt.date);
+      const minor = buildLiveMinorMetricTrendSeries(chartScopedRows, anchorDates);
+      return { major, minor };
+    }
+
+    const major = buildMetricTrendSeries(
       chartStartDateTime,
       chartEndDateTime,
       chartMetricsTotals,
       `${chartGroup}:${chartVehicle}`
     );
+    const anchorDates = major.operatingHours.map((pt) => pt.date);
+    const minor = chartMetricsTotals.hasMinorVehicles
+      ? buildMetricTrendSeries(
+          chartStartDateTime,
+          chartEndDateTime,
+          chartMetricsTotals.minor,
+          `minor:${chartGroup}:${chartVehicle}`
+        )
+      : buildZeroTrendSeries(anchorDates);
+    return { major, minor };
   }, [
     chartData,
     chartStartDateTime,
@@ -1017,21 +1372,40 @@ export function MovingFuelView() {
     return buildDailyBreakdownRows(tableScopedVehicles, tableRangeDays, useLiveDailyOnly);
   }, [tableScopedVehicles, tableRangeDays]);
 
+  const tankFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: 'all', label: lang === 'ar' ? 'جميع الخزانات' : 'All Tanks' },
+      { value: 'major', label: t.liveMonitoring.majorTank },
+      { value: 'minor', label: t.liveMonitoring.minorTank },
+    ],
+    [lang, t]
+  );
+
   const tableRows = useMemo(() => {
+    const tankScoped =
+      tableTankFilter === 'all'
+        ? tableDailyRows
+        : tableDailyRows.filter((row) => row.tankType === tableTankFilter);
+
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return tableDailyRows;
-    return tableDailyRows.filter(
-      (row) =>
+    if (!q) return tankScoped;
+    return tankScoped.filter((row) => {
+      const tankLabelEn = row.tankType === 'major' ? 'major tank' : 'minor tank';
+      const tankLabelAr = row.tankType === 'major' ? 'الخزان الرئيسي' : 'الخزان الفرعي';
+      return (
         matchesSearch(q, row.vehicleNo) ||
         matchesSearch(q, row.fleetGroup) ||
         row.date.toLowerCase().includes(q) ||
-        formatTableDate(row.date, lang).toLowerCase().includes(q)
-    );
-  }, [tableDailyRows, searchQuery, lang]);
+        formatTableDate(row.date, lang).toLowerCase().includes(q) ||
+        tankLabelEn.includes(q) ||
+        tankLabelAr.includes(q)
+      );
+    });
+  }, [tableDailyRows, tableTankFilter, searchQuery, lang]);
 
   useEffect(() => {
     setTablePage(1);
-  }, [tableStartDateTime, tableEndDateTime, tableGroup, tableVehicle, searchQuery]);
+  }, [tableStartDateTime, tableEndDateTime, tableGroup, tableVehicle, tableTankFilter, searchQuery]);
 
   const totalTablePages = Math.max(1, Math.ceil(tableRows.length / TABLE_PAGE_SIZE));
   const paginatedTableRows = useMemo(() => {
@@ -1092,10 +1466,13 @@ export function MovingFuelView() {
   const handleResetTableFilters = () => {
     setTableGroup('all');
     setTableVehicle('all');
+    setTableTankFilter('all');
     setSearchQuery('');
   };
 
   const isAr = lang === 'ar';
+  const majorTankLabel = t.liveMonitoring.majorTank;
+  const minorTankLabel = t.liveMonitoring.minorTank;
 
   const handleExportCardsReport = async (format: ExportFormat, anchorEl?: HTMLElement | null) => {
     if (!cardData) return;
@@ -1103,44 +1480,56 @@ export function MovingFuelView() {
     try {
       const startStamp = cardStartDateTime ? cardStartDateTime.replace(':', '-') : 'start';
       const endStamp = cardEndDateTime ? cardEndDateTime.replace(':', '-') : 'end';
-      const cards = [
+      const minorRefuelUnit =
+        summaryMetrics.minor.refuelCount === 1 && !isAr ? 'Event' : t.common.events;
+      const majorRefuelUnit =
+        summaryMetrics.refuelCount === 1 && !isAr ? 'Event' : t.common.events;
+
+      const metricItems = [
         {
           label: t.fuelConsumption.operatingHours,
-          value: `${formatNumber(summaryMetrics.operatingHours)} ${t.common.hrs}`,
+          majorValue: `${formatNumber(summaryMetrics.operatingHours)} ${t.common.hrs}`,
+          minorValue: `${formatNumber(summaryMetrics.minor.operatingHours)} ${t.common.hrs}`,
           subtitle: t.fuelConsumption.operatingHoursSub,
         },
         {
           label: t.fuelConsumption.distanceTraveled,
-          value: `${formatNumber(summaryMetrics.distance)} ${t.common.km}`,
+          majorValue: `${formatNumber(summaryMetrics.distance)} ${t.common.km}`,
+          minorValue: `${formatNumber(summaryMetrics.minor.distance)} ${t.common.km}`,
           subtitle: t.fuelConsumption.distanceTraveledSub,
         },
         {
           label: isAr ? 'إجمالي الوقود المستهلك' : 'Total Fuel Consumed',
-          value: `${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr}`,
+          majorValue: `${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr}`,
+          minorValue: `${formatNumber(summaryMetrics.minor.fuel, 1)} ${t.common.ltr}`,
           subtitle: isAr
             ? 'إجمالي كمية الوقود المستهلكة خلال الفترة المحددة'
             : 'Total fuel volume consumed across selected period',
         },
         {
           label: isAr ? 'معدل الوقود (كم/لتر)' : 'Fuel Rate (km/L)',
-          value: `${summaryMetrics.efficiencyKmPerL.toFixed(2)} ${t.common.kmPerL}`,
+          majorValue: `${summaryMetrics.efficiencyKmPerL.toFixed(2)} ${t.common.kmPerL}`,
+          minorValue: `${summaryMetrics.minor.efficiencyKmPerL.toFixed(2)} ${t.common.kmPerL}`,
           subtitle: t.fuelConsumption.fuelEfficiencySub,
         },
         {
           label: isAr ? 'معدل الوقود (لتر/100كم)' : 'Fuel Rate (L/100km)',
-          value: `${summaryMetrics.consumptionLPer100km.toFixed(2)} ${t.common.lPer100km}`,
+          majorValue: `${summaryMetrics.consumptionLPer100km.toFixed(2)} ${t.common.lPer100km}`,
+          minorValue: `${summaryMetrics.minor.consumptionLPer100km.toFixed(2)} ${t.common.lPer100km}`,
           subtitle: `${t.fuelConsumption.fuelConsumptionSubPrefix} (${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr})`,
         },
         {
           label: isAr ? 'عدد عمليات التزود' : 'Refueling Count',
-          value: `${formatNumber(summaryMetrics.refuelCount, 0)} ${t.common.events}`,
+          majorValue: `${formatNumber(summaryMetrics.refuelCount, 0)} ${majorRefuelUnit}`,
+          minorValue: `${formatNumber(summaryMetrics.minor.refuelCount, 0)} ${minorRefuelUnit}`,
           subtitle: isAr
             ? 'عمليات التزود التي رصدها حساس الوقود'
             : 'Sensor-detected refueling events',
         },
         {
           label: isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled',
-          value: `${formatNumber(summaryMetrics.totalRefueledLiters, 1)} ${t.common.ltr}`,
+          majorValue: `${formatNumber(summaryMetrics.totalRefueledLiters, 1)} ${t.common.ltr}`,
+          minorValue: `${formatNumber(summaryMetrics.minor.totalRefueledLiters, 1)} ${t.common.ltr}`,
           subtitle:
             summaryMetrics.refuelCount > 0
               ? isAr
@@ -1149,6 +1538,12 @@ export function MovingFuelView() {
               : undefined,
         },
       ];
+
+      const cards = metricItems.map((item) => ({
+        label: item.label,
+        value: `${majorTankLabel}: ${item.majorValue}`,
+        subtitle: `${minorTankLabel}: ${item.minorValue}${item.subtitle ? ` · ${item.subtitle}` : ''}`,
+      }));
 
       await exportFormattedReport(format, {
         title: t.nav.fuelConsumptionReport,
@@ -1168,8 +1563,15 @@ export function MovingFuelView() {
           { label: t.common.activeVehicles.replace(/:$/, ''), value: summaryMetrics.activeVehiclesLabel },
         ],
         cards,
-        columns: isAr ? ['المؤشر', 'القيمة', 'الوصف'] : ['Metric', 'Value', 'Description'],
-        rows: cards.map((c) => [c.label, c.value, c.subtitle || '—']),
+        columns: isAr
+          ? ['المؤشر', majorTankLabel, minorTankLabel, 'الوصف']
+          : ['Metric', majorTankLabel, minorTankLabel, 'Description'],
+        rows: metricItems.map((item) => [
+          item.label,
+          item.majorValue,
+          item.minorValue,
+          item.subtitle || '—',
+        ]),
         anchorEl,
       });
 
@@ -1190,7 +1592,7 @@ export function MovingFuelView() {
   };
 
   const handleExportChartsReport = async (format: ExportFormat, anchorEl?: HTMLElement | null) => {
-    if (!chartData || chartTrendSeries.operatingHours.length === 0) return;
+    if (!chartData || chartTrendSeries.major.operatingHours.length === 0) return;
     setExportingCharts(true);
     try {
       const startStamp = chartStartDateTime ? chartStartDateTime.replace(':', '-') : 'start';
@@ -1198,34 +1600,49 @@ export function MovingFuelView() {
       const columns = isAr
         ? [
             'التاريخ / الوقت',
-            'ساعات التشغيل',
-            'المسافة (كم)',
-            'الوقود المستهلك (لتر)',
-            'معدل الوقود (كم/لتر)',
-            'معدل الوقود (لتر/100كم)',
-            'عمليات التزود',
-            'الوقود المُزوَّد (لتر)',
+            `ساعات التشغيل (${majorTankLabel})`,
+            `ساعات التشغيل (${minorTankLabel})`,
+            `المسافة كم (${majorTankLabel})`,
+            `المسافة كم (${minorTankLabel})`,
+            `الوقود المستهلك لتر (${majorTankLabel})`,
+            `الوقود المستهلك لتر (${minorTankLabel})`,
+            `معدل الوقود كم/لتر (${majorTankLabel})`,
+            `معدل الوقود كم/لتر (${minorTankLabel})`,
+            `عمليات التزود (${majorTankLabel})`,
+            `عمليات التزود (${minorTankLabel})`,
+            `الوقود المُزوَّد لتر (${majorTankLabel})`,
+            `الوقود المُزوَّد لتر (${minorTankLabel})`,
           ]
         : [
             'Date / Time',
-            'Operating Hours',
-            'Distance (km)',
-            'Fuel Consumed (L)',
-            'Fuel Rate (km/L)',
-            'Fuel Rate (L/100km)',
-            'Refuels',
-            'Total Refueled (L)',
+            `Operating Hours (${majorTankLabel})`,
+            `Operating Hours (${minorTankLabel})`,
+            `Distance km (${majorTankLabel})`,
+            `Distance km (${minorTankLabel})`,
+            `Fuel Consumed L (${majorTankLabel})`,
+            `Fuel Consumed L (${minorTankLabel})`,
+            `Fuel Rate km/L (${majorTankLabel})`,
+            `Fuel Rate km/L (${minorTankLabel})`,
+            `Refuels (${majorTankLabel})`,
+            `Refuels (${minorTankLabel})`,
+            `Total Refueled L (${majorTankLabel})`,
+            `Total Refueled L (${minorTankLabel})`,
           ];
 
-      const rows = chartTrendSeries.operatingHours.map((pt, idx) => [
+      const rows = chartTrendSeries.major.operatingHours.map((pt, idx) => [
         pt.date,
         pt.value,
-        chartTrendSeries.distanceTraveled[idx]?.value ?? 0,
-        chartTrendSeries.totalFuelConsumed[idx]?.value ?? 0,
-        chartTrendSeries.fuelRateKmPerL[idx]?.value ?? 0,
-        chartTrendSeries.fuelRateLPer100km[idx]?.value ?? 0,
-        chartTrendSeries.refuelCount[idx]?.value ?? 0,
-        chartTrendSeries.totalRefueledLiters[idx]?.value ?? 0,
+        chartTrendSeries.minor.operatingHours[idx]?.value ?? 0,
+        chartTrendSeries.major.distanceTraveled[idx]?.value ?? 0,
+        chartTrendSeries.minor.distanceTraveled[idx]?.value ?? 0,
+        chartTrendSeries.major.totalFuelConsumed[idx]?.value ?? 0,
+        chartTrendSeries.minor.totalFuelConsumed[idx]?.value ?? 0,
+        chartTrendSeries.major.fuelRateKmPerL[idx]?.value ?? 0,
+        chartTrendSeries.minor.fuelRateKmPerL[idx]?.value ?? 0,
+        chartTrendSeries.major.refuelCount[idx]?.value ?? 0,
+        chartTrendSeries.minor.refuelCount[idx]?.value ?? 0,
+        chartTrendSeries.major.totalRefueledLiters[idx]?.value ?? 0,
+        chartTrendSeries.minor.totalRefueledLiters[idx]?.value ?? 0,
       ]);
 
       await exportFormattedReport(format, {
@@ -1276,6 +1693,7 @@ export function MovingFuelView() {
         ? [
             'التاريخ',
             'رقم المركبة',
+            t.liveMonitoring.tankColumn,
             'مجموعة الأسطول',
             'ساعات التشغيل',
             'المسافة (كم)',
@@ -1288,6 +1706,7 @@ export function MovingFuelView() {
         : [
             'Date',
             'Vehicle No.',
+            t.liveMonitoring.tankColumn,
             'Fleet Group',
             'Operating Hours',
             'Distance (km)',
@@ -1301,6 +1720,7 @@ export function MovingFuelView() {
       const rows = tableRows.map((row) => [
         formatTableDate(row.date, lang),
         row.vehicleNo,
+        row.tankType === 'major' ? majorTankLabel : minorTankLabel,
         translateFleetGroup(row.fleetGroup, lang),
         row.operatingHours,
         row.distance,
@@ -1325,6 +1745,17 @@ export function MovingFuelView() {
           {
             label: isAr ? 'المركبة المحددة' : 'Vehicle',
             value: tableVehicle === 'all' ? t.common.allVehicles : tableVehicle,
+          },
+          {
+            label: t.liveMonitoring.tankColumn,
+            value:
+              tableTankFilter === 'all'
+                ? isAr
+                  ? 'جميع الخزانات'
+                  : 'All Tanks'
+                : tableTankFilter === 'major'
+                  ? majorTankLabel
+                  : minorTankLabel,
           },
           { label: t.common.activeVehicles.replace(/:$/, ''), value: tableActiveVehiclesLabel },
         ],
@@ -1353,7 +1784,10 @@ export function MovingFuelView() {
   const hasActiveCardScope = cardGroup !== 'all' || cardVehicle !== 'all';
   const hasActiveChartScope = chartGroup !== 'all' || chartVehicle !== 'all';
   const hasActiveTableScope =
-    tableGroup !== 'all' || tableVehicle !== 'all' || searchQuery.trim() !== '';
+    tableGroup !== 'all' ||
+    tableVehicle !== 'all' ||
+    tableTankFilter !== 'all' ||
+    searchQuery.trim() !== '';
 
   const columns = useMemo<DataTableColumn<MovingVehicleDailyRow>[]>(
     () => [
@@ -1381,6 +1815,30 @@ export function MovingFuelView() {
             ) : null}
           </div>
         ),
+      },
+      {
+        key: 'tankType',
+        header: t.liveMonitoring.tankColumn,
+        sortable: true,
+        render: (val) => {
+          const isMajor = val === 'major';
+          return (
+            <span
+              className={
+                isMajor
+                  ? 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-ocean/25 bg-primary-50 px-2.5 py-0.5 text-xs font-semibold text-ocean-strong'
+                  : 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800'
+              }
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: isMajor ? MAJOR_TANK_COLOR : MINOR_TANK_COLOR }}
+              />
+              <span>{isMajor ? majorTankLabel : minorTankLabel}</span>
+            </span>
+          );
+        },
       },
       {
         key: 'fleetGroup',
@@ -1466,7 +1924,7 @@ export function MovingFuelView() {
         ),
       },
     ],
-    [isAr, lang, t]
+    [isAr, lang, t, majorTankLabel, minorTankLabel]
   );
 
   return (
@@ -1515,111 +1973,184 @@ export function MovingFuelView() {
             onRetry={refetchCards}
           />
         ) : (
-          <section
-            aria-label={isAr ? 'مؤشرات ملخص استهلاك الوقود' : 'Fuel consumption summary metrics'}
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-          >
-            <MetricCard
-              title={t.fuelConsumption.operatingHours}
-              value={`${formatNumber(summaryMetrics.operatingHours)} ${t.common.hrs}`}
-              subtitle={t.fuelConsumption.operatingHoursSub}
-              icon={<Timer className="h-6 w-6" />}
-              color="primary"
-              trend={liveOr('operatingHours', {
-                value: 4.2,
-                direction: 'up',
-                label: t.fuelConsumption.utilization,
-              })}
-            />
-            <MetricCard
-              title={t.fuelConsumption.distanceTraveled}
-              value={`${formatNumber(summaryMetrics.distance)} ${t.common.km}`}
-              subtitle={t.fuelConsumption.distanceTraveledSub}
-              icon={<Route className="h-6 w-6" />}
-              color="success"
-              trend={liveOr('distance', {
-                value: 6.1,
-                direction: 'up',
-                label: t.liveMonitoring.vsLastMonth,
-              })}
-            />
-            <MetricCard
-              title={isAr ? 'إجمالي الوقود المستهلك' : 'Total Fuel Consumed'}
-              value={`${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr}`}
-              subtitle={
-                isAr
-                  ? 'إجمالي كمية الوقود المستهلكة خلال الفترة المحددة'
-                  : 'Total fuel volume consumed across selected period'
-              }
-              icon={<Flame className="h-6 w-6" />}
-              color="danger"
-              trend={liveOr('fuel', {
-                value: -1.8,
-                direction: 'down',
-                label: t.liveMonitoring.vsLastMonth,
-              })}
-            />
-            <MetricCard
-              title={isAr ? 'معدل الوقود (كم/لتر)' : 'Fuel Rate (km/L)'}
-              value={`${summaryMetrics.efficiencyKmPerL.toFixed(2)} ${t.common.kmPerL}`}
-              subtitle={t.fuelConsumption.fuelEfficiencySub}
-              icon={<Gauge className="h-6 w-6" />}
-              color="info"
-              trend={liveOr('kmPerL', {
-                value: 2.4,
-                direction: 'up',
-                label: t.fuelConsumption.efficiencyLabel,
-              })}
-            />
-            <MetricCard
-              title={isAr ? 'معدل الوقود (لتر/100كم)' : 'Fuel Rate (L/100km)'}
-              value={`${summaryMetrics.consumptionLPer100km.toFixed(2)} ${t.common.lPer100km}`}
-              subtitle={`${t.fuelConsumption.fuelConsumptionSubPrefix} (${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr} ${t.fuelConsumption.totalSuffix})`}
-              icon={<Fuel className="h-6 w-6" />}
-              color="warning"
-              trend={liveOr('lPer100', {
-                value: -1.8,
-                direction: 'down',
-                label: t.fuelConsumption.per100km,
-              })}
-            />
-            <MetricCard
-              title={isAr ? 'عدد عمليات التزود' : 'Refueling Count'}
-              value={`${formatNumber(summaryMetrics.refuelCount, 0)} ${summaryMetrics.refuelCount === 1 && lang !== 'ar' ? 'Event' : t.common.events}`}
-              subtitle={
-                isAr
-                  ? 'عمليات التزود التي رصدها حساس الوقود في الفترة المحددة'
-                  : 'Refuels detected by the fuel sensor in the selected period'
-              }
-              icon={<Droplets className="h-6 w-6" />}
-              color="navy"
-              trend={liveOr('refuelCount', {
-                value: 3.1,
-                direction: 'up',
-                label: isAr ? 'التزود' : 'refuels',
-              })}
-            />
-            <MetricCard
-              title={isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled'}
-              value={`${formatNumber(summaryMetrics.totalRefueledLiters, 1)} ${t.common.ltr}`}
-              subtitle={
-                summaryMetrics.refuelCount > 0
-                  ? isAr
-                    ? `المتوسط ${formatNumber(summaryMetrics.totalRefueledLiters / summaryMetrics.refuelCount, 1)} ${t.common.ltr} لكل عملية تزود`
-                    : `Avg ${formatNumber(summaryMetrics.totalRefueledLiters / summaryMetrics.refuelCount, 1)} ${t.common.ltr} per refuel`
-                  : isAr
-                    ? 'كمية الوقود المضافة في عمليات التزود التي رصدها الحساس'
-                    : 'Fuel added in the refuels detected by the sensor'
-              }
-              icon={<Fuel className="h-6 w-6" />}
-              color="success"
-              trend={liveOr('refueled', {
-                value: 2.9,
-                direction: 'up',
-                label: isAr ? 'الكمية' : 'volume',
-              })}
-            />
-          </section>
+          <div className="space-y-3">
+            {/* Dual-Tank Color Key for KPI Cards */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line/70 bg-white/80 px-4 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-ocean-strong">
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: MAJOR_TANK_COLOR }}
+                  />
+                  <span>{majorTankLabel}</span>
+                  <span className="font-normal text-ink-muted">
+                    — {t.liveMonitoring.majorTankSubtitle}
+                  </span>
+                </span>
+                <span className="hidden text-line sm:inline">|</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-800">
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: MINOR_TANK_COLOR }}
+                  />
+                  <span>{minorTankLabel}</span>
+                  <span className="font-normal text-ink-muted">
+                    — {t.liveMonitoring.minorTankSubtitle}
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            <section
+              aria-label={isAr ? 'مؤشرات ملخص استهلاك الوقود' : 'Fuel consumption summary metrics'}
+              className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            >
+              <MetricCard
+                title={t.fuelConsumption.operatingHours}
+                value={`${formatNumber(summaryMetrics.operatingHours)} ${t.common.hrs}`}
+                subtitle={t.fuelConsumption.operatingHoursSub}
+                icon={<Timer className="h-6 w-6" />}
+                color="primary"
+                primaryBadge={{ label: majorTankLabel, dotColor: MAJOR_TANK_COLOR }}
+                secondaryMetric={{
+                  label: minorTankLabel,
+                  dotColor: MINOR_TANK_COLOR,
+                  value: `${formatNumber(summaryMetrics.minor.operatingHours)} ${t.common.hrs}`,
+                }}
+                trend={liveOr('operatingHours', {
+                  value: 4.2,
+                  direction: 'up',
+                  label: t.fuelConsumption.utilization,
+                })}
+              />
+              <MetricCard
+                title={t.fuelConsumption.distanceTraveled}
+                value={`${formatNumber(summaryMetrics.distance)} ${t.common.km}`}
+                subtitle={t.fuelConsumption.distanceTraveledSub}
+                icon={<Route className="h-6 w-6" />}
+                color="success"
+                primaryBadge={{ label: majorTankLabel, dotColor: MAJOR_TANK_COLOR }}
+                secondaryMetric={{
+                  label: minorTankLabel,
+                  dotColor: MINOR_TANK_COLOR,
+                  value: `${formatNumber(summaryMetrics.minor.distance)} ${t.common.km}`,
+                }}
+                trend={liveOr('distance', {
+                  value: 6.1,
+                  direction: 'up',
+                  label: t.liveMonitoring.vsLastMonth,
+                })}
+              />
+              <MetricCard
+                title={isAr ? 'إجمالي الوقود المستهلك' : 'Total Fuel Consumed'}
+                value={`${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr}`}
+                subtitle={
+                  isAr
+                    ? 'إجمالي كمية الوقود المستهلكة خلال الفترة المحددة'
+                    : 'Total fuel volume consumed across selected period'
+                }
+                icon={<Flame className="h-6 w-6" />}
+                color="danger"
+                primaryBadge={{ label: majorTankLabel, dotColor: MAJOR_TANK_COLOR }}
+                secondaryMetric={{
+                  label: minorTankLabel,
+                  dotColor: MINOR_TANK_COLOR,
+                  value: `${formatNumber(summaryMetrics.minor.fuel, 1)} ${t.common.ltr}`,
+                }}
+                trend={liveOr('fuel', {
+                  value: -1.8,
+                  direction: 'down',
+                  label: t.liveMonitoring.vsLastMonth,
+                })}
+              />
+              <MetricCard
+                title={isAr ? 'معدل الوقود (كم/لتر)' : 'Fuel Rate (km/L)'}
+                value={`${summaryMetrics.efficiencyKmPerL.toFixed(2)} ${t.common.kmPerL}`}
+                subtitle={t.fuelConsumption.fuelEfficiencySub}
+                icon={<Gauge className="h-6 w-6" />}
+                color="info"
+                primaryBadge={{ label: majorTankLabel, dotColor: MAJOR_TANK_COLOR }}
+                secondaryMetric={{
+                  label: minorTankLabel,
+                  dotColor: MINOR_TANK_COLOR,
+                  value: `${summaryMetrics.minor.efficiencyKmPerL.toFixed(2)} ${t.common.kmPerL}`,
+                }}
+                trend={liveOr('kmPerL', {
+                  value: 2.4,
+                  direction: 'up',
+                  label: t.fuelConsumption.efficiencyLabel,
+                })}
+              />
+              <MetricCard
+                title={isAr ? 'معدل الوقود (لتر/100كم)' : 'Fuel Rate (L/100km)'}
+                value={`${summaryMetrics.consumptionLPer100km.toFixed(2)} ${t.common.lPer100km}`}
+                subtitle={`${t.fuelConsumption.fuelConsumptionSubPrefix} (${formatNumber(summaryMetrics.fuel, 1)} ${t.common.ltr} ${t.fuelConsumption.totalSuffix})`}
+                icon={<Fuel className="h-6 w-6" />}
+                color="warning"
+                primaryBadge={{ label: majorTankLabel, dotColor: MAJOR_TANK_COLOR }}
+                secondaryMetric={{
+                  label: minorTankLabel,
+                  dotColor: MINOR_TANK_COLOR,
+                  value: `${summaryMetrics.minor.consumptionLPer100km.toFixed(2)} ${t.common.lPer100km}`,
+                }}
+                trend={liveOr('lPer100', {
+                  value: -1.8,
+                  direction: 'down',
+                  label: t.fuelConsumption.per100km,
+                })}
+              />
+              <MetricCard
+                title={isAr ? 'عدد عمليات التزود' : 'Refueling Count'}
+                value={`${formatNumber(summaryMetrics.refuelCount, 0)} ${summaryMetrics.refuelCount === 1 && lang !== 'ar' ? 'Event' : t.common.events}`}
+                subtitle={
+                  isAr
+                    ? 'عمليات التزود التي رصدها حساس الوقود في الفترة المحددة'
+                    : 'Refuels detected by the fuel sensor in the selected period'
+                }
+                icon={<Droplets className="h-6 w-6" />}
+                color="navy"
+                primaryBadge={{ label: majorTankLabel, dotColor: MAJOR_TANK_COLOR }}
+                secondaryMetric={{
+                  label: minorTankLabel,
+                  dotColor: MINOR_TANK_COLOR,
+                  value: `${formatNumber(summaryMetrics.minor.refuelCount, 0)} ${summaryMetrics.minor.refuelCount === 1 && lang !== 'ar' ? 'Event' : t.common.events}`,
+                }}
+                trend={liveOr('refuelCount', {
+                  value: 3.1,
+                  direction: 'up',
+                  label: isAr ? 'التزود' : 'refuels',
+                })}
+              />
+              <MetricCard
+                title={isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled'}
+                value={`${formatNumber(summaryMetrics.totalRefueledLiters, 1)} ${t.common.ltr}`}
+                subtitle={
+                  summaryMetrics.refuelCount > 0
+                    ? isAr
+                      ? `المتوسط ${formatNumber(summaryMetrics.totalRefueledLiters / summaryMetrics.refuelCount, 1)} ${t.common.ltr} لكل عملية تزود`
+                      : `Avg ${formatNumber(summaryMetrics.totalRefueledLiters / summaryMetrics.refuelCount, 1)} ${t.common.ltr} per refuel`
+                    : isAr
+                      ? 'كمية الوقود المضافة في عمليات التزود التي رصدها الحساس'
+                      : 'Fuel added in the refuels detected by the sensor'
+                }
+                icon={<Fuel className="h-6 w-6" />}
+                color="success"
+                primaryBadge={{ label: majorTankLabel, dotColor: MAJOR_TANK_COLOR }}
+                secondaryMetric={{
+                  label: minorTankLabel,
+                  dotColor: MINOR_TANK_COLOR,
+                  value: `${formatNumber(summaryMetrics.minor.totalRefueledLiters, 1)} ${t.common.ltr}`,
+                }}
+                trend={liveOr('refueled', {
+                  value: 2.9,
+                  direction: 'up',
+                  label: isAr ? 'الكمية' : 'volume',
+                })}
+              />
+            </section>
+          </div>
         )}
       </div>
 
@@ -1646,7 +2177,7 @@ export function MovingFuelView() {
           exporting={exportingCharts}
           exportedFormat={exportedChartsFormat}
           exportDisabled={
-            chartsLoading || !chartData || chartTrendSeries.operatingHours.length === 0
+            chartsLoading || !chartData || chartTrendSeries.major.operatingHours.length === 0
           }
           exportLabel={t.common.exportReport}
         />
@@ -1670,8 +2201,12 @@ export function MovingFuelView() {
             <AreaChart
               title={t.fuelConsumption.operatingHours}
               subtitle={chartScopeSubtitle}
-              data={chartTrendSeries.operatingHours}
-              color="#2A7EBD"
+              data={chartTrendSeries.major.operatingHours}
+              color={MAJOR_TANK_COLOR}
+              seriesLabel={majorTankLabel}
+              secondaryData={chartTrendSeries.minor.operatingHours}
+              secondaryColor={MINOR_TANK_COLOR}
+              secondaryLabel={minorTankLabel}
               valueType="hours"
               showTimeframeToggle={false}
               loading={chartsLoading}
@@ -1679,8 +2214,12 @@ export function MovingFuelView() {
             <AreaChart
               title={t.fuelConsumption.distanceTraveled}
               subtitle={chartScopeSubtitle}
-              data={chartTrendSeries.distanceTraveled}
-              color="#48B0B8"
+              data={chartTrendSeries.major.distanceTraveled}
+              color={MAJOR_TANK_COLOR}
+              seriesLabel={majorTankLabel}
+              secondaryData={chartTrendSeries.minor.distanceTraveled}
+              secondaryColor={MINOR_TANK_COLOR}
+              secondaryLabel={minorTankLabel}
               valueType="km"
               showTimeframeToggle={false}
               loading={chartsLoading}
@@ -1688,8 +2227,12 @@ export function MovingFuelView() {
             <AreaChart
               title={isAr ? 'إجمالي الوقود المستهلك' : 'Total Fuel Consumed'}
               subtitle={chartScopeSubtitle}
-              data={chartTrendSeries.totalFuelConsumed}
-              color="#C2413A"
+              data={chartTrendSeries.major.totalFuelConsumed}
+              color={MAJOR_TANK_COLOR}
+              seriesLabel={majorTankLabel}
+              secondaryData={chartTrendSeries.minor.totalFuelConsumed}
+              secondaryColor={MINOR_TANK_COLOR}
+              secondaryLabel={minorTankLabel}
               valueType="liters"
               showTimeframeToggle={false}
               loading={chartsLoading}
@@ -1698,8 +2241,12 @@ export function MovingFuelView() {
             <AreaChart
               title={isAr ? 'معدل الوقود (كم/لتر)' : 'Fuel Rate (km/L)'}
               subtitle={chartScopeSubtitle}
-              data={chartTrendSeries.fuelRateKmPerL}
-              color="#329BCF"
+              data={chartTrendSeries.major.fuelRateKmPerL}
+              color={MAJOR_TANK_COLOR}
+              seriesLabel={majorTankLabel}
+              secondaryData={chartTrendSeries.minor.fuelRateKmPerL}
+              secondaryColor={MINOR_TANK_COLOR}
+              secondaryLabel={minorTankLabel}
               valueType="kmPerL"
               showTimeframeToggle={false}
               loading={chartsLoading}
@@ -1707,8 +2254,12 @@ export function MovingFuelView() {
             <AreaChart
               title={isAr ? 'معدل الوقود (لتر/100كم)' : 'Fuel Rate (L/100km)'}
               subtitle={chartScopeSubtitle}
-              data={chartTrendSeries.fuelRateLPer100km}
-              color="#C98A1B"
+              data={chartTrendSeries.major.fuelRateLPer100km}
+              color={MAJOR_TANK_COLOR}
+              seriesLabel={majorTankLabel}
+              secondaryData={chartTrendSeries.minor.fuelRateLPer100km}
+              secondaryColor={MINOR_TANK_COLOR}
+              secondaryLabel={minorTankLabel}
               valueType="lPer100km"
               showTimeframeToggle={false}
               loading={chartsLoading}
@@ -1716,8 +2267,12 @@ export function MovingFuelView() {
             <AreaChart
               title={isAr ? 'عدد عمليات التزود' : 'Refueling Count'}
               subtitle={chartScopeSubtitle}
-              data={chartTrendSeries.refuelCount}
-              color="#283A88"
+              data={chartTrendSeries.major.refuelCount}
+              color={MAJOR_TANK_COLOR}
+              seriesLabel={majorTankLabel}
+              secondaryData={chartTrendSeries.minor.refuelCount}
+              secondaryColor={MINOR_TANK_COLOR}
+              secondaryLabel={minorTankLabel}
               valueType="count"
               showTimeframeToggle={false}
               loading={chartsLoading}
@@ -1725,8 +2280,12 @@ export function MovingFuelView() {
             <AreaChart
               title={isAr ? 'إجمالي الوقود المُزوَّد' : 'Total Refueled'}
               subtitle={chartScopeSubtitle}
-              data={chartTrendSeries.totalRefueledLiters}
-              color="#1E6A4C"
+              data={chartTrendSeries.major.totalRefueledLiters}
+              color={MAJOR_TANK_COLOR}
+              seriesLabel={majorTankLabel}
+              secondaryData={chartTrendSeries.minor.totalRefueledLiters}
+              secondaryColor={MINOR_TANK_COLOR}
+              secondaryLabel={minorTankLabel}
               valueType="liters"
               showTimeframeToggle={false}
               loading={chartsLoading}
@@ -1807,6 +2366,13 @@ export function MovingFuelView() {
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3">
+                <Select
+                  aria-label={t.liveMonitoring.tankColumn}
+                  value={tableTankFilter}
+                  onChange={(e) => setTableTankFilter(e.target.value as 'all' | TankKind)}
+                  options={tankFilterOptions}
+                  wrapperClassName="w-full sm:w-40"
+                />
                 <Badge variant="success" dot>
                   {t.fuelConsumption.top3Highlighted}
                 </Badge>
@@ -1831,7 +2397,11 @@ export function MovingFuelView() {
                     data={paginatedTableRows}
                     rowKey={(row) => row.rowId}
                     rowClassName={(row) =>
-                      row.isTopPerformer ? 'bg-success-light/35 hover:bg-success-light/55' : ''
+                      row.isTopPerformer
+                        ? 'bg-success-light/35 hover:bg-success-light/55'
+                        : row.tankType === 'minor'
+                          ? 'bg-amber-50/35 hover:bg-amber-50/65'
+                          : ''
                     }
                     caption={`${t.fuelConsumption.tableTitle} — ${tablePeriodDisplayLabel}`}
                     emptyMessage={t.fuelConsumption.emptyMessage}
