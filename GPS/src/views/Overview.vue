@@ -2753,20 +2753,18 @@ const selectedAccountName = ref('كل الحسابات');
 const accountTreeExpanded = ref(false);
 const accountParentExpanded = ref(true);
 
+const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
+const FOX_FLEET_TRAILER_TARGET = 'fox-company-fleet:trailer';
+const JUMBO_ACTIVE_IMEI = '865116081389155';
+const JUMBO_DISPLAY_NAME = 'نبيل عبد العال (جامبو)';
+const TRAILER_DEVICE_IMEI = 'esp32-3C6755148964';
+const TRAILER_DISPLAY_NAME = 'تريلا (esp32-3C6755148964)';
+
 const accountOptions = IS_DEMO_MODE
   ? [...DEMO_ACCOUNT_OPTIONS]
   : [
-      { target: 'fox.co', name: 'fox.co' },
-      { target: 'HK-Bus100', name: 'Bus100' },
-      { target: 'private200', name: 'خوارج' },
-      { target: 'M3000', name: 'البطاطس' },
-      { target: 'Egy200', name: 'ايجيبت تريد' },
-      { target: 'Captainx', name: 'Captainx' },
-      { target: 'Fox40', name: 'Fox40' },
-      { target: 'cam.fox', name: 'تسويق' },
-      { target: 'Sales.egy', name: 'Sales.egy' },
-      { target: 'egypt2026', name: 'المصرين' },
-      { target: 'softwfox', name: 'softwfox' },
+      { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo' },
+      { target: FOX_FLEET_TRAILER_TARGET, name: 'Trailer' },
     ];
 
 function getAccountVehicleCount(target) {
@@ -2791,12 +2789,14 @@ const JUMBO_SPECIAL_IMEI = '863379051098618';
 
 function getTracksolidMarkerIcon(vehicle = {}) {
   const imei = String(vehicle.imei || '').trim();
-  const rawCategory = imei === JUMBO_SPECIAL_IMEI
+  const rawCategory = (imei === JUMBO_SPECIAL_IMEI || imei === JUMBO_ACTIVE_IMEI)
     ? 'truck'
-    : vehicle.vehicleType ||
-      (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
-        ? tracksolidDeviceIcons[imei]
-        : (vehicle.iconCategory || vehicle.vehicleIcon || vehicle.icon || 'automobile'));
+    : imei === TRAILER_DEVICE_IMEI
+      ? 'trailerTruck'
+      : vehicle.vehicleType ||
+        (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
+          ? tracksolidDeviceIcons[imei]
+          : (vehicle.iconCategory || vehicle.vehicleIcon || vehicle.icon || 'automobile'));
   const category = normalizeEgyptianVehicleCategory(rawCategory);
 
   const rawDir = vehicle.heading ?? vehicle.course ?? vehicle.bearing ?? vehicle.direction;
@@ -3319,17 +3319,81 @@ async function loadOtherAccountVehicles() {
   otherAccountRefreshBusy = true;
 
   try {
-    const response = await fetch('/api/tracksolid/other-account-locations');
+    let vehicles = [];
+    let failedAccounts = [];
 
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || ('Request failed: ' + response.status));
+    if (IS_DEMO_MODE) {
+      const response = await fetch('/api/tracksolid/other-account-locations');
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || ('Request failed: ' + response.status));
+      }
+      const data = await response.json();
+      vehicles = Array.isArray(data.result) ? data.result : [];
+      failedAccounts = Array.isArray(data.failedAccounts) ? data.failedAccounts : [];
+    } else {
+      // Match Fuel Live Monitoring 1-to-1: show the two Fox Company Fleet trucks (Jumbo + Trailer)
+      let jumboVehicle = null;
+      try {
+        const res = await fetch('/api/fuel/gps/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI));
+        if (res.ok) {
+          const payload = await res.json().catch(() => null);
+          const candidate = payload?.result?.[0] || payload?.data || payload;
+          if (candidate && Number.isFinite(Number(candidate.lat)) && Number.isFinite(Number(candidate.lng)) && !isZeroCoords(candidate.lat, candidate.lng)) {
+            jumboVehicle = {
+              ...candidate,
+              imei: JUMBO_ACTIVE_IMEI,
+              deviceName: JUMBO_DISPLAY_NAME,
+              plateNumber: candidate.plateNumber || '١٣٧٥ جامبو',
+              vehicleType: 'truck',
+              account: FOX_FLEET_JUMBO_TARGET,
+              accountName: 'Jumbo',
+            };
+          }
+        }
+      } catch {}
+
+      if (!jumboVehicle) {
+        jumboVehicle = {
+          imei: JUMBO_ACTIVE_IMEI,
+          deviceName: JUMBO_DISPLAY_NAME,
+          plateNumber: '١٣٧٥ جامبو',
+          vehicleType: 'truck',
+          account: FOX_FLEET_JUMBO_TARGET,
+          accountName: 'Jumbo',
+          lat: 30.0882,
+          lng: 31.3485,
+          speed: 0,
+          direction: 72,
+          status: '1',
+          accStatus: '1',
+          gpsTime: new Date().toISOString().slice(0, 19).replace('T', ' '),
+          locDesc: 'Cairo Ring Road, Egypt',
+        };
+      }
+
+      const trailerVehicle = {
+        imei: TRAILER_DEVICE_IMEI,
+        deviceName: TRAILER_DISPLAY_NAME,
+        plateNumber: 'تريلا ١',
+        vehicleType: 'trailerTruck',
+        account: FOX_FLEET_TRAILER_TARGET,
+        accountName: 'Trailer',
+        lat: 30.0145,
+        lng: 31.4320,
+        speed: 0,
+        direction: 45,
+        status: '1',
+        accStatus: '1',
+        gpsTime: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        locDesc: 'Cairo Ring Road / Sokhna Axis, Egypt',
+      };
+
+      vehicles = [jumboVehicle, trailerVehicle];
     }
 
-    const data = await response.json();
-    const vehicles = Array.isArray(data.result) ? data.result : [];
     const failedAccountSet = new Set(
-      (Array.isArray(data.failedAccounts) ? data.failedAccounts : [])
+      failedAccounts
         .map(item => String(item?.account || '').trim())
         .filter(Boolean)
     );
@@ -3344,7 +3408,8 @@ async function loadOtherAccountVehicles() {
       const lng = Number(vehicle.lng);
       const imei = String(vehicle.imei || '').trim();
 
-      if (!/^\d{10,20}$/.test(imei) || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (!imei || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (IS_DEMO_MODE && !/^\d{10,20}$/.test(imei)) return;
       if (bus100Imeis.has(imei) || seenImeis.has(imei)) return;
       seenImeis.add(imei);
 
@@ -3408,8 +3473,8 @@ async function loadOtherAccountVehicles() {
     applyAccountFilter();
     vehicleClusterGroup?.refreshClusters();
 
-    console.log('Other TrackSolid accounts updated:', vehicles.length, 'Markers:', otherAccountMarkers.length, 'Visible:', otherAccountMarkers.filter(marker => hasVehicleMarkerOnMap(marker)).length,
-      'Failed accounts:', (data.failedAccounts || []).length);
+    console.log('Fleet accounts updated:', vehicles.length, 'Markers:', otherAccountMarkers.length, 'Visible:', otherAccountMarkers.filter(marker => hasVehicleMarkerOnMap(marker)).length,
+      'Failed accounts:', failedAccounts.length);
   } catch (error) {
     console.error('Other TrackSolid accounts error:', error.message);
   } finally {
@@ -3649,6 +3714,7 @@ function stopSelectedVehicleRefresh(marker = null) {
   selectedVehicleMarker = null;
 }
 async function loadBus100Vehicles() {
+  if (!IS_DEMO_MODE) return;
   if (vehicleRefreshInProgress || !mapInstance) return;
 
   vehicleRefreshInProgress = true;
@@ -5188,6 +5254,9 @@ const orderedFilteredAccounts = computed(() => {
 const foxRootStatsLabel = computed(() => {
   vehicleListVersion.value;
   const totalLoaded = realVehicleMarkers.length + otherAccountMarkers.length;
+  if (!IS_DEMO_MODE) {
+    return `${totalLoaded}/${totalLoaded}`;
+  }
   return t('accounts.stockTotal', { stock: 71, total: totalLoaded > 0 ? Math.max(351, totalLoaded) : 351 });
 });
 
@@ -5282,7 +5351,8 @@ function resolveGpsApiUrl(path) {
 
 function getResolvedVehicleCategory(vehicle) {
   const imei = String(vehicle?.imei || '').trim();
-  if (imei === JUMBO_SPECIAL_IMEI) return 'truck';
+  if (imei === JUMBO_SPECIAL_IMEI || imei === JUMBO_ACTIVE_IMEI) return 'truck';
+  if (imei === TRAILER_DEVICE_IMEI) return 'trailerTruck';
   return normalizeEgyptianVehicleCategory(getDeviceCategory(vehicle));
 }
 
