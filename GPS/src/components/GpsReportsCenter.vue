@@ -707,6 +707,10 @@ import {
   formatDurationCompact,
   formatUtcDateForTrackSolid,
 } from '../utils/gpsReportAnalytics.js';
+import { isDemoSession } from '../utils/demoMockData.js';
+
+const JUMBO_PROTRACK_IMEI = '865116081389155';
+const JUMBO_TRACKSOLID_IMEI = '863379051098618';
 
 const props = defineProps({
   isRtl: { type: Boolean, default: false },
@@ -951,6 +955,12 @@ async function loadTrackReport(forceRefresh = false) {
     trackError.value = props.isRtl ? 'يرجى اختيار مركبة صالحة.' : 'Please select a valid vehicle.';
     return;
   }
+  const liveMode = !isDemoSession();
+  if (liveMode && imei !== JUMBO_PROTRACK_IMEI && imei !== JUMBO_TRACKSOLID_IMEI) {
+    trackError.value = props.isRtl ? 'يرجى اختيار مركبة صالحة.' : 'Please select a valid vehicle.';
+    return;
+  }
+  const tracksolidImei = liveMode && imei === JUMBO_PROTRACK_IMEI ? JUMBO_TRACKSOLID_IMEI : imei;
 
   const startUtc = cairoLocalToUtcDate(startDate.value, '00:00:00');
   const endUtc = cairoLocalToUtcDate(endDate.value, '23:59:59');
@@ -970,7 +980,7 @@ async function loadTrackReport(forceRefresh = false) {
   const beginTime = formatUtcDateForTrackSolid(startUtc);
   const endTime = formatUtcDateForTrackSolid(endUtc);
 
-  const cacheKey = `${imei}|${beginTime}|${endTime}`;
+  const cacheKey = `${tracksolidImei}|${beginTime}|${endTime}`;
   if (!forceRefresh && trackCache.has(cacheKey)) {
     rawTrackPoints.value = trackCache.get(cacheKey);
     hasLoadedTrack.value = true;
@@ -980,7 +990,7 @@ async function loadTrackReport(forceRefresh = false) {
 
   trackLoading.value = true;
   try {
-    const qs = new URLSearchParams({ imei, beginTime, endTime });
+    const qs = new URLSearchParams({ imei: tracksolidImei, beginTime, endTime });
     const url = props.resolveApiUrl(`/api/tracksolid/device-track?${qs.toString()}`);
     const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
