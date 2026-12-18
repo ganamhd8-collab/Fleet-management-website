@@ -395,6 +395,7 @@
                     <select v-model="advFilterIcon">
                       <option value="all">{{ t('devices.allIconTypes') }}</option>
                       <option value="truck">{{ t('devices.icon.truck') }}</option>
+                      <option value="trailerTruck">{{ t('devices.icon.trailerTruck') }}</option>
                       <option value="bus">{{ t('devices.icon.bus') }}</option>
                       <option value="schoolBus">{{ t('devices.icon.schoolBus') }}</option>
                       <option value="automobile">{{ t('devices.icon.automobile') }}</option>
@@ -2692,13 +2693,9 @@ function focusVehicleByMarker(marker, { syncSidebar = true } = {}) {
   } else {
     loadOtherAccountVehicleAddress(marker);
   }
-  const position = marker.getLatLng();
   const targetZoom = Math.max(mapInstance.getZoom(), 16);
-  if (!mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
-  mapInstance.setView(position, targetZoom, { animate: true });
-  elevateSelectedVehicleMarker(marker);
   applyAccountFilter();
-  marker.openPopup();
+  focusClusteredMarker(marker, targetZoom);
 }
 
 function selectFleetVehicle(vehicle) {
@@ -2722,11 +2719,8 @@ function locateFleetVehicle(vehicle) {
     showToast(t('toast.noValidGps'));
     return;
   }
-  const position = marker.getLatLng();
-  if (!mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
-  mapInstance.setView(position, Math.max(mapInstance.getZoom(), 16), { animate: true });
-  elevateSelectedVehicleMarker(marker);
-  marker.openPopup();
+  const targetZoom = Math.max(mapInstance.getZoom(), 16);
+  focusClusteredMarker(marker, targetZoom);
 }
 
 function editFleetVehicleName(vehicle) {
@@ -2744,6 +2738,7 @@ let deviceQtyChartInstance = null;
 let deviceAnalysisInstance = null;
 let modelPieInstance = null;
 let mapInstance = null;
+let vehicleClusterGroup = null;
 const showRealVehicles = ref(false);
 let realVehicleMarkers = [];
 let vehicleRefreshTimer = null;
@@ -2902,18 +2897,94 @@ function createTruckIcon(vehicle = {}) {
     popupAnchor: [0, -Math.round(iconHeight / 2) - 2]
   });
 }
+function ensureVehicleClusterGroup() {
+  if (!mapInstance) return null;
+  if (!vehicleClusterGroup) {
+    vehicleClusterGroup = new MarkerClusterGroup({
+      maxClusterRadius: 54,
+      spiderfyOnMaxZoom: true,
+      spiderfyDistanceMultiplier: 1.35,
+      showCoverageOnHover: false,
+      zoomToBoundsOnClick: true,
+      disableClusteringAtZoom: 16,
+      animate: true,
+      animateAddingMarkers: false,
+      chunkedLoading: true,
+      iconCreateFunction(cluster) {
+        const count = cluster.getChildCount();
+        const tier = count >= 50 ? 'lg' : count >= 10 ? 'md' : 'sm';
+        const px = tier === 'lg' ? 48 : tier === 'md' ? 42 : 36;
+        return L.divIcon({
+          html: `<div class="ts-uber-cluster ts-uber-cluster--${tier}"><span>${count}</span></div>`,
+          className: 'ts-uber-cluster-icon',
+          iconSize: L.point(px, px),
+          iconAnchor: L.point(px / 2, px / 2),
+        });
+      },
+    });
+  }
+  if (!playbackActive.value && !mapInstance.hasLayer(vehicleClusterGroup)) {
+    mapInstance.addLayer(vehicleClusterGroup);
+  }
+  return vehicleClusterGroup;
+}
+
+function hasVehicleMarkerOnMap(marker) {
+  return Boolean(vehicleClusterGroup && vehicleClusterGroup.hasLayer(marker));
+}
+
+function addVehicleMarkerToMap(marker) {
+  const clusterGroup = ensureVehicleClusterGroup();
+  if (clusterGroup && !clusterGroup.hasLayer(marker)) {
+    clusterGroup.addLayer(marker);
+  }
+}
+
+function removeVehicleMarkerFromMap(marker) {
+  if (vehicleClusterGroup && vehicleClusterGroup.hasLayer(marker)) {
+    vehicleClusterGroup.removeLayer(marker);
+  }
+  if (mapInstance && mapInstance.hasLayer(marker)) {
+    mapInstance.removeLayer(marker);
+  }
+}
+
+function focusClusteredMarker(marker, targetZoom = 16) {
+  if (!marker || !mapInstance) return;
+  addVehicleMarkerToMap(marker);
+  const openFocused = () => {
+    if (mapInstance.getZoom() < targetZoom) {
+      mapInstance.setView(marker.getLatLng(), targetZoom, { animate: true });
+    }
+    elevateSelectedVehicleMarker(marker);
+    marker.openPopup();
+  };
+  if (vehicleClusterGroup && typeof vehicleClusterGroup.zoomToShowLayer === 'function') {
+    vehicleClusterGroup.zoomToShowLayer(marker, openFocused);
+  } else {
+    openFocused();
+  }
+}
+
 function applyAccountFilter() {
   if (!mapInstance) return;
   if (playbackActive.value) return;
+
+  const clusterGroup = ensureVehicleClusterGroup();
+  if (!clusterGroup) return;
+
+  const toAdd = [];
+  const toRemove = [];
 
   realVehicleMarkers.forEach(marker => {
     const accountVisible = selectedAccount.value === 'all' ||
       selectedAccount.value === 'HK-Bus100';
     const vehicleId = `${marker.options.vehicleAccount || 'HK-Bus100'}:${marker.options.vehicleImei || ''}`;
     const visible = accountVisible && !fleetHiddenVehicles.value.includes(vehicleId) && hasValidGpsFix(marker);
+    const onMap = clusterGroup.hasLayer(marker);
 
-    if (visible && !mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
-    if (!visible && mapInstance.hasLayer(marker)) mapInstance.removeLayer(marker);
+    if (visible && !onMap) toAdd.push(marker);
+    if (!visible && onMap) toRemove.push(marker);
   });
 
   otherAccountMarkers.forEach(marker => {
@@ -2921,10 +2992,14 @@ function applyAccountFilter() {
       marker.options.vehicleAccount === selectedAccount.value;
     const vehicleId = `${marker.options.vehicleAccount || 'HK-Bus100'}:${marker.options.vehicleImei || marker.options.vehicleKey || ''}`;
     const visible = accountVisible && !fleetHiddenVehicles.value.includes(vehicleId) && hasValidGpsFix(marker);
+    const onMap = clusterGroup.hasLayer(marker);
 
-    if (visible && !mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
-    if (!visible && mapInstance.hasLayer(marker)) mapInstance.removeLayer(marker);
+    if (visible && !onMap) toAdd.push(marker);
+    if (!visible && onMap) toRemove.push(marker);
   });
+
+  if (toRemove.length) clusterGroup.removeLayers(toRemove);
+  if (toAdd.length) clusterGroup.addLayers(toAdd);
 }
 
 async function selectAccount(target) {
@@ -3232,9 +3307,7 @@ function clearOtherAccountMarkers() {
   stopOtherAccountVehicleRefresh();
 
   otherAccountMarkers.forEach(marker => {
-    if (mapInstance && mapInstance.hasLayer(marker)) {
-      mapInstance.removeLayer(marker);
-    }
+    removeVehicleMarkerFromMap(marker);
   });
 
   otherAccountMarkers = [];
@@ -3297,7 +3370,7 @@ async function loadOtherAccountVehicles() {
           vehicleData: vehicle,
         }).bindPopup(buildOtherAccountPopup(vehicle));
         if (!isZeroCoords(lat, lng)) {
-          marker.addTo(mapInstance);
+          addVehicleMarkerToMap(marker);
         }
 
         marker.on('click', () => {
@@ -3326,17 +3399,16 @@ async function loadOtherAccountVehicles() {
         if (otherAccountSelectedVehicleMarker === marker) {
           stopOtherAccountVehicleRefresh(marker);
         }
-        if (mapInstance && mapInstance.hasLayer(marker)) {
-          mapInstance.removeLayer(marker);
-        }
+        removeVehicleMarkerFromMap(marker);
         return false;
       }
       return true;
     });
 
     applyAccountFilter();
+    vehicleClusterGroup?.refreshClusters();
 
-    console.log('Other TrackSolid accounts updated:', vehicles.length, 'Markers:', otherAccountMarkers.length, 'Visible:', otherAccountMarkers.filter(marker => mapInstance.hasLayer(marker)).length,
+    console.log('Other TrackSolid accounts updated:', vehicles.length, 'Markers:', otherAccountMarkers.length, 'Visible:', otherAccountMarkers.filter(marker => hasVehicleMarkerOnMap(marker)).length,
       'Failed accounts:', (data.failedAccounts || []).length);
   } catch (error) {
     console.error('Other TrackSolid accounts error:', error.message);
@@ -3658,7 +3730,7 @@ if (marker) {
   })
     .bindPopup(popupContent);
   if (!isZeroCoords(lat, lng)) {
-    marker.addTo(mapInstance);
+    addVehicleMarkerToMap(marker);
   }
 marker.on('click', () => {
   focusVehicleByMarker(marker);
@@ -3681,7 +3753,7 @@ marker.on('popupopen', () => {
 
     realVehicleMarkers = realVehicleMarkers.filter((marker) => {
       if (!currentVehicles.has(marker.options.vehicleImei)) {
-        mapInstance.removeLayer(marker);
+        removeVehicleMarkerFromMap(marker);
         return false;
       }
 
@@ -3689,6 +3761,7 @@ marker.on('popupopen', () => {
     });
 
     applyAccountFilter();
+    vehicleClusterGroup?.refreshClusters();
     console.log(`Bus100 vehicles updated: ${vehicles.length}`);
   } catch (error) {
     console.error('Bus100 vehicles error:', error.message);
@@ -3711,9 +3784,7 @@ async function toggleRealVehicles() {
         marker.closePopup();
       }
 
-      if (mapInstance) {
-        mapInstance.removeLayer(marker);
-      }
+      removeVehicleMarkerFromMap(marker);
     });
 
     realVehicleMarkers = [];
@@ -5184,6 +5255,7 @@ const tsCategoryToIconfont = {
   automobile: 'icon-device-car',
   bus: 'icon-device-bus',
   truck: 'icon-device-truck',
+  trailerTruck: 'icon-device-truck',
   schoolBus: 'icon-device-schoolbuss',
   pickup: 'icon-device-pickups',
   tricycle: 'icon-device-tricycles',
@@ -5931,8 +6003,10 @@ function hideLiveMarkersForPlayback() {
   if (!mapInstance) return;
   [...realVehicleMarkers, ...otherAccountMarkers].forEach(m => {
     if (m.isPopupOpen?.()) m.closePopup();
-    if (mapInstance.hasLayer(m)) mapInstance.removeLayer(m);
   });
+  if (vehicleClusterGroup && mapInstance.hasLayer(vehicleClusterGroup)) {
+    mapInstance.removeLayer(vehicleClusterGroup);
+  }
 }
 
 function rebuildPlaybackLayers(zoomToRoute = true) {
@@ -7735,6 +7809,42 @@ function exportCustomerVehiclesCsv() {
   background: transparent;
   border: 0;
 }
+:deep(.ts-uber-cluster-icon) {
+  background: transparent;
+  border: 0;
+}
+:deep(.ts-uber-cluster) {
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  background: #0f172a;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.36), 0 0 0 4px rgba(15, 23, 42, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+:deep(.ts-uber-cluster:hover) {
+  transform: scale(1.08);
+  background: #1e293b;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.44), 0 0 0 6px rgba(37, 99, 235, 0.22);
+}
+:deep(.ts-uber-cluster--md) {
+  background: #172554;
+  font-size: 14px;
+  box-shadow: 0 4px 14px rgba(23, 37, 84, 0.4), 0 0 0 5px rgba(37, 99, 235, 0.22);
+}
+:deep(.ts-uber-cluster--lg) {
+  background: #0f172a;
+  font-size: 15px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.48), 0 0 0 6px rgba(245, 158, 11, 0.28);
+}
 :deep(.ts-truck-zoom-wrap) {
   display: flex;
   align-items: center;
@@ -8574,11 +8684,13 @@ function exportCustomerVehiclesCsv() {
   width: 38px;
   height: 34px;
 }
-.ts-sidebar-egyptian-icon :deep(svg) {
+.ts-sidebar-egyptian-icon :deep(svg),
+.ts-sidebar-egyptian-icon :deep(img) {
   max-width: 38px;
   max-height: 34px;
   width: auto;
   height: auto;
+  object-fit: contain;
   display: block;
   filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.16));
 }

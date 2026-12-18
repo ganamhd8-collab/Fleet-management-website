@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300">
+  <defs>
+    <linearGradient id="whiteBodySide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.72" stop-color="#F1F5F9"/>
+      <stop offset="1" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="boxSide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.80" stop-color="#F4F7FB"/>
+      <stop offset="1" stop-color="#DCE4EE"/>
+    </linearGradient>
+    <linearGradient id="truckSideGlass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#283C5C"/>
+      <stop offset="0.55" stop-color="#14213D"/>
+      <stop offset="1" stop-color="#0D1629"/>
+    </linearGradient>
+    <linearGradient id="truckRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F1F5F9"/>
+      <stop offset="1" stop-color="#94A3B8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Ground Contact Shadow -->
+  <ellipse cx="322" cy="268" rx="276" ry="13" fill="#14213D" opacity="0.14"/>
+
+  <!-- Chassis Frame & Fuel Tank -->
+  <rect x="82" y="206" width="496" height="20" rx="5" fill="#14213D"/>
+  <rect x="260" y="206" width="76" height="24" rx="5" fill="#334155" stroke="#14213D" stroke-width="2"/>
+
+  <!-- Rigid White Cargo Box (Right Side) -->
+  <rect x="218" y="42" width="374" height="168" rx="8" fill="url(#boxSide)" stroke="#CBD5E1" stroke-width="1.8"/>
+
+  <!-- Vertical Cargo Box Seam Ribs -->
+  <g stroke="#DCE4EE" stroke-width="1.5">
+    <line x1="278" y1="46" x2="278" y2="206"/>
+    <line x1="338" y1="46" x2="338" y2="206"/>
+    <line x1="398" y1="46" x2="398" y2="206"/>
+    <line x1="458" y1="46" x2="458" y2="206"/>
+    <line x1="518" y1="46" x2="518" y2="206"/>
+  </g>
+
+  <!-- Brand Fleet Accent Stripe on Box -->
+  <rect x="220" y="176" width="370" height="8" fill="#2A7EBD"/>
+  <rect x="220" y="184" width="370" height="3.5" fill="#65C2C8"/>
+
+  <!-- Forward-Control White Cab (Left Side, Facing Left) -->
+  <path d="M56 154 L70 92 C74 78 84 72 100 72 L198 72 C204 72 208 76 208 82 L208 214 L182 214 C176 180 156 164 128 164 C100 164 80 180 74 214 L56 214 C50 214 48 208 48 200 L48 168 C48 162 52 158 56 154 Z" fill="url(#whiteBodySide)" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Roof Wind Deflector -->
+  <path d="M104 72 L208 48 L208 72 Z" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+
+  <!-- Cab Side Window & Windshield Edge -->
+  <path d="M72 138 L82 92 C85 84 91 82 99 82 L182 82 C186 82 188 85 188 89 L188 138 Z" fill="url(#truckSideGlass)"/>
+  <path d="M94 84 L118 84 L96 136 L76 136 Z" fill="#65C2C8" opacity="0.22"/>
+
+  <!-- Cab Mirror, Grille, Headlight & Bumper -->
+  <rect x="64" y="96" width="12" height="24" rx="3" fill="#14213D"/>
+  <rect x="52" y="156" width="22" height="12" rx="3" fill="#E8F3FC" stroke="#CBD5E1"/>
+  <rect x="54" y="160" width="16" height="3" rx="1.5" fill="#65C2C8"/>
+  <rect x="44" y="182" width="38" height="26" rx="5" fill="#14213D"/>
+  <rect x="160" y="150" width="18" height="5" rx="2.5" fill="#14213D"/>
+
+  <!-- Rear Bumper & Taillight -->
+  <rect x="576" y="198" width="22" height="14" rx="3" fill="#14213D"/>
+  <rect x="582" y="180" width="10" height="16" rx="2" fill="#C2413A"/>
+
+  <!-- Front Wheel (Left) -->
+  <g transform="translate(128, 222)">
+    <circle cx="0" cy="0" r="42" fill="#14213D"/>
+    <circle cx="0" cy="0" r="32" fill="#24344D"/>
+    <circle cx="0" cy="0" r="21" fill="url(#truckRim)"/>
+    <circle cx="0" cy="0" r="9" fill="#14213D"/>
+    <circle cx="0" cy="0" r="3.5" fill="#65C2C8"/>
+  </g>
+
+  <!-- Rear Wheel (Right) -->
+  <g transform="translate(468, 222)">
+    <circle cx="0" cy="0" r="42" fill="#14213D"/>
+    <circle cx="0" cy="0" r="32" fill="#24344D"/>
+    <circle cx="0" cy="0" r="21" fill="url(#truckRim)"/>
+    <circle cx="0" cy="0" r="9" fill="#14213D"/>
+    <circle cx="0" cy="0" r="3.5" fill="#65C2C8"/>
+  </g>
+</svg>

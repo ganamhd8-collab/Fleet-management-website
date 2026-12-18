@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 460" width="240" height="460">
+  <defs>
+    <linearGradient id="policeWhite" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#CBD5E1"/>
+      <stop offset="0.18" stop-color="#F8FAFC"/>
+      <stop offset="0.50" stop-color="#FFFFFF"/>
+      <stop offset="0.82" stop-color="#F8FAFC"/>
+      <stop offset="1" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="policeGlass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#283C5C"/>
+      <stop offset="1" stop-color="#0D1629"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Side Mirrors -->
+  <path d="M36 146 L16 152 C12 154 12 160 16 162 L36 162 Z" fill="#14213D"/>
+  <path d="M204 146 L224 152 C228 154 228 160 224 162 L204 162 Z" fill="#14213D"/>
+
+  <!-- Patrol Sedan Body (White + Navy Livery) -->
+  <path d="M44 68 C44 34 74 20 120 20 C166 20 196 34 196 68 L200 388 C200 422 174 440 120 440 C66 440 40 422 40 388 Z" fill="url(#policeWhite)" stroke="#94A3B8" stroke-width="1.5"/>
+
+  <!-- Navy Police Hood & Trunk Accents -->
+  <path d="M56 38 C78 28 162 28 184 38 L188 128 L52 128 Z" fill="#14213D"/>
+  <rect x="66" y="42" width="108" height="6" rx="3" fill="#2A7EBD"/>
+  <path d="M56 364 L184 364 L182 418 C164 430 76 430 58 418 Z" fill="#14213D"/>
+
+  <!-- Headlights -->
+  <path d="M52 44 C60 32 76 28 88 30 L80 46 C68 46 58 50 52 54 Z" fill="#E8F3FC"/>
+  <path d="M188 44 C180 32 164 28 152 30 L160 46 C172 46 182 50 188 54 Z" fill="#E8F3FC"/>
+
+  <!-- Front Windshield -->
+  <path d="M54 142 C78 130 162 130 186 142 L174 196 C152 190 88 190 66 196 Z" fill="url(#policeGlass)"/>
+
+  <!-- White Roof Panel -->
+  <rect x="64" y="196" width="112" height="106" rx="16" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+
+  <!-- Dual Red / Blue Patrol LED Lightbar -->
+  <rect x="70" y="218" width="100" height="20" rx="6" fill="#14213D"/>
+  <rect x="74" y="222" width="40" height="12" rx="4" fill="#C2413A"/>
+  <rect x="126" y="222" width="40" height="12" rx="4" fill="#2A7EBD"/>
+  <rect x="116" y="222" width="8" height="12" rx="2" fill="#E8F3FC"/>
+
+  <!-- Side Windows & Rear Windshield -->
+  <path d="M48 156 L62 198 L62 298 L48 332 Z" fill="#14213D"/>
+  <path d="M192 156 L178 198 L178 298 L192 332 Z" fill="#14213D"/>
+  <path d="M66 302 C88 308 152 308 174 302 L184 358 C160 368 80 368 56 358 Z" fill="url(#policeGlass)"/>
+
+  <!-- Rear Taillights -->
+  <path d="M52 414 L82 422 L78 432 L54 426 Z" fill="#C2413A"/>
+  <path d="M188 414 L158 422 L162 432 L186 426 Z" fill="#C2413A"/>
+</svg>

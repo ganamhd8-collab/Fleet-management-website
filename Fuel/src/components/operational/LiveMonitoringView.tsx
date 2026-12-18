@@ -490,10 +490,14 @@ export function LiveMonitoringView() {
       });
 
       const configuredTankCount = kpiData.tankCountByVehicle.get(selectedVehicleNo);
+      const isTrailerDualTankDevice = selectedVehicleNo
+        .toLowerCase()
+        .includes('esp32-3c6755148964');
       const hasMinorTank =
-        typeof matched?.hasMinorTank === 'boolean'
+        isTrailerDualTankDevice ||
+        (typeof matched?.hasMinorTank === 'boolean'
           ? matched.hasMinorTank
-          : Boolean(matched?.minorTank) || configuredTankCount === 'multi';
+          : Boolean(matched?.minorTank) || configuredTankCount === 'multi');
       const m = matched?.minorTank;
 
       const minorConsumptionLiters = m

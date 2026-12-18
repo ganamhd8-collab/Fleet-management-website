@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300">
+  <defs>
+    <linearGradient id="blackSedanSide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#334155"/>
+      <stop offset="0.45" stop-color="#1E293B"/>
+      <stop offset="1" stop-color="#0B1220"/>
+    </linearGradient>
+    <linearGradient id="sedanSideGlass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#334B73"/>
+      <stop offset="1" stop-color="#0D1629"/>
+    </linearGradient>
+    <linearGradient id="sedanRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F8FAFC"/>
+      <stop offset="1" stop-color="#94A3B8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Ground Shadow -->
+  <ellipse cx="322" cy="264" rx="258" ry="12" fill="#14213D" opacity="0.16"/>
+
+  <!-- Egyptian Black Sedan Profile (Facing Left) -->
+  <path d="M62 192 C62 164 80 150 116 144 L196 136 L256 88 C272 78 294 74 334 74 L402 74 C430 74 452 84 476 106 L516 138 L564 146 C578 150 584 162 584 182 L584 214 C584 222 576 226 566 226 L518 226 C512 192 490 174 462 174 C434 174 412 192 406 226 L220 226 C214 192 192 174 164 174 C136 174 114 192 108 226 L76 226 C66 226 62 220 62 210 Z" fill="url(#blackSedanSide)" stroke="#475569" stroke-width="1.4"/>
+
+  <!-- Chrome Shoulder Line -->
+  <path d="M124 152 L552 150" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Side Windows -->
+  <path d="M214 138 L266 94 C276 88 290 86 312 86 L400 86 C420 86 436 94 462 118 L484 138 Z" fill="url(#sedanSideGlass)"/>
+  <line x1="342" y1="86" x2="342" y2="138" stroke="#1E293B" stroke-width="6"/>
+  <path d="M276 90 L300 90 L264 136 L242 136 Z" fill="#65C2C8" opacity="0.22"/>
+
+  <!-- Door Handles & Side Mirror -->
+  <rect x="316" y="152" width="18" height="4.5" rx="2" fill="#94A3B8"/>
+  <rect x="424" y="152" width="18" height="4.5" rx="2" fill="#94A3B8"/>
+  <rect x="208" y="124" width="18" height="12" rx="4" fill="#334155"/>
+
+  <!-- Headlight & Taillight -->
+  <path d="M66 164 L96 158 C100 158 100 166 94 172 L66 176 Z" fill="#E8F3FC"/>
+  <path d="M558 154 L582 160 L582 176 L554 172 Z" fill="#C2413A"/>
+
+  <!-- Front Wheel -->
+  <g transform="translate(164, 224)">
+    <circle cx="0" cy="0" r="38" fill="#0B1220"/>
+    <circle cx="0" cy="0" r="28" fill="#1E293B"/>
+    <circle cx="0" cy="0" r="20" fill="url(#sedanRim)"/>
+    <circle cx="0" cy="0" r="7" fill="#14213D"/>
+    <circle cx="0" cy="0" r="3" fill="#65C2C8"/>
+  </g>
+
+  <!-- Rear Wheel -->
+  <g transform="translate(462, 224)">
+    <circle cx="0" cy="0" r="38" fill="#0B1220"/>
+    <circle cx="0" cy="0" r="28" fill="#1E293B"/>
+    <circle cx="0" cy="0" r="20" fill="url(#sedanRim)"/>
+    <circle cx="0" cy="0" r="7" fill="#14213D"/>
+    <circle cx="0" cy="0" r="3" fill="#65C2C8"/>
+  </g>
+</svg>

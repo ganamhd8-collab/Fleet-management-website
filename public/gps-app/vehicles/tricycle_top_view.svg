@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 340" width="220" height="340">
+  <defs>
+    <linearGradient id="tukCanopy" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0F172A"/>
+      <stop offset="0.30" stop-color="#1E293B"/>
+      <stop offset="0.50" stop-color="#334155"/>
+      <stop offset="0.70" stop-color="#1E293B"/>
+      <stop offset="1" stop-color="#0F172A"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Single Front Wheel (Top Center) -->
+  <rect x="98" y="20" width="24" height="44" rx="10" fill="#14213D"/>
+  <!-- Dual Rear Wheels -->
+  <rect x="26" y="246" width="16" height="48" rx="6" fill="#14213D"/>
+  <rect x="178" y="246" width="16" height="48" rx="6" fill="#14213D"/>
+
+  <!-- Front Tapered Nose & Fender -->
+  <path d="M84 48 C96 34 124 34 136 48 L174 114 L46 114 Z" fill="#14213D"/>
+  <!-- Front Trim Accent (Classic Egyptian Tuk-Tuk Gold/Ocean) -->
+  <path d="M92 54 C102 44 118 44 128 54 L144 82 L76 82 Z" fill="#F5B82E"/>
+  <!-- Single Center Headlight -->
+  <ellipse cx="110" cy="48" rx="14" ry="8" fill="#E8F3FC"/>
+
+  <!-- Front Windshield -->
+  <path d="M62 104 C82 94 138 94 158 104 L152 134 C132 128 88 128 68 134 Z" fill="#283C5C"/>
+  <path d="M72 108 C94 102 126 102 148 108 L144 116 C124 112 96 112 76 116 Z" fill="#65C2C8" opacity="0.28"/>
+
+  <!-- Main Tuk-Tuk Body & Curved Black Canopy Roof -->
+  <rect x="40" y="128" width="140" height="178" rx="22" fill="url(#tukCanopy)" stroke="#475569" stroke-width="1.5"/>
+
+  <!-- Canopy Rib Seams -->
+  <g stroke="#475569" stroke-width="2" opacity="0.65">
+    <line x1="48" y1="184" x2="172" y2="184"/>
+    <line x1="48" y1="242" x2="172" y2="242"/>
+  </g>
+
+  <!-- Subtle Side Trim Rails -->
+  <rect x="44" y="138" width="5" height="156" rx="2.5" fill="#F5B82E"/>
+  <rect x="171" y="138" width="5" height="156" rx="2.5" fill="#F5B82E"/>
+
+  <!-- Rear Engine Cover & Taillights -->
+  <rect x="52" y="302" width="116" height="16" rx="6" fill="#14213D"/>
+  <rect x="50" y="304" width="16" height="8" rx="2.5" fill="#C2413A"/>
+  <rect x="154" y="304" width="16" height="8" rx="2.5" fill="#C2413A"/>
+</svg>

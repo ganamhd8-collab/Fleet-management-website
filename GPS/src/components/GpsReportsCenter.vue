@@ -1772,11 +1772,13 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.gps-rc-veh-icon :deep(svg) {
+.gps-rc-veh-icon :deep(svg),
+.gps-rc-veh-icon :deep(img) {
   max-width: 22px;
   max-height: 22px;
   width: auto;
   height: auto;
+  object-fit: contain;
 }
 
 .gps-rc-veh-name {

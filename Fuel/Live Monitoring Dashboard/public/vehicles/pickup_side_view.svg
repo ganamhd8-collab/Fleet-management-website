@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300">
+  <defs>
+    <linearGradient id="sideBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3BA0DF"/>
+      <stop offset="0.32" stop-color="#2A7EBD"/>
+      <stop offset="0.78" stop-color="#236CA6"/>
+      <stop offset="1" stop-color="#194F7D"/>
+    </linearGradient>
+    <linearGradient id="cabRoof" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2A7EBD"/>
+      <stop offset="0.5" stop-color="#45ACE8"/>
+      <stop offset="1" stop-color="#236CA6"/>
+    </linearGradient>
+    <linearGradient id="sideGlass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A4063"/>
+      <stop offset="0.55" stop-color="#14213D"/>
+      <stop offset="1" stop-color="#0D1629"/>
+    </linearGradient>
+    <linearGradient id="rimMetal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F1F5F9"/>
+      <stop offset="0.55" stop-color="#CBD5E1"/>
+      <stop offset="1" stop-color="#94A3B8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Ground Contact Shadow -->
+  <ellipse cx="322" cy="266" rx="268" ry="14" fill="#14213D" opacity="0.14"/>
+
+  <!-- Underbody Chassis & Exhaust -->
+  <rect x="92" y="210" width="464" height="18" rx="6" fill="#14213D"/>
+  <rect x="546" y="218" width="22" height="6" rx="3" fill="#64748B"/>
+
+  <!-- Utility Headache Rack / Roll Bar Behind Single Cab -->
+  <path d="M338 140 L338 78 C338 72 342 68 348 68 L356 68 L356 140 Z" fill="#14213D"/>
+  <path d="M354 78 L398 136 L386 136 L354 94 Z" fill="#14213D"/>
+  <rect x="343" y="76" width="5" height="54" rx="2" fill="#65C2C8" opacity="0.65"/>
+
+  <!-- Open Rear Cargo Bed Body (Right Side, Matching truck_side_view.svg Left-Facing Orientation) -->
+  <path d="M342 134 L584 134 C590 134 594 138 594 144 L592 206 C592 214 586 218 578 218 L526 218 C520 182 496 164 464 164 C432 164 408 182 402 218 L342 218 Z" fill="url(#sideBody)"/>
+
+  <!-- Bed Top Protective Rail Cap -->
+  <rect x="340" y="130" width="252" height="8" rx="3" fill="#14213D"/>
+  <!-- Bed Side Tie-Down Hooks -->
+  <rect x="378" y="142" width="14" height="4" rx="2" fill="#14213D" opacity="0.6"/>
+  <rect x="462" y="142" width="14" height="4" rx="2" fill="#14213D" opacity="0.6"/>
+  <rect x="544" y="142" width="14" height="4" rx="2" fill="#14213D" opacity="0.6"/>
+
+  <!-- Single Cabin + Hood Body (Left Side, Facing Left) -->
+  <path d="M54 176 C54 150 66 136 92 130 L176 122 L222 72 C230 64 240 60 254 60 L322 60 C330 60 334 65 334 73 L334 218 L216 218 C210 182 186 164 154 164 C122 164 98 182 92 218 L66 218 C58 218 54 212 54 204 Z" fill="url(#sideBody)"/>
+
+  <!-- Cab Roof Crown Highlight -->
+  <path d="M234 64 L322 64 C327 64 330 67 330 71 L228 71 Z" fill="url(#cabRoof)"/>
+
+  <!-- Lower Rocker Accent & Shoulder Crease Line -->
+  <path d="M214 198 L334 198 L334 218 L214 218 Z" fill="#14213D" opacity="0.22"/>
+  <path d="M98 148 L332 146" stroke="#E8F3FC" stroke-opacity="0.28" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M346 150 L586 150" stroke="#E8F3FC" stroke-opacity="0.25" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Single-Cab Side Window -->
+  <path d="M192 126 L232 76 C236 72 242 70 249 70 L316 70 C320 70 322 73 322 77 L322 126 Z" fill="url(#sideGlass)"/>
+  <!-- Glass Reflection Diagonal -->
+  <path d="M236 74 L260 74 L224 124 L204 124 Z" fill="#65C2C8" opacity="0.22"/>
+  <path d="M270 74 L280 74 L244 124 L234 124 Z" fill="#FFFFFF" opacity="0.12"/>
+
+  <!-- Door Seam & Door Handle -->
+  <path d="M206 130 L206 206" stroke="#14213D" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M326 70 L326 208" stroke="#14213D" stroke-opacity="0.35" stroke-width="2"/>
+  <rect x="294" y="140" width="22" height="6" rx="3" fill="#14213D"/>
+
+  <!-- Side Mirror -->
+  <rect x="188" y="114" width="20" height="14" rx="4" fill="#14213D"/>
+  <rect x="190" y="116" width="12" height="10" rx="2.5" fill="#2A7EBD"/>
+
+  <!-- Front Grille, Headlight & Bumper (Left Front) -->
+  <path d="M54 152 L74 148 C78 148 80 152 78 158 L74 168 L54 170 Z" fill="#E8F3FC"/>
+  <path d="M56 156 L75 154" stroke="#65C2C8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M44 186 C44 180 48 176 54 176 L84 176 L88 214 L52 214 C46 214 44 208 44 202 Z" fill="#14213D"/>
+  <rect x="52" y="194" width="20" height="6" rx="3" fill="#24375C"/>
+
+  <!-- Rear Taillight & Step Bumper (Right Rear) -->
+  <rect x="578" y="144" width="14" height="32" rx="4" fill="#C2413A"/>
+  <rect x="580" y="150" width="10" height="8" rx="2" fill="#FDECEC" opacity="0.7"/>
+  <rect x="562" y="194" width="38" height="22" rx="6" fill="#14213D"/>
+  <rect x="570" y="198" width="24" height="5" rx="2" fill="#334B73"/>
+
+  <!-- Wheel Arch Flares -->
+  <path d="M90 218 C94 176 118 158 154 158 C190 158 214 176 218 218 L208 218 C204 184 184 168 154 168 C124 168 104 184 100 218 Z" fill="#14213D"/>
+  <path d="M400 218 C404 176 428 158 464 158 C500 158 524 176 528 218 L518 218 C514 184 494 168 464 168 C434 168 414 184 410 218 Z" fill="#14213D"/>
+
+  <!-- Front Wheel (Left) -->
+  <g transform="translate(154, 218)">
+    <circle cx="0" cy="0" r="44" fill="#14213D"/>
+    <circle cx="0" cy="0" r="35" fill="#24344D"/>
+    <circle cx="0" cy="0" r="24" fill="url(#rimMetal)"/>
+    <circle cx="0" cy="0" r="18" fill="none" stroke="#94A3B8" stroke-width="2"/>
+    <circle cx="0" cy="0" r="9" fill="#14213D"/>
+    <circle cx="0" cy="0" r="3.5" fill="#65C2C8"/>
+    <circle cx="0" cy="-14" r="2.2" fill="#64748B"/>
+    <circle cx="13" cy="-5" r="2.2" fill="#64748B"/>
+    <circle cx="8" cy="11" r="2.2" fill="#64748B"/>
+    <circle cx="-8" cy="11" r="2.2" fill="#64748B"/>
+    <circle cx="-13" cy="-5" r="2.2" fill="#64748B"/>
+  </g>
+
+  <!-- Rear Wheel (Right) -->
+  <g transform="translate(464, 218)">
+    <circle cx="0" cy="0" r="44" fill="#14213D"/>
+    <circle cx="0" cy="0" r="35" fill="#24344D"/>
+    <circle cx="0" cy="0" r="24" fill="url(#rimMetal)"/>
+    <circle cx="0" cy="0" r="18" fill="none" stroke="#94A3B8" stroke-width="2"/>
+    <circle cx="0" cy="0" r="9" fill="#14213D"/>
+    <circle cx="0" cy="0" r="3.5" fill="#65C2C8"/>
+    <circle cx="0" cy="-14" r="2.2" fill="#64748B"/>
+    <circle cx="13" cy="-5" r="2.2" fill="#64748B"/>
+    <circle cx="8" cy="11" r="2.2" fill="#64748B"/>
+    <circle cx="-8" cy="11" r="2.2" fill="#64748B"/>
+    <circle cx="-13" cy="-5" r="2.2" fill="#64748B"/>
+  </g>
+</svg>

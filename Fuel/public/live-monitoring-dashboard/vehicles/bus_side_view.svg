@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300">
+  <defs>
+    <linearGradient id="busSideBlue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3BA0DF"/>
+      <stop offset="0.55" stop-color="#2A7EBD"/>
+      <stop offset="1" stop-color="#1A5282"/>
+    </linearGradient>
+    <linearGradient id="busSideGlass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#283C5C"/>
+      <stop offset="1" stop-color="#0D1629"/>
+    </linearGradient>
+    <linearGradient id="busRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F1F5F9"/>
+      <stop offset="1" stop-color="#94A3B8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Ground Shadow -->
+  <ellipse cx="322" cy="268" rx="284" ry="13" fill="#14213D" opacity="0.14"/>
+
+  <!-- Rooftop HVAC Pod -->
+  <rect x="210" y="42" width="176" height="20" rx="8" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1.5"/>
+  <rect x="236" y="48" width="124" height="5" rx="2.5" fill="#2A7EBD"/>
+
+  <!-- Low-Floor City Bus Body (Facing Left) -->
+  <path d="M50 76 C52 62 64 56 80 56 L576 56 C590 56 598 64 598 78 L598 220 C598 230 590 236 580 236 L520 236 C514 200 492 184 464 184 C436 184 414 200 408 236 L208 236 C202 200 180 184 152 184 C124 184 102 200 96 236 L62 236 C50 236 44 228 44 216 Z" fill="url(#busSideBlue)"/>
+
+  <!-- Turquoise Wave Livery Stripe -->
+  <rect x="46" y="168" width="550" height="10" fill="#65C2C8"/>
+  <rect x="46" y="178" width="550" height="4" fill="#FFFFFF" opacity="0.85"/>
+
+  <!-- Continuous Panoramic Dark Window Band -->
+  <path d="M56 78 C58 72 64 70 74 70 L578 70 C584 70 588 74 588 80 L588 150 L50 150 Z" fill="url(#busSideGlass)"/>
+
+  <!-- Window Pillar Dividers -->
+  <g stroke="#2A7EBD" stroke-width="3">
+    <line x1="126" y1="70" x2="126" y2="150"/>
+    <line x1="208" y1="70" x2="208" y2="150"/>
+    <line x1="298" y1="70" x2="298" y2="150"/>
+    <line x1="388" y1="70" x2="388" y2="150"/>
+    <line x1="484" y1="70" x2="484" y2="150"/>
+  </g>
+
+  <!-- Subtle Glass Reflection -->
+  <path d="M76 74 L106 74 L84 146 L58 146 Z" fill="#65C2C8" opacity="0.22"/>
+  <path d="M312 74 L340 74 L318 146 L296 146 Z" fill="#FFFFFF" opacity="0.10"/>
+
+  <!-- Low-Floor Front & Center Double Doors -->
+  <rect x="78" y="76" width="38" height="154" rx="4" fill="none" stroke="#14213D" stroke-width="2"/>
+  <rect x="304" y="76" width="56" height="154" rx="4" fill="none" stroke="#14213D" stroke-width="2"/>
+  <line x1="332" y1="76" x2="332" y2="230" stroke="#14213D" stroke-width="1.5"/>
+
+  <!-- Front Destination Display, Headlight & Bumper -->
+  <rect x="52" y="190" width="22" height="12" rx="3" fill="#E8F3FC"/>
+  <rect x="54" y="194" width="16" height="3.5" rx="1.5" fill="#65C2C8"/>
+  <rect x="40" y="212" width="44" height="20" rx="5" fill="#14213D"/>
+  <rect x="42" y="96" width="10" height="24" rx="3" fill="#14213D"/>
+
+  <!-- Rear Taillight & Bumper -->
+  <rect x="586" y="182" width="12" height="28" rx="3" fill="#C2413A"/>
+  <rect x="564" y="214" width="36" height="20" rx="5" fill="#14213D"/>
+
+  <!-- Front Wheel -->
+  <g transform="translate(152, 232)">
+    <circle cx="0" cy="0" r="38" fill="#14213D"/>
+    <circle cx="0" cy="0" r="29" fill="#24344D"/>
+    <circle cx="0" cy="0" r="19" fill="url(#busRim)"/>
+    <circle cx="0" cy="0" r="8" fill="#14213D"/>
+    <circle cx="0" cy="0" r="3" fill="#65C2C8"/>
+  </g>
+
+  <!-- Rear Wheel -->
+  <g transform="translate(464, 232)">
+    <circle cx="0" cy="0" r="38" fill="#14213D"/>
+    <circle cx="0" cy="0" r="29" fill="#24344D"/>
+    <circle cx="0" cy="0" r="19" fill="url(#busRim)"/>
+    <circle cx="0" cy="0" r="8" fill="#14213D"/>
+    <circle cx="0" cy="0" r="3" fill="#65C2C8"/>
+  </g>
+</svg>

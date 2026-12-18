@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 480" width="240" height="480">
+  <defs>
+    <linearGradient id="bodyBlue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1E5F96"/>
+      <stop offset="0.18" stop-color="#2A7EBD"/>
+      <stop offset="0.50" stop-color="#3898D6"/>
+      <stop offset="0.82" stop-color="#2A7EBD"/>
+      <stop offset="1" stop-color="#1E5F96"/>
+    </linearGradient>
+    <linearGradient id="hoodBlue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#236CA6"/>
+      <stop offset="0.45" stop-color="#2F89C9"/>
+      <stop offset="1" stop-color="#236CA6"/>
+    </linearGradient>
+    <linearGradient id="roofBlue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#236CA6"/>
+      <stop offset="0.5" stop-color="#3BA0DF"/>
+      <stop offset="1" stop-color="#236CA6"/>
+    </linearGradient>
+    <linearGradient id="glassDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#283C5C"/>
+      <stop offset="0.45" stop-color="#14213D"/>
+      <stop offset="1" stop-color="#0D1629"/>
+    </linearGradient>
+    <linearGradient id="bedFloor" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#14213D"/>
+      <stop offset="0.15" stop-color="#1E2F4F"/>
+      <stop offset="0.50" stop-color="#24375C"/>
+      <stop offset="0.85" stop-color="#1E2F4F"/>
+      <stop offset="1" stop-color="#14213D"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle Tire Edges -->
+  <rect x="26" y="76" width="14" height="54" rx="5" fill="#14213D"/>
+  <rect x="200" y="76" width="14" height="54" rx="5" fill="#14213D"/>
+  <rect x="26" y="330" width="14" height="56" rx="5" fill="#14213D"/>
+  <rect x="200" y="330" width="14" height="56" rx="5" fill="#14213D"/>
+
+  <!-- Side Mirrors -->
+  <path d="M34 150 L14 155 C10 156 9 162 12 165 L34 166 Z" fill="#14213D"/>
+  <path d="M34 152 L17 156 C15 157 15 160 17 161 L34 162 Z" fill="#2A7EBD"/>
+  <path d="M206 150 L226 155 C230 156 231 162 228 165 L206 166 Z" fill="#14213D"/>
+  <path d="M206 152 L223 156 C225 157 225 160 223 161 L206 162 Z" fill="#2A7EBD"/>
+
+  <!-- Front Bumper Lip -->
+  <path d="M44 46 C44 26 70 18 120 18 C170 18 196 26 196 46 L196 58 L44 58 Z" fill="#14213D"/>
+
+  <!-- Rear Step Bumper -->
+  <rect x="38" y="446" width="164" height="18" rx="7" fill="#14213D"/>
+  <rect x="82" y="454" width="76" height="6" rx="3" fill="#24375C"/>
+
+  <!-- Main Pickup Body Silhouette (Cab + Bed) -->
+  <path d="M44 48 C44 30 68 24 120 24 C172 24 196 30 196 48 L202 128 L202 438 C202 448 194 454 184 454 L56 454 C46 454 38 448 38 438 L38 128 Z" fill="url(#bodyBlue)"/>
+
+  <!-- Headlights (Top Corners) -->
+  <path d="M50 38 C56 30 70 28 82 29 L76 42 C66 43 56 45 50 48 Z" fill="#E8F3FC"/>
+  <path d="M53 39 C60 34 70 33 78 33" stroke="#65C2C8" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+  <path d="M190 38 C184 30 170 28 158 29 L164 42 C174 43 184 45 190 48 Z" fill="#E8F3FC"/>
+  <path d="M187 39 C180 34 170 33 162 33" stroke="#65C2C8" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+
+  <!-- Hood Sculpted Panel & Creases -->
+  <path d="M56 44 C78 39 162 39 184 44 L188 128 L52 128 Z" fill="url(#hoodBlue)"/>
+  <path d="M74 46 L68 122" stroke="#65C2C8" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+  <path d="M166 46 L172 122" stroke="#65C2C8" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+  <rect x="86" y="122" width="68" height="5" rx="2.5" fill="#14213D" opacity="0.65"/>
+
+  <!-- Front Windshield -->
+  <path d="M52 132 C74 123 166 123 188 132 L180 172 C158 167 82 167 60 172 Z" fill="url(#glassDark)"/>
+  <!-- Subtle Windshield Specular Highlight -->
+  <path d="M62 136 C86 130 144 130 176 136 L172 146 C142 141 88 141 64 146 Z" fill="#65C2C8" opacity="0.22"/>
+
+  <!-- Single-Cabin Roof -->
+  <rect x="58" y="170" width="124" height="62" rx="12" fill="url(#roofBlue)" stroke="#1E5F96" stroke-width="1.5"/>
+  <!-- Roof Contour Ribs -->
+  <rect x="82" y="180" width="6" height="42" rx="3" fill="#1E5F96" opacity="0.35"/>
+  <rect x="117" y="180" width="6" height="42" rx="3" fill="#1E5F96" opacity="0.35"/>
+  <rect x="152" y="180" width="6" height="42" rx="3" fill="#1E5F96" opacity="0.35"/>
+
+  <!-- Side Cab Windows -->
+  <path d="M46 144 L56 172 L56 226 L46 232 Z" fill="#14213D" opacity="0.88"/>
+  <path d="M194 144 L184 172 L184 226 L194 232 Z" fill="#14213D" opacity="0.88"/>
+
+  <!-- Rear Cab Window -->
+  <rect x="64" y="232" width="112" height="10" rx="4" fill="#14213D"/>
+
+  <!-- Cab-to-Bed Separation Seam & Headache Rack Bar -->
+  <rect x="40" y="245" width="160" height="5" rx="2" fill="#0D1629"/>
+  <rect x="52" y="246" width="136" height="3" rx="1.5" fill="#65C2C8" opacity="0.45"/>
+
+  <!-- Open Rear Cargo Bed Outer Rails & Protective Caps -->
+  <rect x="44" y="254" width="152" height="192" rx="8" fill="#14213D"/>
+
+  <!-- Recessed Open Cargo Bed Floor -->
+  <rect x="54" y="262" width="132" height="174" rx="4" fill="url(#bedFloor)"/>
+
+  <!-- Corrugated Longitudinal Cargo Bed Ribs -->
+  <g fill="#334B73" opacity="0.72">
+    <rect x="64" y="268" width="5" height="162" rx="2"/>
+    <rect x="77" y="268" width="5" height="162" rx="2"/>
+    <rect x="90" y="268" width="5" height="162" rx="2"/>
+    <rect x="103" y="268" width="5" height="162" rx="2"/>
+    <rect x="117.5" y="268" width="5" height="162" rx="2"/>
+    <rect x="132" y="268" width="5" height="162" rx="2"/>
+    <rect x="145" y="268" width="5" height="162" rx="2"/>
+    <rect x="158" y="268" width="5" height="162" rx="2"/>
+    <rect x="171" y="268" width="5" height="162" rx="2"/>
+  </g>
+
+  <!-- Inner Wheel-Well Humps Inside Open Bed -->
+  <rect x="54" y="330" width="14" height="56" rx="4" fill="#192845" stroke="#2F466E" stroke-width="1"/>
+  <rect x="172" y="330" width="14" height="56" rx="4" fill="#192845" stroke="#2F466E" stroke-width="1"/>
+
+  <!-- Tailgate Top Edge & Handle -->
+  <rect x="50" y="438" width="140" height="8" rx="3" fill="#2A7EBD"/>
+  <rect x="106" y="440" width="28" height="4" rx="2" fill="#14213D"/>
+
+  <!-- Rear Taillights -->
+  <rect x="44" y="436" width="12" height="14" rx="3" fill="#C2413A"/>
+  <rect x="184" y="436" width="12" height="14" rx="3" fill="#C2413A"/>
+</svg>

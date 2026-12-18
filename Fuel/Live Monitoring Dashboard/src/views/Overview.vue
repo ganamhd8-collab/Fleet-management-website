@@ -338,6 +338,7 @@
                     <select v-model="advFilterIcon">
                       <option value="all">{{ t('devices.allIconTypes') }}</option>
                       <option value="truck">{{ t('devices.icon.truck') }}</option>
+                      <option value="trailerTruck">{{ t('devices.icon.trailerTruck') }}</option>
                       <option value="bus">{{ t('devices.icon.bus') }}</option>
                       <option value="schoolBus">{{ t('devices.icon.schoolBus') }}</option>
                       <option value="automobile">{{ t('devices.icon.automobile') }}</option>
@@ -486,136 +487,11 @@
                     >
                       <div class="ts-device-leftcol">
                         <div class="ts-device-lefticon has-map-icon">
-                        <!-- Keep Uncle Nabil's approved 3D Jumbo sidebar icon 100% unchanged; render selected Egyptian icon for other members -->
                         <div
-                          v-if="vehicle.isCustomLocal && vehicle.vehicleType && vehicle.vehicleType !== 'truck'"
                           class="ts-sidebar-custom-veh-icon"
-                          :data-sidebar-vehicle-type="vehicle.vehicleType"
-                          v-html="getMemberVehiclePreviewSvg(vehicle.vehicleType, 'moving')"
+                          :data-sidebar-vehicle-type="vehicle.vehicleType || getDeviceCategory(vehicle)"
+                          v-html="getSidebarUnifiedVehicleSvg(vehicle)"
                         ></div>
-                        <!-- 3D-Style Elevated Three-Quarter Miniature White Rigid Jumbo Box Truck -->
-                        <svg
-                          v-else
-                          class="ts-jumbo-sidebar-svg"
-                          viewBox="0 0 64 56"
-                          width="44"
-                          height="38"
-                          xmlns="http://www.w3.org/2000/svg"
-                          role="img"
-                          :aria-label="vehicle.name"
-                        >
-                          <defs>
-                            <linearGradient :id="'jRoof-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')" x1="0%" y1="0%" x2="100%" y2="100%">
-                              <stop offset="0%" stop-color="#ffffff" />
-                              <stop offset="100%" stop-color="#e8eef5" />
-                            </linearGradient>
-                            <linearGradient :id="'jSide-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')" x1="0%" y1="0%" x2="0%" y2="100%">
-                              <stop offset="0%" stop-color="#f8fafc" />
-                              <stop offset="100%" stop-color="#dbe4ef" />
-                            </linearGradient>
-                            <linearGradient :id="'jCabFront-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')" x1="0%" y1="0%" x2="100%" y2="100%">
-                              <stop offset="0%" stop-color="#eef3f8" />
-                              <stop offset="100%" stop-color="#cbd5e1" />
-                            </linearGradient>
-                            <linearGradient :id="'jGlass-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')" x1="0%" y1="0%" x2="100%" y2="100%">
-                              <stop offset="0%" stop-color="#334155" />
-                              <stop offset="55%" stop-color="#0f172a" />
-                              <stop offset="100%" stop-color="#1e293b" />
-                            </linearGradient>
-                          </defs>
-                          <!-- Soft isometric ground shadow -->
-                          <polygon points="8,41 25,51 60,34 43,25" fill="#0f172a" opacity="0.16" />
-                          <!-- Dark chassis undercarriage -->
-                          <polygon points="14,39 26,46 56,31 44,25" fill="#334155" />
-                          <!-- Far-side front wheel hint -->
-                          <ellipse cx="14.5" cy="39.5" rx="3.4" ry="4.4" fill="#1e293b" />
-                          <!-- Cargo Box: 3D White Enclosed Rigid Body -->
-                          <!-- Cargo box right/side wall (visible three-quarter side) -->
-                          <polygon
-                            points="28,26 57,13 57,29 28,43"
-                            :fill="'url(#jSide-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
-                            stroke="#94a3b8"
-                            stroke-width="0.9"
-                            stroke-linejoin="round"
-                          />
-                          <!-- Subtle cargo panel vertical ribs & lower trim -->
-                          <line x1="37.5" y1="22" x2="37.5" y2="38.2" stroke="#cbd5e1" stroke-width="0.75" />
-                          <line x1="47.2" y1="17.6" x2="47.2" y2="33.6" stroke="#cbd5e1" stroke-width="0.75" />
-                          <polygon points="28,40.4 57,26.5 57,29 28,43" fill="#cbd5e1" />
-                          <rect x="40.5" y="34.2" width="3.2" height="1.4" rx="0.6" transform="rotate(-25 40.5 34.2)" fill="#f59e0b" opacity="0.9" />
-                          <!-- Cargo box front face behind cab (subtle shadow transition) -->
-                          <polygon points="19,21 28,26 28,43 19,38" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.8" stroke-linejoin="round" />
-                          <!-- Cargo box top roof (brightest highlight + center depth seam) -->
-                          <polygon
-                            points="19,21 48,8 57,13 28,26"
-                            :fill="'url(#jRoof-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
-                            stroke="#94a3b8"
-                            stroke-width="0.9"
-                            stroke-linejoin="round"
-                          />
-                          <line x1="23.5" y1="23.5" x2="52.5" y2="10.5" stroke="#dbe4ef" stroke-width="0.9" />
-                          <!-- Front Cab (slightly narrower & lower than cargo box) -->
-                          <!-- Far-side mirror -->
-                          <rect x="7.5" y="25.5" width="2.2" height="3.2" rx="0.7" fill="#334155" />
-                          <!-- Cab front face -->
-                          <polygon
-                            points="9,29 19,34.8 19,44.5 9,38.8"
-                            :fill="'url(#jCabFront-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
-                            stroke="#94a3b8"
-                            stroke-width="0.85"
-                            stroke-linejoin="round"
-                          />
-                          <!-- Cab side wall (door) -->
-                          <polygon
-                            points="19,34.8 27.2,30.6 27.2,41.6 19,44.5"
-                            :fill="'url(#jSide-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
-                            stroke="#94a3b8"
-                            stroke-width="0.85"
-                            stroke-linejoin="round"
-                          />
-                          <!-- Cab roof -->
-                          <polygon
-                            points="11.5,24.2 21,29.5 27.2,26.2 18.2,21.2"
-                            :fill="'url(#jRoof-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
-                            stroke="#94a3b8"
-                            stroke-width="0.85"
-                            stroke-linejoin="round"
-                          />
-                          <!-- Dark glossy front windshield -->
-                          <polygon
-                            points="11.2,24.8 20.5,30.0 19.0,34.4 9.6,29.1"
-                            :fill="'url(#jGlass-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'"
-                            stroke="#0f172a"
-                            stroke-width="0.6"
-                            stroke-linejoin="round"
-                          />
-                          <!-- Windshield subtle diagonal light reflection -->
-                          <polygon points="12.2,26.0 15.2,27.7 13.7,31.2 10.8,29.5" fill="#e2e8f0" opacity="0.28" />
-                          <!-- Cab side window -->
-                          <polygon points="20.2,34.0 26.2,30.8 26.2,27.4 21.1,30.0" fill="#1e293b" />
-                          <polygon points="21.4,30.4 23.6,29.2 22.8,32.2 20.8,33.2" fill="#94a3b8" opacity="0.3" />
-                          <!-- Near-side mirror -->
-                          <line x1="19.6" y1="32.2" x2="21.8" y2="33.2" stroke="#334155" stroke-width="0.9" />
-                          <rect x="20.6" y="31.5" width="2.2" height="3.6" rx="0.7" fill="#1e293b" />
-                          <!-- Front grille, bumper & twin headlights -->
-                          <polygon points="10.4,35.6 17.6,39.7 17.6,41.6 10.4,37.5" fill="#334155" />
-                          <polygon points="8.6,37.2 19.2,43.3 19.2,45.2 8.6,39.1" fill="#475569" />
-                          <circle cx="10.6" cy="36.2" r="1.15" fill="#fef08a" stroke="#64748b" stroke-width="0.4" />
-                          <circle cx="17.2" cy="40.0" r="1.15" fill="#fef08a" stroke="#64748b" stroke-width="0.4" />
-                          <!-- Door handle -->
-                          <line x1="23.8" y1="35.6" x2="25.6" y2="34.7" stroke="#475569" stroke-width="1.1" stroke-linecap="round" />
-                          <!-- Visible 3D Wheels (Front & Rear on near side) -->
-                          <g>
-                            <ellipse cx="24.2" cy="43.5" rx="3.9" ry="5.0" fill="#1e293b" stroke="#0f172a" stroke-width="0.7" />
-                            <ellipse cx="24.5" cy="43.5" rx="1.9" ry="2.5" fill="#cbd5e1" />
-                            <circle cx="24.6" cy="43.5" r="0.8" fill="#475569" />
-                          </g>
-                          <g>
-                            <ellipse cx="47.2" cy="32.6" rx="4.0" ry="5.1" fill="#1e293b" stroke="#0f172a" stroke-width="0.7" />
-                            <ellipse cx="47.5" cy="32.6" rx="1.9" ry="2.5" fill="#cbd5e1" />
-                            <circle cx="47.6" cy="32.6" r="0.8" fill="#475569" />
-                          </g>
-                        </svg>
                         <span class="ts-device-status-dot"></span>
                         </div>
                         <span class="ts-devices-statetime ts-device-speed-under" dir="ltr">{{ getVehicleStatLabel(vehicle) }}</span>
@@ -627,8 +503,66 @@
                             <span class="ts-device-name" :title="vehicle.name">{{ vehicle.name }}</span>
                             <span v-if="getVehiclePlateNumber(vehicle)" class="ts-vehicle-plate-badge" dir="ltr">{{ getVehiclePlateNumber(vehicle) }}</span>
                           </div>
-                          <!-- Custom Detailed Inline SVG Miniature Vehicle Fuel Tank Beside Vehicle Name -->
+                          <!-- Custom Detailed Inline SVG Miniature Vehicle Fuel Tank(s) Beside Vehicle Name -->
+                          <div v-if="getRowFuelInfo(vehicle).isDualTank" class="ts-dual-mini-tanks">
+                            <button
+                              v-for="tankSlot in [
+                                { key: 'major', label: isRtl ? 'رئيسي' : 'Major', info: getRowFuelInfo(vehicle).majorTank, metrics: getTankLiquidMetrics(vehicle, 'major') },
+                                { key: 'minor', label: isRtl ? 'فرعي' : 'Minor', info: getRowFuelInfo(vehicle).minorTank, metrics: getTankLiquidMetrics(vehicle, 'minor') },
+                              ]"
+                              :key="tankSlot.key"
+                              type="button"
+                              class="ts-mini-fuel-tank ts-mini-fuel-tank--compact"
+                              :class="tankSlot.info.colorClass"
+                              :title="`${tankSlot.label}: ${tankSlot.info.summaryText}`"
+                              @click.stop="promptVehicleTankCapacity(vehicle)"
+                            >
+                              <span class="ts-mini-tank-tag">{{ tankSlot.label }}</span>
+                              <svg class="ts-mini-tank-svg" viewBox="0 0 48 30" width="40" height="24" aria-hidden="true">
+                                <defs>
+                                  <clipPath :id="'ft-clip-' + tankSlot.key + '-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')">
+                                    <rect x="4" y="9" width="40" height="17" rx="4.5" />
+                                  </clipPath>
+                                </defs>
+                                <path d="M31.5 7.5 L33 4.2 L38.8 4.2 L40.2 7.5 Z" fill="#94a3b8" stroke="#475569" stroke-width="1" stroke-linejoin="round" />
+                                <rect x="30.5" y="1.2" width="10.8" height="3.4" rx="1.2" :fill="tankSlot.metrics.capFill" stroke="#334155" stroke-width="0.9" />
+                                <rect x="2" y="7" width="44" height="21" rx="6" fill="#d8e0eb" :stroke="tankSlot.metrics.border" stroke-width="1.5" />
+                                <rect x="4" y="9" width="40" height="17" rx="4.5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8" />
+                                <g :clip-path="'url(#ft-clip-' + tankSlot.key + '-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'">
+                                  <rect
+                                    v-if="tankSlot.metrics.h > 0"
+                                    x="4"
+                                    :y="tankSlot.metrics.y"
+                                    width="40"
+                                    :height="tankSlot.metrics.h"
+                                    :fill="tankSlot.metrics.fill"
+                                  />
+                                  <path
+                                    v-if="tankSlot.metrics.h > 0"
+                                    :d="tankSlot.metrics.wavePath"
+                                    :fill="tankSlot.metrics.surface"
+                                    opacity="0.85"
+                                  />
+                                  <rect x="5.5" y="10" width="2.2" height="15" rx="1" fill="rgba(255,255,255,0.42)" />
+                                </g>
+                                <rect x="9.5" y="6.6" width="2.3" height="21.8" rx="0.8" fill="rgba(71,85,105,0.38)" />
+                                <rect x="36.2" y="6.6" width="2.3" height="21.8" rx="0.8" fill="rgba(71,85,105,0.38)" />
+                                <rect x="13" y="12.5" width="22" height="10" rx="3" :fill="tankSlot.metrics.pillBg" />
+                                <text
+                                  x="24"
+                                  y="19.8"
+                                  text-anchor="middle"
+                                  font-size="7.8"
+                                  font-weight="800"
+                                  :fill="tankSlot.metrics.textFill"
+                                  font-family="Rubik, system-ui, sans-serif"
+                                >{{ tankSlot.metrics.pctLabel }}</text>
+                              </svg>
+                              <span v-if="tankSlot.info.hasReading && tankSlot.info.liters !== null" class="ts-mini-tank-liters" dir="ltr">{{ formatFuelLitersValue(tankSlot.info.liters, t('fuel.litersUnit')) }}<template v-if="tankSlot.info.capacityLiters !== null"> / {{ formatFuelLitersValue(tankSlot.info.capacityLiters, t('fuel.litersUnit')) }}</template></span>
+                            </button>
+                          </div>
                           <button
+                            v-else
                             type="button"
                             class="ts-mini-fuel-tank"
                             :class="getRowFuelInfo(vehicle).colorClass"
@@ -776,6 +710,9 @@
                           <i class="iconfont icon-more"></i>
                         </button>
                         <div v-if="openDeviceMenuKey === vehicle.key" class="ts-mini-popover ts-row-menu">
+                          <button type="button" class="ts-menu-row" @click="openEditVehicleModal(vehicle); openDeviceMenuKey = null">
+                            <i class="iconfont icon-edit"></i><span>{{ isRtl ? 'تعديل المعلومات' : 'Edit' }}</span>
+                          </button>
                           <button type="button" class="ts-menu-row" @click="openMoveGroupDialog(vehicle); openDeviceMenuKey = null">
                             <i class="iconfont icon-movegroup"></i><span>{{ t('devices.moveToGroup') }}</span>
                           </button>
@@ -2558,6 +2495,64 @@
       </div>
     </div>
 
+    <!-- Edit Vehicle Information Modal (3-dots -> Edit) -->
+    <div v-if="showEditVehicleModal" class="ts-modal-backdrop" @click.self="showEditVehicleModal = false">
+      <div class="ts-modal-card ts-add-member-modal" style="max-width:480px;width:94vw;">
+        <div class="ts-modal-header">
+          <h3>{{ isRtl ? 'تعديل معلومات المركبة' : 'Edit Vehicle Info' }}</h3>
+          <button type="button" class="ts-modal-close" @click="showEditVehicleModal = false">&times;</button>
+        </div>
+        <form class="ts-modal-body ts-add-member-body" @submit.prevent="submitEditVehicleModal">
+          <div class="ts-add-member-grid">
+            <label class="ts-mini-field">
+              <span>{{ isRtl ? 'اسم المركبة / السائق *' : 'Vehicle / Driver Name *' }}</span>
+              <input v-model="editVehicleForm.name" type="text" required />
+            </label>
+            <label class="ts-mini-field">
+              <span>{{ isRtl ? 'رقم اللوحة' : 'Plate Number' }}</span>
+              <input v-model="editVehicleForm.plateNumber" type="text" />
+            </label>
+          </div>
+
+          <div class="ts-add-member-grid">
+            <label class="ts-mini-field">
+              <span>{{ editVehicleForm.isDualTank ? (isRtl ? 'سعة التانك الرئيسي (لتر)' : 'Major Tank Capacity (L)') : (isRtl ? 'سعة التانك (لتر)' : 'Tank Capacity (L)') }}</span>
+              <input v-model.number="editVehicleForm.majorCapacity" type="number" min="1" step="1" />
+            </label>
+            <label v-if="editVehicleForm.isDualTank" class="ts-mini-field">
+              <span>{{ isRtl ? 'سعة التانك الفرعي (لتر)' : 'Minor Tank Capacity (L)' }}</span>
+              <input v-model.number="editVehicleForm.minorCapacity" type="number" min="1" step="1" />
+            </label>
+          </div>
+
+          <div class="ts-mini-field">
+            <span>{{ isRtl ? 'نوع المركبة / الشكل' : 'Vehicle Type / Shape' }}</span>
+            <div class="ts-veh-type-grid" role="radiogroup">
+              <button
+                v-for="opt in MEMBER_VEHICLE_TYPE_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="ts-veh-type-opt"
+                :class="{ active: editVehicleForm.vehicleType === opt.value }"
+                @click="editVehicleForm.vehicleType = opt.value"
+              >
+                <span class="ts-veh-type-opt-icon" v-html="getMemberVehiclePreviewSvg(opt.value, 'moving')"></span>
+                <span class="ts-veh-type-opt-label">{{ isRtl ? opt.labelAr : opt.labelEn }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="ts-modal-footer" style="padding:12px 0 0;border-top:none;">
+            <span></span>
+            <div class="ts-dash-footer-right">
+              <button type="button" class="ts-btn-ghost" @click="showEditVehicleModal = false">{{ isRtl ? 'إلغاء' : 'Cancel' }}</button>
+              <button type="submit" class="ts-btn-primary">{{ isRtl ? 'حفظ التعديلات' : 'Save Changes' }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Subtle Copy / Save Toast Notification -->
     <div v-if="toastMessage" class="ts-toast">{{ toastMessage }}</div>
   </div>
@@ -2572,6 +2567,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import tracksolidDeviceIcons from '../assets/tracksolid-device-icons.json';
 import { buildEgyptianVehicleSvg } from '../utils/egyptianVehicleIcons.js';
+import { buildEgyptian3dSidebarSvg } from '../utils/egyptian3dSidebarIcons.js';
 import {
   loadLastValidVehicleSnapshot,
   saveLastValidVehicleSnapshot,
@@ -2705,10 +2701,116 @@ function resolveFuelSensorImei(gpsImei) {
   return key ? (GPS_TO_FUEL_SENSOR_IMEI[key] || key) : '';
 }
 
+function buildSingleTankMetrics({
+  percent = null,
+  liters = null,
+  capacityLiters = null,
+  hasDropAlert = false,
+  isLoading = false,
+}) {
+  const rtl = isRtl.value;
+  if (percent === null && liters === null) {
+    return {
+      hasReading: false,
+      isLoading,
+      percent: null,
+      liters: null,
+      capacityLiters,
+      colorClass: 'unavailable',
+      statusLabel: isLoading ? (rtl ? 'جارٍ التحميل...' : 'Loading...') : t('fuel.statusUnavailable'),
+      litersDisplay: isLoading ? (rtl ? 'جارٍ تحميل بيانات الوقود...' : 'Loading fuel data...') : t('fuel.sensorUnavailable'),
+      summaryText: isLoading ? (rtl ? 'جارٍ التحميل...' : 'Loading...') : t('fuel.statusUnavailable'),
+      popupText: isLoading ? (rtl ? 'جارٍ التحميل...' : 'Loading...') : t('fuel.statusUnavailable'),
+    };
+  }
+
+  let finalPct = percent !== null ? Math.max(0, Math.min(100, Number(percent))) : null;
+  let finalLiters = liters !== null ? Number(liters) : null;
+  if (finalPct === null && finalLiters !== null && capacityLiters) {
+    finalPct = Math.max(0, Math.min(100, (finalLiters / capacityLiters) * 100));
+  } else if (finalLiters === null && finalPct !== null && capacityLiters) {
+    finalLiters = (finalPct / 100) * capacityLiters;
+  }
+
+  let colorClass = 'good';
+  let statusLabel = t('fuel.statusGood');
+  if ((finalPct !== null && finalPct < 20) || hasDropAlert) {
+    colorClass = 'critical';
+    statusLabel = t('fuel.statusCritical');
+  } else if (finalPct !== null && finalPct < 50) {
+    colorClass = 'decreasing';
+    statusLabel = t('fuel.statusDecreasing');
+  }
+
+  const unit = t('fuel.litersUnit');
+  const litersDisplay = finalLiters !== null ? `${finalLiters.toFixed(1)} ${unit}` : t('fuel.capacityNotSet');
+  const pctStr = finalPct !== null ? `${Math.round(finalPct)}%` : '--%';
+  const popupText = finalLiters !== null ? `${pctStr} (${finalLiters.toFixed(1)} ${unit}) · ${statusLabel}` : `${pctStr} · ${statusLabel}`;
+
+  return {
+    hasReading: true,
+    isLoading: false,
+    percent: finalPct,
+    liters: finalLiters,
+    capacityLiters,
+    colorClass,
+    statusLabel,
+    litersDisplay,
+    summaryText: popupText,
+    popupText,
+  };
+}
+
 function getVehicleFuelInfo(raw, imei) {
   const key = String(imei || raw?.imei || '').trim();
   const fuelKey = resolveFuelSensorImei(key);
   const ours = (key && serverFuel.value[key]) || (fuelKey && serverFuel.value[fuelKey]) || null;
+  const hasDropAlert = activeDropAlerts.value.some(a => a.imei === key || a.imei === fuelKey);
+
+  if (key === TRAILER_DEVICE_IMEI) {
+    const customDual = savedDualTankCapacities.value[key] || {};
+    const majorCap = Number(customDual.major ?? ours?.majorTank?.capacityLiters ?? ours?.capacityLiters ?? 400);
+    const majorLiters = Number(ours?.majorTank?.liters ?? ours?.liters ?? 280);
+    const majorPct = ours?.majorTank?.percent ?? ours?.percent ?? (majorLiters / majorCap) * 100;
+    const minorCap = Number(customDual.minor ?? ours?.minorTank?.capacityLiters ?? 200);
+    const minorLiters = Number(ours?.minorTank?.liters ?? 130);
+    const minorPct = ours?.minorTank?.percent ?? (minorLiters / minorCap) * 100;
+
+    const majorTank = buildSingleTankMetrics({
+      percent: majorPct,
+      liters: majorLiters,
+      capacityLiters: majorCap,
+      hasDropAlert,
+    });
+    const minorTank = buildSingleTankMetrics({
+      percent: minorPct,
+      liters: minorLiters,
+      capacityLiters: minorCap,
+      hasDropAlert,
+    });
+
+    const totalLiters = (majorTank.liters ?? 0) + (minorTank.liters ?? 0);
+    const totalCap = (majorTank.capacityLiters ?? 0) + (minorTank.capacityLiters ?? 0);
+    const combinedPct = totalCap > 0 ? Math.round((totalLiters / totalCap) * 100) : majorTank.percent;
+    const unit = t('fuel.litersUnit');
+    const dualSummary = isRtl.value
+      ? `الرئيسي ${Math.round(majorTank.percent ?? 0)}% (${majorTank.liters?.toFixed(0)} ${unit}) · الفرعي ${Math.round(minorTank.percent ?? 0)}% (${minorTank.liters?.toFixed(0)} ${unit})`
+      : `Major ${Math.round(majorTank.percent ?? 0)}% (${majorTank.liters?.toFixed(0)} ${unit}) · Minor ${Math.round(minorTank.percent ?? 0)}% (${minorTank.liters?.toFixed(0)} ${unit})`;
+
+    return {
+      ...majorTank,
+      percent: combinedPct,
+      liters: totalLiters,
+      capacityLiters: totalCap,
+      isDualTank: true,
+      majorTank,
+      minorTank,
+      litersDisplay: `${totalLiters.toFixed(1)} ${unit}`,
+      summaryText: dualSummary,
+      popupText: dualSummary,
+    };
+  }
+
   const capRaw = ours?.capacityLiters ?? (key ? Number(vehicleTankCapacities.value[key]) : NaN);
   const capacityLiters = Number.isFinite(Number(capRaw)) && Number(capRaw) > 0 ? Number(capRaw) : null;
   const reading = ours && ours.liters !== null && ours.liters !== undefined && Number.isFinite(Number(ours.liters))
@@ -2749,7 +2851,6 @@ function getVehicleFuelInfo(raw, imei) {
     }
   }
 
-  const hasDropAlert = activeDropAlerts.value.some(a => a.imei === key || a.imei === fuelKey);
   let colorClass = 'good';
   let statusLabel = t('fuel.statusGood');
   if ((percent !== null && percent < 20) || hasDropAlert) {
@@ -2892,9 +2993,8 @@ function getRowFuelInfo(vehicle) {
   return getVehicleFuelInfo(raw, vehicle?.imei || '');
 }
 
-function getTankLiquidMetrics(vehicle) {
-  const info = getRowFuelInfo(vehicle);
-  const pct = info.hasReading && info.percent !== null ? Math.max(0, Math.min(100, info.percent)) : 0;
+function computeTankLiquidMetrics(info) {
+  const pct = info?.hasReading && info?.percent !== null ? Math.max(0, Math.min(100, info.percent)) : 0;
   const h = Number(((pct / 100) * 17).toFixed(2));
   const y = Number((26 - h).toFixed(2));
   const wavePath = `M4 ${y} Q14 ${(y - 1.3).toFixed(2)} 24 ${y} T44 ${y} L44 ${(y + 2.2).toFixed(2)} L4 ${(y + 2.2).toFixed(2)} Z`;
@@ -2903,16 +3003,27 @@ function getTankLiquidMetrics(vehicle) {
     decreasing: { fill: '#f59e0b', surface: '#fde68a', border: '#c2410c', capFill: '#ea580c', pillBg: 'rgba(15, 23, 42, 0.72)', textFill: '#ffffff' },
     critical: { fill: '#ef4444', surface: '#fca5a5', border: '#b91c1c', capFill: '#dc2626', pillBg: 'rgba(15, 23, 42, 0.76)', textFill: '#ffffff' },
     unavailable: { fill: 'transparent', surface: 'transparent', border: '#64748b', capFill: '#64748b', pillBg: 'rgba(226, 232, 240, 0.88)', textFill: '#475569' },
-  }[info.colorClass] || { fill: 'transparent', surface: 'transparent', border: '#64748b', capFill: '#64748b', pillBg: 'rgba(226, 232, 240, 0.88)', textFill: '#475569' };
+  }[info?.colorClass] || { fill: 'transparent', surface: 'transparent', border: '#64748b', capFill: '#64748b', pillBg: 'rgba(226, 232, 240, 0.88)', textFill: '#475569' };
 
   return {
     pct,
     h,
     y,
     wavePath,
-    pctLabel: info.percent !== null ? `${Math.round(info.percent)}%` : '--%',
+    pctLabel: info?.percent !== null && info?.percent !== undefined ? `${Math.round(info.percent)}%` : '--%',
     ...palette,
   };
+}
+
+function getTankLiquidMetrics(vehicle, tankKey = null) {
+  const info = getRowFuelInfo(vehicle);
+  if (tankKey === 'major' && info?.majorTank) {
+    return computeTankLiquidMetrics(info.majorTank);
+  }
+  if (tankKey === 'minor' && info?.minorTank) {
+    return computeTankLiquidMetrics(info.minorTank);
+  }
+  return computeTankLiquidMetrics(info);
 }
 
 function getVehicleActiveFuelAlert(imei, type) {
@@ -3118,10 +3229,129 @@ function toggleFleetVehicleVisibility(vehicle) {
 }
 
 let savedFleetNames = {};
+let savedFleetPlates = {};
+let savedFleetTypes = {};
+const savedDualTankCapacities = ref({});
 try {
   savedFleetNames = JSON.parse(localStorage.getItem('gps-fleet-custom-names') || '{}');
 } catch {
   savedFleetNames = {};
+}
+try {
+  savedFleetPlates = JSON.parse(localStorage.getItem('gps-fleet-custom-plates') || '{}');
+} catch {
+  savedFleetPlates = {};
+}
+try {
+  savedFleetTypes = JSON.parse(localStorage.getItem('gps-fleet-custom-types') || '{}');
+} catch {
+  savedFleetTypes = {};
+}
+try {
+  savedDualTankCapacities.value = JSON.parse(localStorage.getItem('gps-fleet-dual-capacities') || '{}') || {};
+} catch {
+  savedDualTankCapacities.value = {};
+}
+
+const showEditVehicleModal = ref(false);
+const editVehicleForm = reactive({
+  imei: '',
+  name: '',
+  plateNumber: '',
+  vehicleType: 'automobile',
+  majorCapacity: '',
+  minorCapacity: '',
+  isDualTank: false,
+  targetVehicle: null,
+});
+
+function openEditVehicleModal(vehicle) {
+  if (!vehicle) return;
+  const imei = String(vehicle.imei || '').trim();
+  const fuelInfo = getRowFuelInfo(vehicle);
+  editVehicleForm.imei = imei;
+  editVehicleForm.name = String((imei && savedFleetNames[imei]) || vehicle.name || '');
+  editVehicleForm.plateNumber = String(getVehiclePlateNumber(vehicle, imei) || '');
+  editVehicleForm.vehicleType = String((imei && savedFleetTypes[imei]) || vehicle.vehicleType || getDeviceCategory(vehicle) || 'automobile');
+  editVehicleForm.isDualTank = Boolean(fuelInfo?.isDualTank || imei === TRAILER_DEVICE_IMEI);
+  editVehicleForm.majorCapacity = editVehicleForm.isDualTank
+    ? (fuelInfo?.majorTank?.capacityLiters ?? 400)
+    : (fuelInfo?.capacityLiters ?? '');
+  editVehicleForm.minorCapacity = editVehicleForm.isDualTank
+    ? (fuelInfo?.minorTank?.capacityLiters ?? 200)
+    : '';
+  editVehicleForm.targetVehicle = vehicle;
+  showEditVehicleModal.value = true;
+}
+
+function submitEditVehicleModal() {
+  const imei = editVehicleForm.imei;
+  const nextName = String(editVehicleForm.name || '').trim();
+  if (!imei || !nextName) return;
+
+  savedFleetNames[imei] = nextName;
+  localStorage.setItem('gps-fleet-custom-names', JSON.stringify(savedFleetNames));
+
+  const nextPlate = String(editVehicleForm.plateNumber || '').trim();
+  if (nextPlate) {
+    savedFleetPlates[imei] = nextPlate;
+  } else {
+    delete savedFleetPlates[imei];
+  }
+  localStorage.setItem('gps-fleet-custom-plates', JSON.stringify(savedFleetPlates));
+
+  const nextType = String(editVehicleForm.vehicleType || '').trim();
+  if (nextType) {
+    savedFleetTypes[imei] = nextType;
+    localStorage.setItem('gps-fleet-custom-types', JSON.stringify(savedFleetTypes));
+  }
+
+  if (editVehicleForm.isDualTank) {
+    const majorNum = Number(editVehicleForm.majorCapacity);
+    const minorNum = Number(editVehicleForm.minorCapacity);
+    savedDualTankCapacities.value = {
+      ...savedDualTankCapacities.value,
+      [imei]: {
+        ...(Number.isFinite(majorNum) && majorNum > 0 ? { major: majorNum } : {}),
+        ...(Number.isFinite(minorNum) && minorNum > 0 ? { minor: minorNum } : {}),
+      },
+    };
+    localStorage.setItem('gps-fleet-dual-capacities', JSON.stringify(savedDualTankCapacities.value));
+  } else {
+    const capNum = Number(editVehicleForm.majorCapacity);
+    if (Number.isFinite(capNum) && capNum > 0) {
+      vehicleTankCapacities.value = { ...vehicleTankCapacities.value, [imei]: capNum };
+      localStorage.setItem('gps-fleet-tank-capacities', JSON.stringify(vehicleTankCapacities.value));
+    }
+  }
+
+  const idx = customMembers.value.findIndex(m => String(m.imei || '').trim() === imei);
+  if (idx !== -1) {
+    customMembers.value[idx] = {
+      ...customMembers.value[idx],
+      driverName: nextName,
+      plateNumber: nextPlate,
+      vehicleType: nextType || customMembers.value[idx].vehicleType,
+    };
+    saveStoredJsonArray(CUSTOM_MEMBERS_KEY, customMembers.value);
+  }
+
+  const marker = editVehicleForm.targetVehicle?.marker;
+  if (marker) {
+    const vData = marker.options.vehicleData || {};
+    marker.options.vehicleData = {
+      ...vData,
+      deviceName: nextName,
+      plateNumber: nextPlate,
+      vehicleType: nextType || vData.vehicleType,
+    };
+    marker.setIcon(createTruckIcon({ ...marker.options.vehicleData, imei }));
+    marker.setPopupContent(buildOtherAccountPopup(marker.options.vehicleData, marker.options.vehicleAddress || null));
+  }
+
+  vehicleListVersion.value++;
+  showEditVehicleModal.value = false;
+  showToast(isRtl.value ? 'تم حفظ تعديلات المركبة' : 'Vehicle info updated');
 }
 
 const filteredAccounts = computed(() => {
@@ -3134,10 +3364,13 @@ const filteredAccounts = computed(() => {
 
 const FOX_FLEET_ACCOUNT_ID = IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_ID : 'fox-company-fleet';
 const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
+const FOX_FLEET_TRAILER_TARGET = 'fox-company-fleet:trailer';
 // نبيل's truck: the ProTrack tracker the fuel server reads (the map no longer uses TrackSolid)
 const JUMBO_ACTIVE_IMEI = '865116081389155';
 const JUMBO_INACTIVE_IMEI = '353701092524020';
 const JUMBO_DISPLAY_NAME = 'نبيل عبد العال (جامبو)';
+const TRAILER_DEVICE_IMEI = 'esp32-3C6755148964';
+const TRAILER_DISPLAY_NAME = 'تريلا (esp32-3C6755148964)';
 
 const CUSTOM_ACCOUNTS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_accounts_v1' : 'awa_custom_accounts_v1';
 const CUSTOM_SUBGROUPS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_subgroups_v1' : 'awa_custom_subgroups_v1';
@@ -3192,6 +3425,44 @@ function getJumboActiveMarker() {
   );
 }
 
+function getTrailerActiveMarker() {
+  return (
+    otherAccountMarkers.find(
+      m => String(m?.options?.vehicleImei || '').trim() === TRAILER_DEVICE_IMEI
+    ) ||
+    null
+  );
+}
+
+function ensureBuiltInTrailerMarker() {
+  if (IS_DEMO_MODE || !mapInstance) return null;
+  const existing = getTrailerActiveMarker();
+  if (existing) return existing;
+  return upsertOtherAccountVehicleMarker(
+    {
+      imei: TRAILER_DEVICE_IMEI,
+      deviceName: TRAILER_DISPLAY_NAME,
+      plateNumber: 'تريلا ١',
+      mcType: 'ESP32-FUEL',
+      vehicleType: 'trailerTruck',
+      account: FOX_FLEET_TRAILER_TARGET,
+      accountName: 'Trailer',
+      lat: 30.0145,
+      lng: 31.4320,
+      speed: 0,
+      direction: 45,
+      status: '1',
+      accStatus: '1',
+      online: true,
+      hasAlert: false,
+      gpsTime: new Date().toISOString().slice(0, 19).replace('T', ' '),
+      locDesc: 'Cairo Ring Road / Sokhna Axis, Egypt',
+      _isStale: true,
+    },
+    { fromLivePoll: false, syncInventory: false }
+  );
+}
+
 function getCustomMembersForSubgroup(target) {
   return customMembers.value.filter(m => m.subgroupTarget === target);
 }
@@ -3203,8 +3474,9 @@ const MEMBER_VEHICLE_TYPE_OPTIONS = Object.freeze([
   { value: 'bus',        labelEn: 'City Bus',             labelAr: 'أتوبيس نقل عام' },
   { value: 'schoolBus',  labelEn: 'School Bus / Minibus', labelAr: 'أتوبيس مدرسة / ميني باص' },
   { value: 'tricycle',   labelEn: 'Tuk Tuk',              labelAr: 'توك توك' },
-  { value: 'pickup',     labelEn: 'Pickup',               labelAr: 'بيك أب' },
-  { value: 'truck',      labelEn: 'Jumbo Truck',          labelAr: 'جامبو / شاحنة' },
+  { value: 'pickup',       labelEn: 'Pickup',               labelAr: 'بيك أب' },
+  { value: 'truck',        labelEn: 'Jumbo Truck',          labelAr: 'جامبو / شاحنة' },
+  { value: 'trailerTruck', labelEn: 'Trailer Truck',        labelAr: 'تريلا / شاحنة مقطورة' },
 ]);
 
 function getMemberVehicleTypeLabel(typeKey) {
@@ -3213,7 +3485,13 @@ function getMemberVehicleTypeLabel(typeKey) {
 }
 
 function getMemberVehiclePreviewSvg(typeKey, statusKey = 'moving') {
-  return buildEgyptianVehicleSvg({ category: typeKey || 'automobile', statusKey, heading: 0 }).svg;
+  return buildEgyptian3dSidebarSvg(typeKey || 'automobile');
+}
+
+function getSidebarUnifiedVehicleSvg(vehicle) {
+  const imei = String(vehicle?.imei || '').trim();
+  const rawType = (imei && savedFleetTypes[imei]) || vehicle?.vehicleType || getDeviceCategory(vehicle) || 'truck';
+  return buildEgyptian3dSidebarSvg(rawType);
 }
 
 function buildCustomMemberVehicleRow(member) {
@@ -3250,6 +3528,24 @@ const sidebarVehicles = computed(() => {
       });
     }
     const extra = getCustomMembersForSubgroup(FOX_FLEET_JUMBO_TARGET).map(buildCustomMemberVehicleRow);
+    return [...list, ...extra];
+  }
+
+  if (selectedAccount.value === FOX_FLEET_TRAILER_TARGET) {
+    const trailerMarker = getTrailerActiveMarker() || ensureBuiltInTrailerMarker();
+    const list = [
+      {
+        key: `${FOX_FLEET_TRAILER_TARGET}:${TRAILER_DEVICE_IMEI}`,
+        imei: TRAILER_DEVICE_IMEI,
+        marker: trailerMarker,
+        name: TRAILER_DISPLAY_NAME,
+        originalName: TRAILER_DISPLAY_NAME,
+        vehicleType: 'trailerTruck',
+        accountTarget: FOX_FLEET_TRAILER_TARGET,
+        accountName: 'Trailer',
+      },
+    ];
+    const extra = getCustomMembersForSubgroup(FOX_FLEET_TRAILER_TARGET).map(buildCustomMemberVehicleRow);
     return [...list, ...extra];
   }
 
@@ -3445,13 +3741,9 @@ function focusVehicleByMarker(marker, { syncSidebar = true } = {}) {
   } else {
     loadOtherAccountVehicleAddress(marker);
   }
-  const position = marker.getLatLng();
   const targetZoom = Math.max(mapInstance.getZoom(), 16);
-  if (!mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
-  mapInstance.setView(position, targetZoom, { animate: true });
-  elevateSelectedVehicleMarker(marker);
   applyAccountFilter();
-  marker.openPopup();
+  focusClusteredMarker(marker, targetZoom);
 }
 
 function selectFleetVehicle(vehicle) {
@@ -3475,11 +3767,8 @@ function locateFleetVehicle(vehicle) {
     showToast(t('toast.noValidGps'));
     return;
   }
-  const position = marker.getLatLng();
-  if (!mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
-  mapInstance.setView(position, Math.max(mapInstance.getZoom(), 16), { animate: true });
-  elevateSelectedVehicleMarker(marker);
-  marker.openPopup();
+  const targetZoom = Math.max(mapInstance.getZoom(), 16);
+  focusClusteredMarker(marker, targetZoom);
 }
 
 function editFleetVehicleName(vehicle) {
@@ -3497,6 +3786,7 @@ let deviceQtyChartInstance = null;
 let deviceAnalysisInstance = null;
 let modelPieInstance = null;
 let mapInstance = null;
+let vehicleClusterGroup = null;
 const showRealVehicles = ref(false);
 let realVehicleMarkers = [];
 let vehicleRefreshTimer = null;
@@ -3515,6 +3805,7 @@ const accountOptions = IS_DEMO_MODE
   ? [...DEMO_SUBGROUPS]
   : [
       { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo' },
+      { target: FOX_FLEET_TRAILER_TARGET, name: 'Trailer' },
     ];
 
 function getAccountVehicleCount(target) {
@@ -3522,6 +3813,10 @@ function getAccountVehicleCount(target) {
 
   if (target === FOX_FLEET_JUMBO_TARGET) {
     return (getJumboActiveMarker() ? 1 : 0) + getCustomMembersForSubgroup(target).length;
+  }
+
+  if (target === FOX_FLEET_TRAILER_TARGET) {
+    return 1 + getCustomMembersForSubgroup(target).length;
   }
 
   if (customSubgroups.value.some(s => s.target === target)) {
@@ -3641,11 +3936,12 @@ function createTruckIcon(vehicle = {}) {
     .replace(/"/g, '&quot;');
 
   // Preserve Uncle Nabil's approved white rigid Jumbo box truck (IMEI 863379051098618) 100% unchanged!
-  const isUncleNabilJumbo = imei === '865116081389155' || imei === '863379051098618' || !imei;
+  const isUncleNabilJumbo = !savedFleetTypes[imei] && (imei === '865116081389155' || imei === '863379051098618' || !imei);
 
   if (!isUncleNabilJumbo) {
     const customRec = customMembers.value.find(m => String(m.imei || '').trim() === imei);
     const rawCat =
+      savedFleetTypes[imei] ||
       customRec?.vehicleType ||
       vehicle.vehicleType ||
       (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei) ? tracksolidDeviceIcons[imei] : null) ||
@@ -3710,38 +4006,124 @@ function createTruckIcon(vehicle = {}) {
     popupAnchor: [0, -Math.round(iconHeight / 2) - 2]
   });
 }
+function ensureVehicleClusterGroup() {
+  if (!mapInstance) return null;
+  if (!vehicleClusterGroup) {
+    vehicleClusterGroup = new MarkerClusterGroup({
+      maxClusterRadius: 54,
+      spiderfyOnMaxZoom: true,
+      spiderfyDistanceMultiplier: 1.35,
+      showCoverageOnHover: false,
+      zoomToBoundsOnClick: true,
+      disableClusteringAtZoom: 16,
+      animate: true,
+      animateAddingMarkers: false,
+      chunkedLoading: true,
+      iconCreateFunction(cluster) {
+        const count = cluster.getChildCount();
+        const tier = count >= 50 ? 'lg' : count >= 10 ? 'md' : 'sm';
+        const px = tier === 'lg' ? 48 : tier === 'md' ? 42 : 36;
+        return L.divIcon({
+          html: `<div class="ts-uber-cluster ts-uber-cluster--${tier}"><span>${count}</span></div>`,
+          className: 'ts-uber-cluster-icon',
+          iconSize: L.point(px, px),
+          iconAnchor: L.point(px / 2, px / 2),
+        });
+      },
+    });
+  }
+  if (!playbackActive.value && !mapInstance.hasLayer(vehicleClusterGroup)) {
+    mapInstance.addLayer(vehicleClusterGroup);
+  }
+  return vehicleClusterGroup;
+}
+
+function hasVehicleMarkerOnMap(marker) {
+  return Boolean(vehicleClusterGroup && vehicleClusterGroup.hasLayer(marker));
+}
+
+function addVehicleMarkerToMap(marker) {
+  const clusterGroup = ensureVehicleClusterGroup();
+  if (clusterGroup && !clusterGroup.hasLayer(marker)) {
+    clusterGroup.addLayer(marker);
+  }
+}
+
+function removeVehicleMarkerFromMap(marker) {
+  if (vehicleClusterGroup && vehicleClusterGroup.hasLayer(marker)) {
+    vehicleClusterGroup.removeLayer(marker);
+  }
+  if (hasVehicleMarkerOnMap(marker)) {
+    mapInstance.removeLayer(marker);
+  }
+}
+
+function focusClusteredMarker(marker, targetZoom = 16) {
+  if (!marker || !mapInstance) return;
+  addVehicleMarkerToMap(marker);
+  const openFocused = () => {
+    if (mapInstance.getZoom() < targetZoom) {
+      mapInstance.setView(marker.getLatLng(), targetZoom, { animate: true });
+    }
+    elevateSelectedVehicleMarker(marker);
+    marker.openPopup();
+  };
+  if (vehicleClusterGroup && typeof vehicleClusterGroup.zoomToShowLayer === 'function') {
+    vehicleClusterGroup.zoomToShowLayer(marker, openFocused);
+  } else {
+    openFocused();
+  }
+}
+
 function applyAccountFilter() {
   if (!mapInstance) return;
   if (playbackActive.value) return;
 
+  const clusterGroup = ensureVehicleClusterGroup();
+  if (!clusterGroup) return;
+
+  const isFoxAllMode =
+    !IS_DEMO_MODE &&
+    selectedAccount.value === 'all' &&
+    activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID;
   const isJumboMode =
     !IS_DEMO_MODE &&
-    (selectedAccount.value === FOX_FLEET_JUMBO_TARGET ||
-      (selectedAccount.value === 'all' && activeMainAccountId.value === FOX_FLEET_ACCOUNT_ID));
+    (selectedAccount.value === FOX_FLEET_JUMBO_TARGET || isFoxAllMode);
+  const isTrailerMode =
+    !IS_DEMO_MODE &&
+    (selectedAccount.value === FOX_FLEET_TRAILER_TARGET || isFoxAllMode);
+
+  const toAdd = [];
+  const toRemove = [];
 
   realVehicleMarkers.forEach(marker => {
-    const accountVisible = !isJumboMode && (
+    const accountVisible = !isJumboMode && !isTrailerMode && (
       selectedAccount.value === 'all' ||
       selectedAccount.value === 'HK-Bus100'
     );
     const vehicleId = `${marker.options.vehicleAccount || 'HK-Bus100'}:${marker.options.vehicleImei || ''}`;
     const visible = accountVisible && !fleetHiddenVehicles.value.includes(vehicleId) && hasValidGpsFix(marker);
+    const onMap = clusterGroup.hasLayer(marker);
 
-    if (visible && !mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
-    if (!visible && mapInstance.hasLayer(marker)) mapInstance.removeLayer(marker);
+    if (visible && !onMap) toAdd.push(marker);
+    if (!visible && onMap) toRemove.push(marker);
   });
 
   otherAccountMarkers.forEach(marker => {
     const imei = String(marker.options.vehicleImei || '').trim();
-    const accountVisible = isJumboMode
-      ? imei === JUMBO_ACTIVE_IMEI
+    const accountVisible = (isJumboMode || isTrailerMode)
+      ? ((isJumboMode && imei === JUMBO_ACTIVE_IMEI) || (isTrailerMode && imei === TRAILER_DEVICE_IMEI))
       : (selectedAccount.value === 'all' || marker.options.vehicleAccount === selectedAccount.value);
     const vehicleId = `${marker.options.vehicleAccount || 'HK-Bus100'}:${imei || marker.options.vehicleKey || ''}`;
     const visible = accountVisible && !fleetHiddenVehicles.value.includes(vehicleId) && hasValidGpsFix(marker);
+    const onMap = clusterGroup.hasLayer(marker);
 
-    if (visible && !mapInstance.hasLayer(marker)) marker.addTo(mapInstance);
-    if (!visible && mapInstance.hasLayer(marker)) mapInstance.removeLayer(marker);
+    if (visible && !onMap) toAdd.push(marker);
+    if (!visible && onMap) toRemove.push(marker);
   });
+
+  if (toRemove.length) clusterGroup.removeLayers(toRemove);
+  if (toAdd.length) clusterGroup.addLayers(toAdd);
 }
 
 async function selectAccount(target) {
@@ -3754,7 +4136,9 @@ async function selectAccount(target) {
       ? 'كل الحسابات'
       : target === FOX_FLEET_JUMBO_TARGET
         ? 'Jumbo'
-        : (account?.name || customSub?.name || target);
+        : target === FOX_FLEET_TRAILER_TARGET
+          ? 'Trailer'
+          : (account?.name || customSub?.name || target);
   accountTreeExpanded.value = false;
   showDashboardSettings.value = false;
   if (
@@ -3825,29 +4209,32 @@ function formatFuelLitersValue(val, unit) {
   return `${formatted} ${unit}`;
 }
 
-function buildPopupFuelTankHtml(fuelInfo) {
+function renderSinglePopupTankCard(tankInfo, titleText = '') {
   const rtl = isRtl.value;
   const unit = rtl ? 'لتر' : 'L';
-  const hasData = !!(fuelInfo && fuelInfo.hasReading);
-  const fillPct = hasData && fuelInfo.percent !== null ? Math.max(0, Math.min(100, fuelInfo.percent)) : 0;
-  const displayPct = hasData && fuelInfo.percent !== null ? `${Math.round(fillPct)}%` : '--%';
+  const hasData = !!(tankInfo && tankInfo.hasReading);
+  const fillPct = hasData && tankInfo.percent !== null ? Math.max(0, Math.min(100, tankInfo.percent)) : 0;
+  const displayPct = hasData && tankInfo.percent !== null ? `${Math.round(fillPct)}%` : '--%';
   const currentVolLabel = rtl ? 'الكمية الحالية' : 'Current Volume';
   const totalCapLabel = rtl ? 'السعة الكلية' : 'Total Capacity';
-  const currentVolVal = hasData ? formatFuelLitersValue(fuelInfo.liters, unit) : (fuelInfo?.isLoading ? (rtl ? 'جارٍ التحميل...' : 'Loading...') : (rtl ? 'غير متاح' : 'Unavailable'));
-  const totalCapVal = fuelInfo && fuelInfo.capacityLiters !== null ? formatFuelLitersValue(fuelInfo.capacityLiters, unit) : '--';
+  const currentVolVal = hasData ? formatFuelLitersValue(tankInfo.liters, unit) : (tankInfo?.isLoading ? (rtl ? 'جارٍ التحميل...' : 'Loading...') : (rtl ? 'غير متاح' : 'Unavailable'));
+  const totalCapVal = tankInfo && tankInfo.capacityLiters !== null ? formatFuelLitersValue(tankInfo.capacityLiters, unit) : '--';
   const paletteMap = {
     good: { fill: '#22c55e', top: '#86efac', border: '#16a34a', text: '#15803d', bg: '#f0fdf4' },
     decreasing: { fill: '#f59e0b', top: '#fde68a', border: '#d97706', text: '#b45309', bg: '#fffbeb' },
     critical: { fill: '#ef4444', top: '#fca5a5', border: '#dc2626', text: '#b91c1c', bg: '#fef2f2' },
     unavailable: { fill: '#cbd5e1', top: '#e2e8f0', border: '#94a3b8', text: '#64748b', bg: '#f8fafc' },
   };
-  const pal = paletteMap[fuelInfo?.colorClass] || paletteMap.unavailable;
+  const pal = paletteMap[tankInfo?.colorClass] || paletteMap.unavailable;
   const innerHeight = 42;
   const liquidH = Number(((fillPct / 100) * innerHeight).toFixed(2));
   const liquidY = Number((52 - liquidH).toFixed(2));
   const liquidSvg = fillPct > 0
     ? `<rect x="7" y="${liquidY}" width="32" height="${liquidH}" rx="3" fill="${pal.fill}" />
        <rect x="7" y="${liquidY}" width="32" height="${Math.min(3, liquidH)}" rx="1.5" fill="${pal.top}" opacity="0.85" />`
+    : '';
+  const titleHtml = titleText
+    ? `<div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:4px;">${titleText}</div>`
     : '';
 
   return `
@@ -3863,9 +4250,10 @@ function buildPopupFuelTankHtml(fuelInfo) {
         </svg>
       </div>
       <div class="ts-popup-fuel-metrics">
+        ${titleHtml}
         <div class="ts-popup-fuel-top">
           <span class="ts-popup-fuel-pct" style="color:${pal.text};" dir="ltr">${displayPct}</span>
-          <span class="ts-popup-pill fuel-${fuelInfo?.colorClass || 'unavailable'}">${fuelInfo?.statusLabel || t('fuel.statusUnavailable')}</span>
+          <span class="ts-popup-pill fuel-${tankInfo?.colorClass || 'unavailable'}">${tankInfo?.statusLabel || t('fuel.statusUnavailable')}</span>
         </div>
         <div class="ts-popup-fuel-line">
           <span>${currentVolLabel}:</span>
@@ -3880,12 +4268,31 @@ function buildPopupFuelTankHtml(fuelInfo) {
   `;
 }
 
+function buildPopupFuelTankHtml(fuelInfo) {
+  const rtl = isRtl.value;
+  if (fuelInfo && fuelInfo.isDualTank && fuelInfo.majorTank && fuelInfo.minorTank) {
+    const majorTitle = rtl ? 'الخزان الرئيسي (Major Tank)' : 'Major Tank';
+    const minorTitle = rtl ? 'الخزان الفرعي (Minor Tank)' : 'Minor Tank';
+    return `
+      <div class="ts-popup-dual-tanks" style="display:flex;flex-direction:column;gap:6px;">
+        ${renderSinglePopupTankCard(fuelInfo.majorTank, majorTitle)}
+        ${renderSinglePopupTankCard(fuelInfo.minorTank, minorTitle)}
+      </div>
+    `;
+  }
+  return renderSinglePopupTankCard(fuelInfo);
+}
+
 function getVehiclePlateNumber(vehicleOrRaw, imeiOverride = '') {
   vehicleListVersion.value;
   serverFuel.value;
   const raw = vehicleOrRaw?.marker?.options?.vehicleData || vehicleOrRaw || {};
   const imei = String(imeiOverride || vehicleOrRaw?.imei || raw.imei || '').trim();
   const inv = imei ? allDevicesInventoryMap.value?.[imei] : null;
+
+  if (imei && savedFleetPlates[imei]) {
+    return savedFleetPlates[imei];
+  }
 
   // 1. Direct plate/registration fields from TrackSolid or device inventory
   const directCandidates = [
@@ -3928,9 +4335,13 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
   const plateHtml = plateNumber ? `<span class="ts-vehicle-plate-badge" dir="ltr">${plateNumber}</span>` : '';
   const imeiStr = String(vehicle.imei || '').trim();
   const customRec = imeiStr ? customMembers.value.find(m => String(m.imei || '').trim() === imeiStr) : null;
-  const popupVehType = imeiStr === JUMBO_ACTIVE_IMEI
-    ? 'truck'
-    : (customRec?.vehicleType || vehicle.vehicleType || (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imeiStr) ? tracksolidDeviceIcons[imeiStr] : 'automobile'));
+  const popupVehType = (imeiStr && savedFleetTypes[imeiStr])
+    ? savedFleetTypes[imeiStr]
+    : imeiStr === JUMBO_ACTIVE_IMEI
+      ? 'truck'
+      : imeiStr === TRAILER_DEVICE_IMEI
+        ? 'trailerTruck'
+        : (customRec?.vehicleType || vehicle.vehicleType || (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imeiStr) ? tracksolidDeviceIcons[imeiStr] : 'automobile'));
   const popupStatusKey = resolveTruckMarkerStatus(vehicle);
   const popupIconSvg = buildEgyptianVehicleSvg({ category: popupVehType, statusKey: popupStatusKey, heading: 0 }).svg;
   const speedText = formatPopupSpeed(vehicle.speed);
@@ -3968,7 +4379,7 @@ async function loadOtherAccountVehicleAddress(marker) {
     !marker ||
     !showOtherAccountVehicles.value ||
     !mapInstance ||
-    !mapInstance.hasLayer(marker)
+    !hasVehicleMarkerOnMap(marker)
   ) return;
 
   const vehicle = marker.options.vehicleData || {};
@@ -4015,7 +4426,7 @@ async function loadOtherAccountVehicleAddress(marker) {
     if (
       !showOtherAccountVehicles.value ||
       !mapInstance ||
-      !mapInstance.hasLayer(marker) ||
+      !hasVehicleMarkerOnMap(marker) ||
       !marker.isPopupOpen() ||
       currentKey !== locationKey
     ) return;
@@ -4039,7 +4450,7 @@ async function loadOtherAccountVehicleAddress(marker) {
     if (
       showOtherAccountVehicles.value &&
       mapInstance &&
-      mapInstance.hasLayer(marker) &&
+      hasVehicleMarkerOnMap(marker) &&
       marker.isPopupOpen() &&
       currentKey === locationKey
     ) {
@@ -4112,7 +4523,7 @@ async function refreshOtherAccountVehicle(marker) {
       otherAccountSelectedVehicleMarker !== marker ||
       !showOtherAccountVehicles.value ||
       !mapInstance ||
-      !mapInstance.hasLayer(marker)
+      !hasVehicleMarkerOnMap(marker)
     ) {
       return;
     }
@@ -4173,9 +4584,7 @@ function clearOtherAccountMarkers() {
   stopOtherAccountVehicleRefresh();
 
   otherAccountMarkers.forEach(marker => {
-    if (mapInstance && mapInstance.hasLayer(marker)) {
-      mapInstance.removeLayer(marker);
-    }
+    removeVehicleMarkerFromMap(marker);
   });
 
   otherAccountMarkers = [];
@@ -4198,10 +4607,10 @@ function upsertOtherAccountVehicleMarker(vehicle, { fromLivePoll = false, syncIn
   if (!vehicle || !mapInstance) return null;
   const lat = Number(vehicle.lat);
   const lng = Number(vehicle.lng);
-  const imei = IS_DEMO_MODE ? String(vehicle.imei || '').trim() : JUMBO_ACTIVE_IMEI;
+  const imei = IS_DEMO_MODE ? String(vehicle.imei || '').trim() : (String(vehicle.imei || '').trim() || JUMBO_ACTIVE_IMEI);
   if (!imei || !Number.isFinite(lat) || !Number.isFinite(lng) || isZeroCoords(lat, lng)) return null;
 
-  const account = IS_DEMO_MODE ? (vehicle.account || DEMO_SUBGROUPS[0].target) : FOX_FLEET_JUMBO_TARGET;
+  const account = IS_DEMO_MODE ? (vehicle.account || DEMO_SUBGROUPS[0].target) : (vehicle.account || FOX_FLEET_JUMBO_TARGET);
   const key = account + ':' + imei;
 
   if (fromLivePoll && !vehicle._isStale) {
@@ -4232,7 +4641,7 @@ function upsertOtherAccountVehicleMarker(vehicle, { fromLivePoll = false, syncIn
       vehicleData: vehicle,
     }).bindPopup(buildOtherAccountPopup(vehicle));
 
-    marker.addTo(mapInstance);
+    addVehicleMarkerToMap(marker);
 
     marker.on('click', () => {
       focusVehicleByMarker(marker);
@@ -4360,9 +4769,7 @@ async function loadOtherAccountVehicles() {
             if (otherAccountSelectedVehicleMarker === marker) {
               stopOtherAccountVehicleRefresh(marker);
             }
-            if (mapInstance && mapInstance.hasLayer(marker)) {
-              mapInstance.removeLayer(marker);
-            }
+            removeVehicleMarkerFromMap(marker);
             return false;
           }
           return true;
@@ -4378,6 +4785,7 @@ async function loadOtherAccountVehicles() {
         cachedAt: null,
       };
       applyAccountFilter();
+      vehicleClusterGroup?.refreshClusters();
       return;
     }
 
@@ -4403,6 +4811,7 @@ async function loadOtherAccountVehicles() {
     }
 
     liveSyncState.value = resolution.syncState;
+    ensureBuiltInTrailerMarker();
     applyAccountFilter();
 
     if (!response.ok) {
@@ -4431,6 +4840,7 @@ async function loadOtherAccountVehicles() {
       upsertOtherAccountVehicleMarker(resolution.vehicle, { fromLivePoll: false });
     }
     liveSyncState.value = resolution.syncState;
+    ensureBuiltInTrailerMarker();
     applyAccountFilter();
     console.error('TrackSolid single-vehicle live update error:', error.message);
   } finally {
@@ -4596,7 +5006,7 @@ async function refreshSelectedVehicle(marker) {
     if (
       selectedVehicleMarker !== marker ||
       !mapInstance ||
-      !mapInstance.hasLayer(marker)
+      !hasVehicleMarkerOnMap(marker)
     ) {
       return;
     }
@@ -4685,9 +5095,7 @@ async function toggleRealVehicles() {
         marker.closePopup();
       }
 
-      if (mapInstance) {
-        mapInstance.removeLayer(marker);
-      }
+      removeVehicleMarkerFromMap(marker);
     });
 
     realVehicleMarkers = [];
@@ -5955,6 +6363,7 @@ function getSubgroupsForMainAccount(mainAccId) {
     }
     return [
       { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo', isBuiltInJumbo: true },
+      { target: FOX_FLEET_TRAILER_TARGET, name: 'Trailer', isBuiltInTrailer: true },
       ...customSubs,
     ];
   }
@@ -6629,6 +7038,15 @@ async function ensureInventoryLoaded() {
         deviceGroup: 'Jumbo',
         status: 'NORMAL',
       },
+      [TRAILER_DEVICE_IMEI]: {
+        imei: TRAILER_DEVICE_IMEI,
+        deviceName: TRAILER_DISPLAY_NAME,
+        mcType: 'ESP32-FUEL',
+        account: FOX_FLEET_TRAILER_TARGET,
+        accountName: 'Trailer',
+        deviceGroup: 'Trailer',
+        status: 'NORMAL',
+      },
     };
     inventoryFetchedOnce = true;
   } finally {
@@ -7282,6 +7700,7 @@ const foxRootStatsLabel = computed(() => {
 const currentSelectedSubgroupName = computed(() => {
   if (selectedAccount.value === 'all') return t('breadcrumb.allSubgroups');
   if (selectedAccount.value === FOX_FLEET_JUMBO_TARGET) return 'Jumbo';
+  if (selectedAccount.value === FOX_FLEET_TRAILER_TARGET) return 'Trailer';
   const customSub = customSubgroups.value.find(item => item.target === selectedAccount.value);
   if (customSub) return customSub.name;
   const acc = accountOptions.find(item => item.target === selectedAccount.value);
@@ -7352,6 +7771,7 @@ const tsCategoryToIconfont = {
   automobile: 'icon-device-car',
   bus: 'icon-device-bus',
   truck: 'icon-device-truck',
+  trailerTruck: 'icon-device-truck',
   schoolBus: 'icon-device-schoolbuss',
   pickup: 'icon-device-pickups',
   tricycle: 'icon-device-tricycles',
@@ -8041,8 +8461,10 @@ function hideLiveMarkersForPlayback() {
   if (!mapInstance) return;
   [...realVehicleMarkers, ...otherAccountMarkers].forEach(m => {
     if (m.isPopupOpen?.()) m.closePopup();
-    if (mapInstance.hasLayer(m)) mapInstance.removeLayer(m);
   });
+  if (vehicleClusterGroup && mapInstance.hasLayer(vehicleClusterGroup)) {
+    mapInstance.removeLayer(vehicleClusterGroup);
+  }
 }
 
 function rebuildPlaybackLayers(zoomToRoute = true) {
@@ -8678,7 +9100,7 @@ function setBaseMapLayer(mode) {
   mapInstance.setView(savedCenter, savedZoom, { animate: false });
 
   // Preserve open vehicle popup without triggering auto-pan/recenter
-  if (openPopupMarker && mapInstance.hasLayer(openPopupMarker) && !openPopupMarker.isPopupOpen()) {
+  if (openPopupMarker && hasVehicleMarkerOnMap(openPopupMarker) && !openPopupMarker.isPopupOpen()) {
     openPopupMarker.openPopup();
     mapInstance.setView(savedCenter, savedZoom, { animate: false });
   }
@@ -9867,6 +10289,64 @@ function exportCustomerVehiclesCsv() {
   background: transparent;
   border: 0;
 }
+.ts-dual-mini-tanks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  margin-top: 2px;
+}
+.ts-mini-fuel-tank--compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ts-mini-tank-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #334155;
+  background: #e2e8f0;
+  border-radius: 4px;
+  padding: 1px 5px;
+  min-width: 36px;
+  text-align: center;
+}
+:deep(.ts-uber-cluster-icon) {
+  background: transparent;
+  border: 0;
+}
+:deep(.ts-uber-cluster) {
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  background: #0f172a;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.36), 0 0 0 4px rgba(15, 23, 42, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+:deep(.ts-uber-cluster:hover) {
+  transform: scale(1.08);
+  background: #1e293b;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.44), 0 0 0 6px rgba(37, 99, 235, 0.22);
+}
+:deep(.ts-uber-cluster--md) {
+  background: #172554;
+  font-size: 14px;
+  box-shadow: 0 4px 14px rgba(23, 37, 84, 0.4), 0 0 0 5px rgba(37, 99, 235, 0.22);
+}
+:deep(.ts-uber-cluster--lg) {
+  background: #0f172a;
+  font-size: 15px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.48), 0 0 0 6px rgba(245, 158, 11, 0.28);
+}
 :deep(.ts-truck-zoom-wrap) {
   width: 18px;
   height: 40px;
@@ -10746,9 +11226,13 @@ function exportCustomerVehiclesCsv() {
   filter: drop-shadow(0 1.5px 2.5px rgba(15, 23, 42, 0.22));
 }
 
-.ts-sidebar-custom-veh-icon :deep(svg) {
+.ts-sidebar-custom-veh-icon :deep(svg),
+.ts-sidebar-custom-veh-icon :deep(img) {
+  max-width: 38px;
   max-height: 34px;
   width: auto;
+  height: auto;
+  object-fit: contain;
   display: block;
 }
 
@@ -10820,9 +11304,13 @@ function exportCustomerVehiclesCsv() {
   filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.16));
 }
 
-.ts-veh-type-preview-icon :deep(svg) {
+.ts-veh-type-preview-icon :deep(svg),
+.ts-veh-type-preview-icon :deep(img) {
+  max-width: 44px;
   max-height: 38px;
   width: auto;
+  height: auto;
+  object-fit: contain;
   display: block;
 }
 
@@ -10881,9 +11369,13 @@ function exportCustomerVehiclesCsv() {
   filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.2));
 }
 
-.ts-veh-type-opt-icon :deep(svg) {
+.ts-veh-type-opt-icon :deep(svg),
+.ts-veh-type-opt-icon :deep(img) {
+  max-width: 44px;
   max-height: 34px;
   width: auto;
+  height: auto;
+  object-fit: contain;
   display: block;
 }
 
@@ -11077,9 +11569,13 @@ function exportCustomerVehiclesCsv() {
   filter: drop-shadow(0 1.5px 2.5px rgba(15, 23, 42, 0.22));
 }
 
-.ts-sidebar-custom-veh-icon :deep(svg) {
+.ts-sidebar-custom-veh-icon :deep(svg),
+.ts-sidebar-custom-veh-icon :deep(img) {
+  max-width: 38px;
   max-height: 34px;
   width: auto;
+  height: auto;
+  object-fit: contain;
   display: block;
 }
 
@@ -11151,9 +11647,13 @@ function exportCustomerVehiclesCsv() {
   filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.16));
 }
 
-.ts-veh-type-preview-icon :deep(svg) {
+.ts-veh-type-preview-icon :deep(svg),
+.ts-veh-type-preview-icon :deep(img) {
+  max-width: 44px;
   max-height: 38px;
   width: auto;
+  height: auto;
+  object-fit: contain;
   display: block;
 }
 
@@ -11212,9 +11712,13 @@ function exportCustomerVehiclesCsv() {
   filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.2));
 }
 
-.ts-veh-type-opt-icon :deep(svg) {
+.ts-veh-type-opt-icon :deep(svg),
+.ts-veh-type-opt-icon :deep(img) {
+  max-width: 44px;
   max-height: 34px;
   width: auto;
+  height: auto;
+  object-fit: contain;
   display: block;
 }
 

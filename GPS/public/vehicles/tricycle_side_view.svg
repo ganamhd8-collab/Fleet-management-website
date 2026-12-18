@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300">
+  <defs>
+    <linearGradient id="tukBodySide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1E293B"/>
+      <stop offset="1" stop-color="#0D1629"/>
+    </linearGradient>
+    <linearGradient id="tukRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F1F5F9"/>
+      <stop offset="1" stop-color="#94A3B8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Ground Shadow -->
+  <ellipse cx="320" cy="264" rx="196" ry="12" fill="#14213D" opacity="0.16"/>
+
+  <!-- Egyptian Tuk-Tuk Curved Canopy Roof (Facing Left) -->
+  <path d="M188 78 C210 56 266 52 346 52 L434 52 C464 52 480 68 484 96 L490 156 L458 156 L454 96 C452 80 442 74 426 74 L224 74 L196 146 L176 146 Z" fill="#1E293B"/>
+
+  <!-- Windshield Pillar & Glass -->
+  <path d="M174 148 L206 76 L224 76 L196 148 Z" fill="#283C5C"/>
+  <path d="M208 82 L218 82 L194 144 L184 144 Z" fill="#65C2C8" opacity="0.32"/>
+
+  <!-- Interior Passenger Seat Silhouette -->
+  <path d="M366 154 L434 154 L444 114 L424 114 L416 142 L366 142 Z" fill="#334155"/>
+  <!-- Driver Seat & Handlebar -->
+  <rect x="242" y="144" width="38" height="14" rx="5" fill="#334155"/>
+  <path d="M204 142 L226 124 L236 128" stroke="#94A3B8" stroke-width="5" stroke-linecap="round" fill="none"/>
+
+  <!-- Main Lower Tuk-Tuk Body (Front Nose + Open Passenger Step + Rear Engine) -->
+  <path d="M132 194 C136 164 154 146 184 146 L246 146 L256 188 L368 188 L382 146 L488 146 C498 146 504 154 504 166 L504 218 C504 226 496 232 486 232 L456 232 C450 202 432 188 408 188 C384 188 366 202 360 232 L220 232 C214 202 196 188 172 188 C148 188 134 202 132 222 Z" fill="url(#tukBodySide)" stroke="#475569" stroke-width="1.4"/>
+
+  <!-- Classic Gold/Amber Egyptian Tuk-Tuk Trim Band -->
+  <path d="M144 176 L248 176 L252 186 L140 186 Z" fill="#F5B82E"/>
+  <path d="M376 176 L502 176 L502 186 L372 186 Z" fill="#F5B82E"/>
+
+  <!-- Front Headlight & Rear Taillight -->
+  <ellipse cx="144" cy="166" rx="10" ry="12" fill="#E8F3FC"/>
+  <rect x="492" y="160" width="12" height="24" rx="3" fill="#C2413A"/>
+
+  <!-- Front Wheel (Smaller, Single Fork) -->
+  <g transform="translate(174, 232)">
+    <circle cx="0" cy="0" r="32" fill="#14213D"/>
+    <circle cx="0" cy="0" r="23" fill="#24344D"/>
+    <circle cx="0" cy="0" r="14" fill="url(#tukRim)"/>
+    <circle cx="0" cy="0" r="6" fill="#14213D"/>
+  </g>
+
+  <!-- Rear Wheel -->
+  <g transform="translate(408, 232)">
+    <circle cx="0" cy="0" r="34" fill="#14213D"/>
+    <circle cx="0" cy="0" r="24" fill="#24344D"/>
+    <circle cx="0" cy="0" r="15" fill="url(#tukRim)"/>
+    <circle cx="0" cy="0" r="6" fill="#14213D"/>
+  </g>
+</svg>
