@@ -711,6 +711,7 @@ import { isDemoSession } from '../utils/demoMockData.js';
 
 const JUMBO_PROTRACK_IMEI = '865116081389155';
 const JUMBO_TRACKSOLID_IMEI = '863379051098618';
+const TRAILER_TRACKSOLID_IMEI = '863379051116451';
 
 const props = defineProps({
   isRtl: { type: Boolean, default: false },
@@ -956,7 +957,7 @@ async function loadTrackReport(forceRefresh = false) {
     return;
   }
   const liveMode = !isDemoSession();
-  if (liveMode && imei !== JUMBO_PROTRACK_IMEI && imei !== JUMBO_TRACKSOLID_IMEI) {
+  if (liveMode && imei !== JUMBO_PROTRACK_IMEI && imei !== JUMBO_TRACKSOLID_IMEI && imei !== TRAILER_TRACKSOLID_IMEI) {
     trackError.value = props.isRtl ? 'يرجى اختيار مركبة صالحة.' : 'Please select a valid vehicle.';
     return;
   }
