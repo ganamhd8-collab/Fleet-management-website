@@ -3096,13 +3096,19 @@ function selectTreeVehicle(accountTarget, veh) {
 }
 
 const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
+const FOX_FLEET_TRAILER_TARGET = 'fox-company-fleet:trailer';
 const JUMBO_ACTIVE_IMEI = '865116081389155';
 const JUMBO_DISPLAY_NAME = 'نبيل عبد العال (جامبو)';
+const TRAILER_ACTIVE_IMEI = '863379051116451';
+const TRAILER_DISPLAY_NAME = '3272 محمد عبدالغفار';
+const TRAILER_PLATE_NUMBER = '3272';
+const LIVE_ALLOWED_IMEIS = new Set([JUMBO_ACTIVE_IMEI, TRAILER_ACTIVE_IMEI]);
 
 const accountOptions = IS_DEMO_MODE
   ? [...DEMO_ACCOUNT_OPTIONS]
   : [
       { target: FOX_FLEET_JUMBO_TARGET, name: 'Jumbo' },
+      { target: FOX_FLEET_TRAILER_TARGET, name: 'Trailer' },
     ];
 
 function getAccountVehicleCount(target) {
@@ -3131,10 +3137,12 @@ function getTracksolidMarkerIcon(vehicle = {}) {
     (imei && savedFleetTypes[imei]) ||
     ((imei === JUMBO_SPECIAL_IMEI || imei === JUMBO_ACTIVE_IMEI)
       ? 'truck'
-      : vehicle.vehicleType ||
-        (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
-          ? tracksolidDeviceIcons[imei]
-          : (vehicle.iconCategory || vehicle.vehicleIcon || vehicle.icon || 'automobile')));
+      : imei === TRAILER_ACTIVE_IMEI
+        ? 'trailerTruck'
+        : vehicle.vehicleType ||
+          (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
+            ? tracksolidDeviceIcons[imei]
+            : (vehicle.iconCategory || vehicle.vehicleIcon || vehicle.icon || 'automobile')));
   const category = normalizeEgyptianVehicleCategory(rawCategory);
 
   const rawDir = vehicle.heading ?? vehicle.course ?? vehicle.bearing ?? vehicle.direction;
@@ -3459,7 +3467,9 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
     ? savedFleetTypes[imeiStr]
     : (imeiStr === JUMBO_SPECIAL_IMEI || imeiStr === JUMBO_ACTIVE_IMEI)
       ? 'truck'
-      : (vehicle.vehicleType || (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imeiStr) ? tracksolidDeviceIcons[imeiStr] : 'automobile'));
+      : imeiStr === TRAILER_ACTIVE_IMEI
+        ? 'trailerTruck'
+        : (vehicle.vehicleType || (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imeiStr) ? tracksolidDeviceIcons[imeiStr] : 'automobile'));
   const st = String(vehicle.status ?? '').trim().toLowerCase();
   const spd = Number(vehicle.speed);
   const popupStatusKey =
@@ -3614,13 +3624,15 @@ async function refreshOtherAccountVehicle(marker) {
     const account = marker.options.vehicleAccount;
     const imei = marker.options.vehicleImei;
 
-    if (!IS_DEMO_MODE && String(imei) !== JUMBO_ACTIVE_IMEI) return;
+    if (!IS_DEMO_MODE && !LIVE_ALLOWED_IMEIS.has(String(imei))) return;
 
     const url = IS_DEMO_MODE
       ? '/api/tracksolid/other-account-device-location?account=' +
         encodeURIComponent(account) +
         '&imei=' + encodeURIComponent(imei)
-      : '/api/fuel/gps/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI);
+      : String(imei) === JUMBO_ACTIVE_IMEI
+        ? '/api/fuel/gps/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI)
+        : '/api/tracksolid/device-location?imei=' + encodeURIComponent(TRAILER_ACTIVE_IMEI);
 
     const response = await fetch(url);
 
@@ -3744,52 +3756,88 @@ async function loadOtherAccountVehicles() {
       vehicles = Array.isArray(data.result) ? data.result : [];
       failedAccounts = Array.isArray(data.failedAccounts) ? data.failedAccounts : [];
     } else {
-      // Single-vehicle live mode: request ONLY Nabil Abdel Aal — Jumbo 1375 (ProTrack IMEI 865116081389155)
-      let jumboVehicle = null;
-      try {
-        const res = await fetch('/api/fuel/gps/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI));
-        if (res.ok) {
-          const payload = await res.json().catch(() => null);
-          const candidate = payload?.result?.[0] || payload?.data || payload;
-          if (candidate && Number.isFinite(Number(candidate.lat)) && Number.isFinite(Number(candidate.lng)) && !isZeroCoords(candidate.lat, candidate.lng)) {
-            jumboVehicle = {
-              ...candidate,
-              imei: JUMBO_ACTIVE_IMEI,
-              deviceName: JUMBO_DISPLAY_NAME,
-              plateNumber: candidate.plateNumber || '١٣٧٥ جامبو',
-              vehicleType: 'truck',
-              account: FOX_FLEET_JUMBO_TARGET,
-              accountName: 'Jumbo',
-            };
+      // Strict two-vehicle live mode:
+      // 1) Nabil Abdel Aal — Jumbo 1375 (ProTrack IMEI 865116081389155 via /api/fuel/gps/device-location)
+      // 2) 3272 محمد عبدالغفار — Trailer (TrackSolid Pro IMEI 863379051116451 via /api/tracksolid/device-location)
+      const fetchJumbo = async () => {
+        try {
+          const res = await fetch('/api/fuel/gps/device-location?imei=' + encodeURIComponent(JUMBO_ACTIVE_IMEI));
+          if (res.ok) {
+            const payload = await res.json().catch(() => null);
+            const candidate = payload?.result?.[0] || payload?.data || payload;
+            if (candidate && Number.isFinite(Number(candidate.lat)) && Number.isFinite(Number(candidate.lng)) && !isZeroCoords(candidate.lat, candidate.lng)) {
+              return {
+                ...candidate,
+                imei: JUMBO_ACTIVE_IMEI,
+                deviceName: JUMBO_DISPLAY_NAME,
+                plateNumber: candidate.plateNumber || '١٣٧٥ جامبو',
+                vehicleType: 'truck',
+                account: FOX_FLEET_JUMBO_TARGET,
+                accountName: 'Jumbo',
+              };
+            }
           }
-        }
-      } catch {}
-
-      if (!jumboVehicle) {
+        } catch {}
         const existingMarker = otherAccountMarkers.find(item => item.options.vehicleImei === JUMBO_ACTIVE_IMEI);
         if (existingMarker?.options?.vehicleData) {
-          jumboVehicle = existingMarker.options.vehicleData;
-        } else {
-          jumboVehicle = {
-            imei: JUMBO_ACTIVE_IMEI,
-            deviceName: JUMBO_DISPLAY_NAME,
-            plateNumber: '١٣٧٥ جامبو',
-            vehicleType: 'truck',
-            account: FOX_FLEET_JUMBO_TARGET,
-            accountName: 'Jumbo',
-            lat: 30.0882,
-            lng: 31.3485,
-            speed: 0,
-            direction: 72,
-            status: '1',
-            accStatus: '1',
-            gpsTime: new Date().toISOString().slice(0, 19).replace('T', ' '),
-            locDesc: 'Cairo Ring Road, Egypt',
+          return existingMarker.options.vehicleData;
+        }
+        return {
+          imei: JUMBO_ACTIVE_IMEI,
+          deviceName: JUMBO_DISPLAY_NAME,
+          plateNumber: '١٣٧٥ جامبو',
+          vehicleType: 'truck',
+          account: FOX_FLEET_JUMBO_TARGET,
+          accountName: 'Jumbo',
+          lat: 30.0882,
+          lng: 31.3485,
+          speed: 0,
+          direction: 72,
+          status: '1',
+          accStatus: '1',
+          gpsTime: new Date().toISOString().slice(0, 19).replace('T', ' '),
+          locDesc: 'Cairo Ring Road, Egypt',
+        };
+      };
+
+      const fetchTrailer3272 = async () => {
+        try {
+          const res = await fetch('/api/tracksolid/device-location?imei=' + encodeURIComponent(TRAILER_ACTIVE_IMEI));
+          if (res.ok) {
+            const payload = await res.json().catch(() => null);
+            const candidate = Array.isArray(payload?.result)
+              ? payload.result[0]
+              : (payload?.data || payload);
+            if (candidate && Number.isFinite(Number(candidate.lat)) && Number.isFinite(Number(candidate.lng)) && !isZeroCoords(candidate.lat, candidate.lng)) {
+              return {
+                ...candidate,
+                imei: TRAILER_ACTIVE_IMEI,
+                deviceName: TRAILER_DISPLAY_NAME,
+                plateNumber: candidate.plateNumber || TRAILER_PLATE_NUMBER,
+                vehicleType: 'trailerTruck',
+                account: FOX_FLEET_TRAILER_TARGET,
+                accountName: 'Trailer',
+                _isStale: Boolean(payload?.stale),
+              };
+            }
+          }
+        } catch {}
+        const existingMarker = otherAccountMarkers.find(item => item.options.vehicleImei === TRAILER_ACTIVE_IMEI);
+        if (existingMarker?.options?.vehicleData) {
+          return {
+            ...existingMarker.options.vehicleData,
+            _isStale: true,
           };
         }
-      }
+        return null;
+      };
 
-      vehicles = [jumboVehicle];
+      const [jumboVehicle, trailerVehicle] = await Promise.all([
+        fetchJumbo(),
+        fetchTrailer3272(),
+      ]);
+
+      vehicles = [jumboVehicle, ...(trailerVehicle ? [trailerVehicle] : [])];
     }
 
     const failedAccountSet = new Set(
@@ -5841,6 +5889,7 @@ function getResolvedVehicleCategory(vehicle) {
     return normalizeEgyptianVehicleCategory(savedFleetTypes[imei]);
   }
   if (imei === JUMBO_SPECIAL_IMEI || imei === JUMBO_ACTIVE_IMEI) return 'truck';
+  if (imei === TRAILER_ACTIVE_IMEI) return 'trailerTruck';
   return normalizeEgyptianVehicleCategory(getDeviceCategory(vehicle));
 }
 
@@ -6767,7 +6816,7 @@ async function loadHistoricalTrack() {
     return;
   }
   const rawImei = String(v.imei).trim();
-  if (!IS_DEMO_MODE && rawImei !== JUMBO_ACTIVE_IMEI && rawImei !== JUMBO_SPECIAL_IMEI) {
+  if (!IS_DEMO_MODE && rawImei !== JUMBO_ACTIVE_IMEI && rawImei !== JUMBO_SPECIAL_IMEI && rawImei !== TRAILER_ACTIVE_IMEI) {
     playbackError.value = t('pb.errSelectVehicle');
     return;
   }
