@@ -90,7 +90,7 @@
             </nav>
 
             <span class="ts-col-meta-pill is-primary">
-              {{ drillLevel === 'accounts' ? filteredMainAccounts.length : (drillLevel === 'subgroups' ? orderedFilteredAccounts.length : sidebarVehicles.length) }}
+              {{ drillLevel === 'accounts' ? filteredHierarchyMainAccounts.length : (drillLevel === 'subgroups' ? orderedFilteredAccounts.length : sidebarVehicles.length) }}
             </span>
           </div>
 
@@ -118,29 +118,130 @@
               </button>
             </div>
 
-            <div class="ts-drill-scroll">
-              <button
-                v-for="mainAcc in filteredMainAccounts"
+            <div class="ts-drill-scroll ts-hier-scroll" data-testid="fuel-account-hierarchy">
+              <div
+                v-for="mainAcc in filteredHierarchyMainAccounts"
                 :key="mainAcc.id"
-                type="button"
-                class="ts-drill-card is-main-account"
+                class="ts-hier-account-block"
                 :data-main-account="mainAcc.id"
-                @click="enterSubgroupsLevel(mainAcc.id)"
               >
-                <span class="ts-acc-badge gold ts-drill-badge" aria-hidden="true">
-                  <i class="iconfont icon-account"></i>
-                </span>
-                <span class="ts-drill-card-body">
-                  <span class="ts-drill-card-title">{{ mainAcc.name }}</span>
-                  <span class="ts-drill-card-sub">
-                    {{ t('accounts.subgroupsBadge', { count: mainAcc.subgroupCount }) }} · {{ t('devices.vehiclesCount', { count: mainAcc.vehicleCount }) }}
+                <!-- Level 1: Account Header (Expanded by default, click to collapse/expand) -->
+                <div
+                  class="ts-hier-account-header"
+                  :class="{ collapsed: !isMainAccountExpanded(mainAcc.id) && !mainAccountSearch.trim() }"
+                  :data-testid="'fuel-account-toggle-' + mainAcc.id"
+                  role="button"
+                  tabindex="0"
+                  :aria-expanded="isMainAccountExpanded(mainAcc.id) || Boolean(mainAccountSearch.trim())"
+                  @click="toggleMainAccountExpanded(mainAcc.id)"
+                  @keydown.enter.prevent="toggleMainAccountExpanded(mainAcc.id)"
+                  @keydown.space.prevent="toggleMainAccountExpanded(mainAcc.id)"
+                >
+                  <span
+                    class="ts-hier-caret"
+                    :class="{ collapsed: !isMainAccountExpanded(mainAcc.id) && !mainAccountSearch.trim() }"
+                    aria-hidden="true"
+                  >▾</span>
+                  <span class="ts-acc-badge gold ts-drill-badge" aria-hidden="true">
+                    <i class="iconfont icon-account"></i>
                   </span>
-                </span>
-                <span class="ts-tree-count-pill is-parent">{{ mainAcc.vehicleCount }}</span>
-                <span class="ts-drill-chevron" aria-hidden="true">{{ isRtl ? '‹' : '›' }}</span>
-              </button>
+                  <span class="ts-drill-card-body">
+                    <span class="ts-drill-card-title">{{ mainAcc.name }}</span>
+                    <span class="ts-drill-card-sub">
+                      {{ t('accounts.subgroupsBadge', { count: mainAcc.subgroupCount }) }} · {{ t('devices.vehiclesCount', { count: mainAcc.vehicleCount }) }}
+                    </span>
+                  </span>
+                  <span class="ts-tree-count-pill is-parent">{{ mainAcc.vehicleCount }}</span>
+                  <button
+                    type="button"
+                    class="ts-hier-open-btn"
+                    :title="isRtl ? 'عرض المجموعات الفرعية' : 'Open account subgroups'"
+                    @click.stop="enterSubgroupsLevel(mainAcc.id)"
+                  >
+                    <span aria-hidden="true">{{ isRtl ? '‹' : '›' }}</span>
+                  </button>
+                </div>
 
-              <p v-if="filteredMainAccounts.length === 0" class="ts-empty-state">{{ t('devices.emptyMatch') }}</p>
+                <!-- Level 2: Sub-Accounts (Expanded by default, click to collapse/expand) -->
+                <div
+                  v-if="isMainAccountExpanded(mainAcc.id) || mainAccountSearch.trim()"
+                  class="ts-hier-subgroups"
+                  :data-testid="'fuel-account-subgroups-' + mainAcc.id"
+                >
+                  <div
+                    v-for="sub in mainAcc.subgroups"
+                    :key="sub.target"
+                    class="ts-hier-sub-block"
+                    :data-account-target="sub.target"
+                  >
+                    <div
+                      class="ts-hier-sub-header"
+                      :class="{ active: selectedAccount === sub.target }"
+                      :data-testid="'fuel-subaccount-toggle-' + sub.target"
+                      role="button"
+                      tabindex="0"
+                      :aria-expanded="isSubAccountExpanded(sub.target) || Boolean(mainAccountSearch.trim())"
+                      @click="toggleSubAccountExpanded(sub.target)"
+                      @keydown.enter.prevent="toggleSubAccountExpanded(sub.target)"
+                      @keydown.space.prevent="toggleSubAccountExpanded(sub.target)"
+                    >
+                      <span
+                        class="ts-hier-caret"
+                        :class="{ collapsed: !isSubAccountExpanded(sub.target) && !mainAccountSearch.trim() }"
+                        aria-hidden="true"
+                      >▾</span>
+                      <span
+                        class="ts-acc-badge ts-hier-sub-badge"
+                        :class="sub.target === 'cam.fox' ? 'gold' : 'blue'"
+                        aria-hidden="true"
+                      >
+                        <i class="iconfont icon-account"></i>
+                      </span>
+                      <span class="ts-hier-sub-title">{{ sub.displayName }}</span>
+                      <span class="ts-tree-count-pill">{{ sub.vehicleCount }}</span>
+                      <button
+                        type="button"
+                        class="ts-hier-open-btn"
+                        :title="isRtl ? 'فتح مركبات المجموعة' : 'Open subgroup vehicles'"
+                        @click.stop="openSubgroupFromHierarchy(mainAcc.id, sub.target)"
+                      >
+                        <span aria-hidden="true">{{ isRtl ? '‹' : '›' }}</span>
+                      </button>
+                    </div>
+
+                    <!-- Level 3: Vehicles under this Sub-Account -->
+                    <div
+                      v-if="isSubAccountExpanded(sub.target) || mainAccountSearch.trim()"
+                      class="ts-hier-vehicles"
+                      :data-testid="'fuel-subaccount-vehicles-' + sub.target"
+                    >
+                      <button
+                        v-for="veh in sub.vehicles"
+                        :key="veh.key"
+                        type="button"
+                        class="ts-hier-vehicle-row"
+                        :class="{ active: selectedFleetVehicle && selectedFleetVehicle.imei === veh.imei }"
+                        :data-hier-vehicle-imei="veh.imei"
+                        :title="veh.name"
+                        @click="openVehicleFromHierarchy(mainAcc.id, sub.target, veh)"
+                      >
+                        <span class="ts-hier-veh-dot" :class="veh.stateClass" aria-hidden="true"></span>
+                        <span class="ts-hier-veh-name">{{ veh.name }}</span>
+                        <span v-if="veh.plateNumber" class="ts-vehicle-plate-badge ts-hier-veh-plate" dir="ltr">{{ veh.plateNumber }}</span>
+                      </button>
+                      <div v-if="sub.vehicles.length === 0" class="ts-hier-empty">
+                        {{ isRtl ? 'لا توجد مركبات' : 'No vehicles' }}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div v-if="mainAcc.subgroups.length === 0" class="ts-hier-empty">
+                    {{ isRtl ? 'لا توجد مجموعات فرعية' : 'No sub-accounts' }}
+                  </div>
+                </div>
+              </div>
+
+              <p v-if="filteredHierarchyMainAccounts.length === 0" class="ts-empty-state">{{ t('devices.emptyMatch') }}</p>
 
               <button
                 type="button"
@@ -6335,9 +6436,195 @@ const activeLeftRail = ref('Objects');
 const isAccountPanelCollapsed = ref(false);
 const isDevicePanelCollapsed = ref(false);
 
-// Single-Panel 3-Level Drill-Down Navigation State ('accounts' -> 'subgroups' -> 'vehicles')
+// Single-Panel Default Expanded Account Hierarchy + Drill-Down Navigation State
 const drillLevel = ref('accounts');
 const mainAccountSearch = ref('');
+// Everything Expanded by default — user can collapse/expand any Account or Sub-Account individually.
+const collapsedMainAccounts = ref({});
+const collapsedSubAccounts = ref({});
+
+function isMainAccountExpanded(mainAccId) {
+  return !collapsedMainAccounts.value[mainAccId];
+}
+
+function toggleMainAccountExpanded(mainAccId) {
+  collapsedMainAccounts.value = {
+    ...collapsedMainAccounts.value,
+    [mainAccId]: !collapsedMainAccounts.value[mainAccId],
+  };
+}
+
+function isSubAccountExpanded(target) {
+  return !collapsedSubAccounts.value[target];
+}
+
+function toggleSubAccountExpanded(target) {
+  collapsedSubAccounts.value = {
+    ...collapsedSubAccounts.value,
+    [target]: !collapsedSubAccounts.value[target],
+  };
+}
+
+function normalizeTreeSearchText(value) {
+  return String(value || '')
+    .replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, ch => String(ch.charCodeAt(0) - 0x06F0))
+    .toLowerCase();
+}
+
+function getVehiclesForSubgroupTree(target) {
+  vehicleListVersion.value;
+  const rawList = [];
+
+  if (target === FOX_FLEET_JUMBO_TARGET) {
+    const jumboMarker = getJumboActiveMarker();
+    const markerImei = String(jumboMarker?.options?.vehicleImei || '').trim();
+    if (!jumboMarker || markerImei !== JUMBO_INACTIVE_IMEI) {
+      rawList.push({
+        key: `${FOX_FLEET_JUMBO_TARGET}:${JUMBO_ACTIVE_IMEI}`,
+        imei: JUMBO_ACTIVE_IMEI,
+        marker: jumboMarker || null,
+        name: savedFleetNames[JUMBO_ACTIVE_IMEI] || JUMBO_DISPLAY_NAME,
+        originalName: JUMBO_DISPLAY_NAME,
+        accountTarget: FOX_FLEET_JUMBO_TARGET,
+        accountName: 'Jumbo',
+      });
+    }
+    rawList.push(...getCustomMembersForSubgroup(FOX_FLEET_JUMBO_TARGET).map(buildCustomMemberVehicleRow));
+  } else if (target === FOX_FLEET_TRAILER_TARGET) {
+    const trailerMarker = getTrailerActiveMarker();
+    rawList.push({
+      key: `${FOX_FLEET_TRAILER_TARGET}:${TRAILER_DEVICE_IMEI}`,
+      imei: TRAILER_DEVICE_IMEI,
+      marker: trailerMarker || null,
+      name: savedFleetNames[TRAILER_DEVICE_IMEI] || TRAILER_DISPLAY_NAME,
+      originalName: TRAILER_DISPLAY_NAME,
+      vehicleType: 'trailerTruck',
+      accountTarget: FOX_FLEET_TRAILER_TARGET,
+      accountName: 'Trailer',
+    });
+    rawList.push(...getCustomMembersForSubgroup(FOX_FLEET_TRAILER_TARGET).map(buildCustomMemberVehicleRow));
+  } else if (customSubgroups.value.some(s => s.target === target)) {
+    rawList.push(...getCustomMembersForSubgroup(target).map(buildCustomMemberVehicleRow));
+  } else {
+    const markers = target === 'HK-Bus100'
+      ? realVehicleMarkers
+      : otherAccountMarkers.filter(marker => marker.options.vehicleAccount === target);
+    for (const marker of markers) {
+      const data = marker.options.vehicleData || {};
+      const imei = String(marker.options.vehicleImei || '').trim();
+      const originalName = data.deviceName || data.driverName || imei || 'Vehicle';
+      rawList.push({
+        key: marker.options.vehicleKey || imei,
+        imei,
+        marker,
+        name: (imei && savedFleetNames[imei]) || originalName,
+        originalName,
+        accountTarget: target,
+        accountName: target,
+      });
+    }
+    rawList.push(...getCustomMembersForSubgroup(target).map(buildCustomMemberVehicleRow));
+  }
+
+  const seen = new Set();
+  const deduped = [];
+  for (const item of rawList) {
+    const imei = String(item.imei || '').trim();
+    const dedupeKey = imei || String(item.key || '');
+    if (!dedupeKey || seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    const displayName = (imei && savedFleetNames[imei]) || item.name || item.originalName || imei;
+    deduped.push({
+      ...item,
+      imei,
+      name: displayName,
+      plateNumber: getVehiclePlateNumber(item, imei),
+      stateClass: getVehicleStateClass(item),
+    });
+  }
+  return deduped;
+}
+
+const filteredHierarchyMainAccounts = computed(() => {
+  vehicleListVersion.value;
+  const q = normalizeTreeSearchText(mainAccountSearch.value.trim());
+  const baseAccounts = [
+    {
+      id: FOX_FLEET_ACCOUNT_ID,
+      name: IS_DEMO_MODE ? DEMO_MAIN_ACCOUNT_NAME : 'Fox Company Fleet',
+    },
+    ...customMainAccounts.value.map(acc => ({
+      id: acc.id,
+      name: acc.name,
+    })),
+  ];
+
+  const result = [];
+  for (const acc of baseAccounts) {
+    const accMatches = !q || normalizeTreeSearchText(acc.name).includes(q) || normalizeTreeSearchText(acc.id).includes(q);
+    const allSubs = getSubgroupsForMainAccount(acc.id).map(sub => {
+      const displayName = getAccountDisplayName(sub.target, sub.name);
+      const vehicles = getVehiclesForSubgroupTree(sub.target);
+      return {
+        ...sub,
+        displayName,
+        vehicleCount: vehicles.length,
+        vehicles,
+      };
+    });
+
+    const filteredSubs = [];
+    for (const sub of allSubs) {
+      const subMatches =
+        accMatches ||
+        normalizeTreeSearchText(sub.displayName).includes(q) ||
+        normalizeTreeSearchText(sub.name).includes(q) ||
+        normalizeTreeSearchText(sub.target).includes(q);
+      if (subMatches) {
+        filteredSubs.push(sub);
+      } else {
+        const matchingVehicles = sub.vehicles.filter(v =>
+          normalizeTreeSearchText(v.name).includes(q) ||
+          normalizeTreeSearchText(v.plateNumber).includes(q) ||
+          normalizeTreeSearchText(v.imei).includes(q)
+        );
+        if (matchingVehicles.length > 0) {
+          filteredSubs.push({
+            ...sub,
+            vehicles: matchingVehicles,
+          });
+        }
+      }
+    }
+
+    if (accMatches || filteredSubs.length > 0) {
+      const totalVehs = allSubs.reduce((sum, s) => sum + s.vehicleCount, 0);
+      result.push({
+        id: acc.id,
+        name: acc.name,
+        subgroupCount: allSubs.length,
+        vehicleCount: Math.max(getMainAccountVehicleCount(acc.id), totalVehs),
+        subgroups: filteredSubs,
+      });
+    }
+  }
+  return result;
+});
+
+function openSubgroupFromHierarchy(mainAccId, target) {
+  if (mainAccId) activeMainAccountId.value = mainAccId;
+  enterVehiclesLevel(target);
+}
+
+function openVehicleFromHierarchy(mainAccId, target, veh) {
+  if (mainAccId) activeMainAccountId.value = mainAccId;
+  enterVehiclesLevel(target);
+  nextTick(() => {
+    const match = sidebarVehicles.value.find(v => v.imei === veh.imei) || veh;
+    if (match) locateFleetVehicle(match);
+  });
+}
 
 const activeMainAccountName = computed(() => {
   if (activeMainAccountId.value === 'fox.co') {
@@ -14966,6 +15253,222 @@ function exportCustomerVehiclesCsv() {
   font-size: 10px;
   font-weight: 700;
   vertical-align: middle;
+}
+
+/* Default Expanded Account Hierarchy Tree (Accounts -> Sub-Accounts -> Vehicles) */
+.ts-hier-scroll {
+  gap: 8px;
+}
+
+.ts-hier-account-block {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #dbe4f0;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.ts-hier-account-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border-bottom: 1px solid #e2e8f0;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+}
+
+.ts-hier-account-header.collapsed {
+  border-bottom-color: transparent;
+}
+
+.ts-hier-account-header:hover {
+  background: #eff6ff;
+}
+
+.ts-hier-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  font-size: 12px;
+  color: #475569;
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+
+.ts-hier-caret.collapsed {
+  transform: rotate(-90deg);
+}
+
+.ts-web-main-frame.is-rtl .ts-hier-caret.collapsed {
+  transform: rotate(90deg);
+}
+
+.ts-hier-open-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ts-hier-open-btn:hover {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #1d4ed8;
+}
+
+.ts-hier-subgroups {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px 8px;
+  gap: 6px;
+  background: #ffffff;
+}
+
+.ts-hier-sub-block {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fafcff;
+  overflow: hidden;
+}
+
+.ts-hier-sub-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.14s ease;
+}
+
+.ts-hier-sub-header:hover {
+  background: #eff6ff;
+}
+
+.ts-hier-sub-header.active {
+  background: #e0ecff;
+}
+
+.ts-hier-sub-badge {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.ts-hier-sub-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-hier-vehicles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px 6px 24px;
+  border-top: 1px solid #eef2f7;
+  background: #ffffff;
+}
+
+.ts-web-main-frame.is-rtl .ts-hier-vehicles {
+  padding: 4px 24px 6px 6px;
+}
+
+.ts-hier-vehicle-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ts-web-main-frame.is-rtl .ts-hier-vehicle-row {
+  text-align: right;
+}
+
+.ts-hier-vehicle-row:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.ts-hier-vehicle-row.active {
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+.ts-hier-veh-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.ts-hier-veh-dot.online {
+  background: #16a34a;
+}
+
+.ts-hier-veh-dot.idling {
+  background: #f59e0b;
+}
+
+.ts-hier-veh-dot.parking {
+  background: #64748b;
+}
+
+.ts-hier-veh-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-hier-veh-plate {
+  font-size: 10.5px;
+  padding: 0 5px;
+}
+
+.ts-hier-empty {
+  padding: 6px 8px;
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-style: italic;
 }
 </style>
 

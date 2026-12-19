@@ -201,15 +201,18 @@
           </div>
 
           <div class="ts-account-tree-scroll">
-            <!-- Root Account: fox.co -->
+            <!-- Root Account: fox.co (Expanded by default, user can collapse) -->
             <div
               class="ts-tree-row ts-tree-parent"
               :class="{ active: selectedAccount === 'all' }"
+              data-testid="gps-root-account-row"
               @click="selectFoxRootAccount"
             >
               <span
                 class="ts-tree-caret"
                 :class="{ collapsed: !accountParentExpanded }"
+                data-testid="gps-root-account-toggle"
+                :title="accountParentExpanded ? (isRtl ? 'طي الحساب' : 'Collapse account') : (isRtl ? 'توسيع الحساب' : 'Expand account')"
                 @click.stop="accountParentExpanded = !accountParentExpanded"
               >▾</span>
               <i class="iconfont icon-account ts-acc-icon gold"></i>
@@ -226,31 +229,67 @@
               </span>
             </div>
 
-            <!-- 10 Child Accounts -->
-            <div v-if="accountParentExpanded || accountSearch.trim()" class="ts-tree-children">
+            <!-- Sub-Accounts & Nested Vehicles (All Expanded by default, user can collapse any) -->
+            <div v-if="accountParentExpanded || accountSearch.trim()" class="ts-tree-children" data-testid="gps-root-account-children">
               <div
                 v-for="account in orderedFilteredAccounts"
                 :key="account.target"
-                :data-account-target="account.target"
-                class="ts-tree-row ts-tree-child"
-                :class="{ active: selectedAccount === account.target }"
-                @click="selectAccount(account.target)"
+                class="ts-tree-subaccount-group"
               >
-                <i
-                  class="iconfont icon-account ts-acc-icon"
-                  :class="account.target === 'cam.fox' ? 'gold' : 'blue'"
-                ></i>
-                <span class="ts-tree-label">{{ getAccountDisplayName(account.target, account.name) }}({{ formatAccountCountPair(account.target) }})</span>
-                <span class="ts-tree-actions" @click.stop>
+                <div
+                  :data-account-target="account.target"
+                  class="ts-tree-row ts-tree-child"
+                  :class="{ active: selectedAccount === account.target }"
+                  @click="selectAccount(account.target)"
+                >
+                  <span
+                    class="ts-tree-caret"
+                    :class="{ collapsed: !isSubAccountExpanded(account.target) }"
+                    :data-testid="'gps-subaccount-toggle-' + account.target"
+                    :title="isSubAccountExpanded(account.target) ? (isRtl ? 'طي المجموعة الفرعية' : 'Collapse sub-account') : (isRtl ? 'توسيع المجموعة الفرعية' : 'Expand sub-account')"
+                    @click.stop="toggleSubAccountExpanded(account.target)"
+                  >▾</span>
+                  <i
+                    class="iconfont icon-account ts-acc-icon"
+                    :class="account.target === 'cam.fox' ? 'gold' : 'blue'"
+                  ></i>
+                  <span class="ts-tree-label">{{ getAccountDisplayName(account.target, account.name) }}({{ formatAccountCountPair(account.target) }})</span>
+                  <span class="ts-tree-actions" @click.stop>
+                    <button
+                      type="button"
+                      class="ts-tree-act-btn"
+                      :title="t('accounts.editTitle')"
+                      @click="openAccountEditModal(account.target)"
+                    >
+                      <i class="iconfont icon-edits"></i>
+                    </button>
+                  </span>
+                </div>
+
+                <!-- Vehicles directly under this Sub-Account -->
+                <div
+                  v-if="isSubAccountExpanded(account.target) || accountSearch.trim()"
+                  class="ts-tree-vehicles"
+                  :data-testid="'gps-subaccount-vehicles-' + account.target"
+                >
                   <button
+                    v-for="veh in getFilteredTreeVehicles(account.target)"
+                    :key="veh.key"
                     type="button"
-                    class="ts-tree-act-btn"
-                    :title="t('accounts.editTitle')"
-                    @click="openAccountEditModal(account.target)"
+                    class="ts-tree-vehicle-row"
+                    :class="{ active: selectedFleetVehicle && selectedFleetVehicle.imei === veh.imei }"
+                    :data-tree-vehicle-imei="veh.imei"
+                    :title="veh.name"
+                    @click="selectTreeVehicle(account.target, veh)"
                   >
-                    <i class="iconfont icon-edits"></i>
+                    <span class="ts-tree-veh-dot" :class="veh.stateClass" aria-hidden="true"></span>
+                    <span class="ts-tree-veh-name">{{ veh.name }}</span>
+                    <span v-if="veh.plateNumber" class="ts-vehicle-plate-badge ts-tree-veh-plate" dir="ltr">{{ veh.plateNumber }}</span>
                   </button>
-                </span>
+                  <div v-if="getFilteredTreeVehicles(account.target).length === 0" class="ts-tree-empty-sub">
+                    {{ isRtl ? 'لا توجد مركبات' : 'No vehicles' }}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -2973,8 +3012,88 @@ const showOtherAccountVehicles = ref(false);
 
 const selectedAccount = ref('all');
 const selectedAccountName = ref('كل الحسابات');
-const accountTreeExpanded = ref(false);
+const accountTreeExpanded = ref(true);
 const accountParentExpanded = ref(true);
+// Default Expanded Account Hierarchy: all sub-accounts start expanded; users can collapse/expand any individually.
+const collapsedSubAccounts = ref({});
+
+function isSubAccountExpanded(target) {
+  return !collapsedSubAccounts.value[target];
+}
+
+function toggleSubAccountExpanded(target) {
+  collapsedSubAccounts.value = {
+    ...collapsedSubAccounts.value,
+    [target]: !collapsedSubAccounts.value[target],
+  };
+}
+
+function getVehiclesForAccountTree(target) {
+  vehicleListVersion.value;
+  const markers = target === 'HK-Bus100'
+    ? realVehicleMarkers
+    : otherAccountMarkers.filter(marker => marker.options.vehicleAccount === target);
+
+  const seen = new Set();
+  const list = [];
+  for (const marker of markers) {
+    const data = marker.options.vehicleData || {};
+    const imei = String(marker.options.vehicleImei || '').trim();
+    const key = String(marker.options.vehicleKey || imei);
+    const dedupeKey = imei || key;
+    if (!dedupeKey || seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    const originalName = data.deviceName || data.driverName || imei || 'Vehicle';
+    const vehObj = {
+      key,
+      imei,
+      marker,
+      name: (imei && savedFleetNames[imei]) || originalName,
+      originalName,
+      plateNumber: getVehiclePlateNumber(data, imei),
+      accountName: target,
+    };
+    vehObj.stateClass = getVehicleStateClass(vehObj);
+    list.push(vehObj);
+  }
+  return list;
+}
+
+function normalizeTreeSearchText(value) {
+  return String(value || '')
+    .replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, ch => String(ch.charCodeAt(0) - 0x06F0))
+    .toLowerCase();
+}
+
+function getFilteredTreeVehicles(target) {
+  const all = getVehiclesForAccountTree(target);
+  const q = normalizeTreeSearchText(accountSearch.value.trim());
+  if (!q) return all;
+  const acc = accountOptions.find(a => a.target === target);
+  const accDisp = acc ? normalizeTreeSearchText(getAccountDisplayName(acc.target, acc.name)) : '';
+  if (
+    accDisp.includes(q) ||
+    (acc && normalizeTreeSearchText(acc.name).includes(q)) ||
+    normalizeTreeSearchText(target).includes(q)
+  ) {
+    return all;
+  }
+  return all.filter(v =>
+    normalizeTreeSearchText(v.name).includes(q) ||
+    normalizeTreeSearchText(v.plateNumber).includes(q) ||
+    normalizeTreeSearchText(v.imei).includes(q)
+  );
+}
+
+function selectTreeVehicle(accountTarget, veh) {
+  if (!veh) return;
+  if (selectedAccount.value !== 'all' && selectedAccount.value !== accountTarget) {
+    selectAccount(accountTarget);
+  }
+  const match = sidebarVehicles.value.find(v => v.imei === veh.imei) || veh;
+  locateFleetVehicle(match);
+}
 
 const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
 const JUMBO_ACTIVE_IMEI = '865116081389155';
@@ -5554,12 +5673,20 @@ const tsAccountDisplayOrder = [
 ];
 
 const orderedFilteredAccounts = computed(() => {
-  const q = accountSearch.value.trim().toLowerCase();
+  vehicleListVersion.value;
+  const q = normalizeTreeSearchText(accountSearch.value.trim());
   return accountOptions
     .filter(acc => {
       if (!q) return true;
-      const disp = getAccountDisplayName(acc.target, acc.name).toLowerCase();
-      return disp.includes(q) || acc.name.toLowerCase().includes(q) || acc.target.toLowerCase().includes(q);
+      const disp = normalizeTreeSearchText(getAccountDisplayName(acc.target, acc.name));
+      if (disp.includes(q) || normalizeTreeSearchText(acc.name).includes(q) || normalizeTreeSearchText(acc.target).includes(q)) {
+        return true;
+      }
+      return getVehiclesForAccountTree(acc.target).some(v =>
+        normalizeTreeSearchText(v.name).includes(q) ||
+        normalizeTreeSearchText(v.plateNumber).includes(q) ||
+        normalizeTreeSearchText(v.imei).includes(q)
+      );
     })
     .sort((a, b) => {
       const ia = tsAccountDisplayOrder.indexOf(a.target);
@@ -11216,5 +11343,100 @@ function exportCustomerVehiclesCsv() {
   color: #b91c1c;
   font-size: 12px;
   font-weight: 600;
+}
+
+/* Default Expanded Account Hierarchy Tree (Sub-Account -> Vehicles) */
+.ts-tree-subaccount-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.ts-tree-vehicles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 4px 20px;
+  margin-left: 10px;
+  border-left: 1.5px solid #e2e8f0;
+}
+
+.ts-web-main-frame.is-rtl .ts-tree-vehicles {
+  padding: 2px 20px 4px 0;
+  margin-left: 0;
+  margin-right: 10px;
+  border-left: 0;
+  border-right: 1.5px solid #e2e8f0;
+}
+
+.ts-tree-vehicle-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ts-web-main-frame.is-rtl .ts-tree-vehicle-row {
+  text-align: right;
+}
+
+.ts-tree-vehicle-row:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.ts-tree-vehicle-row.active {
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.ts-tree-veh-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.ts-tree-veh-dot.online {
+  background: #16a34a;
+}
+
+.ts-tree-veh-dot.idling {
+  background: #f59e0b;
+}
+
+.ts-tree-veh-dot.parking {
+  background: #64748b;
+}
+
+.ts-tree-veh-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-tree-veh-plate {
+  font-size: 10px;
+  padding: 0 5px;
+}
+
+.ts-tree-empty-sub {
+  padding: 4px 8px;
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: italic;
 }
 </style>
