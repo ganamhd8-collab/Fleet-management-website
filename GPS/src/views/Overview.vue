@@ -2947,9 +2947,8 @@ function focusClusteredMarker(marker, targetZoom = 16) {
   if (!marker || !mapInstance) return;
   addVehicleMarkerToMap(marker);
   const openFocused = () => {
-    if (mapInstance.getZoom() < targetZoom) {
-      mapInstance.setView(marker.getLatLng(), targetZoom, { animate: true });
-    }
+    const desiredZoom = Math.max(mapInstance.getZoom(), targetZoom);
+    mapInstance.setView(marker.getLatLng(), desiredZoom, { animate: true });
     elevateSelectedVehicleMarker(marker);
     marker.openPopup();
   };
@@ -4129,10 +4128,29 @@ function initModelPieChart() {
   });
 }
 
+const EGYPT_BOUNDS = L.latLngBounds([22.0, 24.7], [31.7, 36.9]);
+const EGYPT_INITIAL_CENTER = [27.2, 30.8];
+let cachedEgyptBorderGeoJson = null;
+let cachedEgyptGovsGeoJson = null;
+
+function applyEgyptBoundsConstraints() {
+  if (!mapInstance) return;
+  mapInstance.setMaxBounds(EGYPT_BOUNDS);
+  const insideZoom = Math.max(6, mapInstance.getBoundsZoom(EGYPT_BOUNDS, true));
+  mapInstance.setMinZoom(insideZoom);
+  if (mapInstance.getZoom() < insideZoom) {
+    mapInstance.setZoom(insideZoom, { animate: false });
+  }
+  const curBounds = mapInstance.getBounds();
+  if (!EGYPT_BOUNDS.contains(curBounds.getCenter())) {
+    mapInstance.panInsideBounds(EGYPT_BOUNDS, { animate: false });
+  }
+}
+
 function initMap() {
   if (!devicesMapRef.value) return;
 
-  // Center around Mediterranean / Egypt exactly matching reference screenshot media_1793008318677_0491b0a8.png
+  // Restrict map viewport and panning strictly to Egypt's geographic boundaries with smooth zoom/pan feel
   mapInstance = L.map(devicesMapRef.value, {
     zoomControl: false,
     attributionControl: true,
@@ -4140,68 +4158,79 @@ function initMap() {
     zoomAnimation: true,
     fadeAnimation: true,
     markerZoomAnimation: true,
-    wheelDebounceTime: 40,
-    wheelPxPerZoomLevel: 60
-  }).setView([30.8, 31.2], 5);
+    zoomSnap: 0.5,
+    zoomDelta: 0.5,
+    wheelDebounceTime: 60,
+    wheelPxPerZoomLevel: 90,
+    inertiaDeceleration: 2800,
+    maxBounds: EGYPT_BOUNDS,
+    maxBoundsViscosity: 1.0,
+    minZoom: 6,
+    maxZoom: 19,
+  }).setView(EGYPT_INITIAL_CENTER, 7);
 
-  // Detailed online street map with subdomain sharding and responsive tile buffering
+  // Detailed online street map (OSM) restricted to Egypt bounds with lean tile buffering
   const onlineStreetLayer = L.tileLayer(
     'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     {
       subdomains: ['a', 'b', 'c'],
-      minZoom: 2,
+      minZoom: 6,
       maxZoom: 19,
       maxNativeZoom: 19,
-      keepBuffer: 8,
-      updateWhenZooming: true,
-      updateWhenIdle: false,
-      updateInterval: 50,
+      bounds: EGYPT_BOUNDS,
+      noWrap: true,
+      keepBuffer: 2,
+      updateWhenZooming: false,
+      updateWhenIdle: true,
       attribution: '&copy; OpenStreetMap contributors'
     }
   ).addTo(mapInstance);
 
-  // Online Esri satellite imagery
+  // Online Esri satellite imagery restricted to identical Egypt bounds
   const earthSatelliteLayer = L.tileLayer(
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     {
-      minZoom: 2,
+      minZoom: 6,
       maxZoom: 19,
       maxNativeZoom: 19,
-      keepBuffer: 8,
-      updateWhenZooming: true,
-      updateWhenIdle: false,
-      updateInterval: 50,
+      bounds: EGYPT_BOUNDS,
+      noWrap: true,
+      keepBuffer: 2,
+      updateWhenZooming: false,
+      updateWhenIdle: true,
       attribution: 'Tiles © Esri'
     }
   );
 
-  // Transparent road overlay for Earth View
+  // Transparent road overlay for Earth View — auto-loaded only at street-level zoom (>= 12) for fast regional loading
   const earthRoadsLayer = L.tileLayer(
     'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
     {
-      minZoom: 2,
+      minZoom: 12,
       maxZoom: 19,
       maxNativeZoom: 19,
-      keepBuffer: 8,
-      updateWhenZooming: true,
-      updateWhenIdle: false,
-      updateInterval: 50,
+      bounds: EGYPT_BOUNDS,
+      noWrap: true,
+      keepBuffer: 2,
+      updateWhenZooming: false,
+      updateWhenIdle: true,
       opacity: 1,
       attribution: 'Roads © Esri'
     }
   );
 
-  // Transparent place and street-name labels overlay for Earth View
+  // Lightweight place and city-name labels overlay for Earth View (same Egypt bounds)
   const earthPlacesLayer = L.tileLayer(
     'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
     {
-      minZoom: 2,
+      minZoom: 6,
       maxZoom: 19,
       maxNativeZoom: 19,
-      keepBuffer: 8,
-      updateWhenZooming: true,
-      updateWhenIdle: false,
-      updateInterval: 50,
+      bounds: EGYPT_BOUNDS,
+      noWrap: true,
+      keepBuffer: 2,
+      updateWhenZooming: false,
+      updateWhenIdle: true,
       opacity: 1,
       attribution: 'Labels © Esri'
     }
@@ -4264,11 +4293,18 @@ function initMap() {
     'Sohag': 'سوهاج'
   };
 
-  fetch(`${assetBase}maps/egypt-border.geojson`)
-    .then(response => {
-      if (!response.ok) throw new Error('Egypt border GeoJSON could not be loaded');
-      return response.json();
-    })
+  (cachedEgyptBorderGeoJson
+    ? Promise.resolve(cachedEgyptBorderGeoJson)
+    : fetch(`${assetBase}maps/egypt-border.geojson`)
+        .then(response => {
+          if (!response.ok) throw new Error('Egypt border GeoJSON could not be loaded');
+          return response.json();
+        })
+        .then(data => {
+          cachedEgyptBorderGeoJson = data;
+          return data;
+        })
+  )
     .then(data => egyptBorderLayer.addData(data))
     .catch(error => console.error('Egypt border:', error));
 
@@ -4277,11 +4313,18 @@ function initMap() {
     governorateLabels.eachLayer(marker => marker.setOpacity(visible ? 1 : 0));
   };
 
-  fetch(`${assetBase}maps/egypt-governorates.geojson`)
-    .then(response => {
-      if (!response.ok) throw new Error('Governorates GeoJSON could not be loaded');
-      return response.json();
-    })
+  (cachedEgyptGovsGeoJson
+    ? Promise.resolve(cachedEgyptGovsGeoJson)
+    : fetch(`${assetBase}maps/egypt-governorates.geojson`)
+        .then(response => {
+          if (!response.ok) throw new Error('Governorates GeoJSON could not be loaded');
+          return response.json();
+        })
+        .then(data => {
+          cachedEgyptGovsGeoJson = data;
+          return data;
+        })
+  )
     .then(data => {
       governoratesLayer.addData(data);
 
@@ -4354,18 +4397,23 @@ function initMap() {
     'Arabic Governorate Names': governorateLabels
   }, { position: 'topright' }).addTo(mapInstance);
 
-  // Preserve exact map center & zoom when switching base layers (matches Fuel Live Monitoring map)
+  // Preserve exact map center & zoom when switching base layers while enforcing Egypt bounds
   mapInstance.on('baselayerchange', function (event) {
     const savedCenter = mapInstance.getCenter();
     const savedZoom = mapInstance.getZoom();
     activeBaseMap.value = event.layer === earthViewLayer ? 'satellite' : 'street';
     mapInstance.setView(savedCenter, savedZoom, { animate: false });
+    applyEgyptBoundsConstraints();
   });
+
+  mapInstance.on('resize', applyEgyptBoundsConstraints);
 
   if (IS_DEMO_MODE) {
     // Match the Fuel Live Monitoring map's Egypt fleet viewport cleanly
     mapInstance.setView([30.42, 31.22], 8, { animate: false });
   }
+
+  applyEgyptBoundsConstraints();
 
 }
 
@@ -6715,14 +6763,35 @@ const egyptCityCoords = {
 
 function setBaseMapLayer(mode) {
   if (!mapInstance || !tsMapLayers) return;
-  activeBaseMap.value = mode;
+  const targetMode = mode === 'satellite' ? 'satellite' : 'street';
+  const savedCenter = mapInstance.getCenter();
+  const savedZoom = mapInstance.getZoom();
+  const openPopupMarker =
+    [...realVehicleMarkers, ...otherAccountMarkers].find(m => m && m.isPopupOpen && m.isPopupOpen()) || null;
+  const selectedMarker = selectedFleetVehicle.value?.marker || openPopupMarker || null;
+
+  activeBaseMap.value = targetMode;
   mapStyleDropdownOpen.value = false;
-  if (mode === 'satellite') {
-    if (mapInstance.hasLayer(tsMapLayers.street)) mapInstance.removeLayer(tsMapLayers.street);
+
+  // Add new layer FIRST before removing old layer to prevent any blank flash
+  if (targetMode === 'satellite') {
     if (!mapInstance.hasLayer(tsMapLayers.satellite)) mapInstance.addLayer(tsMapLayers.satellite);
+    if (mapInstance.hasLayer(tsMapLayers.street)) mapInstance.removeLayer(tsMapLayers.street);
   } else {
-    if (mapInstance.hasLayer(tsMapLayers.satellite)) mapInstance.removeLayer(tsMapLayers.satellite);
     if (!mapInstance.hasLayer(tsMapLayers.street)) mapInstance.addLayer(tsMapLayers.street);
+    if (mapInstance.hasLayer(tsMapLayers.satellite)) mapInstance.removeLayer(tsMapLayers.satellite);
+  }
+
+  // Restore exact geographic center & zoom immediately without animation
+  mapInstance.setView(savedCenter, savedZoom, { animate: false });
+
+  // Preserve selected marker highlight & open popup without triggering auto-pan/recenter
+  if (selectedMarker && hasVehicleMarkerOnMap(selectedMarker)) {
+    elevateSelectedVehicleMarker(selectedMarker);
+  }
+  if (openPopupMarker && hasVehicleMarkerOnMap(openPopupMarker) && !openPopupMarker.isPopupOpen()) {
+    openPopupMarker.openPopup();
+    mapInstance.setView(savedCenter, savedZoom, { animate: false });
   }
 }
 
