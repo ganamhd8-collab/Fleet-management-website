@@ -512,7 +512,10 @@
 
                       <div class="ts-device-center">
                         <div class="ts-device-top">
-                          <span class="ts-device-name" :title="vehicle.name">{{ vehicle.name }}</span>
+                          <div class="ts-device-name-wrap">
+                            <span class="ts-device-name" :title="vehicle.name">{{ vehicle.name }}</span>
+                            <span v-if="getVehiclePlateNumber(vehicle)" class="ts-vehicle-plate-badge" dir="ltr">{{ getVehiclePlateNumber(vehicle) }}</span>
+                          </div>
                           <span class="ts-devices-statetime">{{ getVehicleStatLabel(vehicle) }}</span>
                         </div>
                         <div class="ts-device-time">{{ getVehicleGpsTime(vehicle) }}</div>
@@ -531,8 +534,8 @@
                             <button
                               type="button"
                               class="ts-card-btn"
-                              :title="t('devices.editDevice')"
-                              @click="openDeviceEditModal(vehicle)"
+                              :title="isRtl ? 'تعديل المعلومات' : 'Edit'"
+                              @click="openEditVehicleModal(vehicle)"
                             >
                               <i class="iconfont icon-edits"></i>
                             </button>
@@ -568,6 +571,9 @@
                           <i class="iconfont icon-more"></i>
                         </button>
                         <div v-if="openDeviceMenuKey === vehicle.key" class="ts-mini-popover ts-row-menu">
+                          <button type="button" class="ts-menu-row" data-testid="gps-menu-edit-vehicle" @click="openEditVehicleModal(vehicle); openDeviceMenuKey = null">
+                            <i class="iconfont icon-edits"></i><span>{{ isRtl ? 'تعديل المعلومات' : 'Edit' }}</span>
+                          </button>
                           <button type="button" class="ts-menu-row" @click="openMoveGroupDialog(vehicle); openDeviceMenuKey = null">
                             <i class="iconfont icon-movegroup"></i><span>{{ t('devices.moveToGroup') }}</span>
                           </button>
@@ -576,9 +582,6 @@
                           </button>
                           <button type="button" class="ts-menu-row" @click="locateFleetVehicle(vehicle); openDeviceMenuKey = null">
                             <i class="iconfont icon-positionings"></i><span>{{ t('devices.locate') }}</span>
-                          </button>
-                          <button type="button" class="ts-menu-row" @click="openDeviceEditModal(vehicle); openDeviceMenuKey = null">
-                            <i class="iconfont icon-edits"></i><span>{{ t('devices.edit') }}</span>
                           </button>
                           <button type="button" class="ts-menu-row" @click="openShareModal(vehicle); openDeviceMenuKey = null">
                             <i class="iconfont icon-calendar"></i><span>{{ t('devices.commonAddrShare') }}</span>
@@ -2369,13 +2372,73 @@
       </div>
     </div>
 
+    <!-- Edit Vehicle Information Modal (3-dots -> Edit, Fuel Monitoring parity) -->
+    <div v-if="showEditVehicleModal" class="ts-modal-backdrop" data-testid="gps-edit-vehicle-modal" @click.self="closeEditVehicleModal">
+      <div class="ts-modal-card ts-add-member-modal" style="max-width:480px;width:94vw;">
+        <div class="ts-modal-header">
+          <h3>{{ isRtl ? 'تعديل معلومات المركبة' : 'Edit Vehicle Info' }}</h3>
+          <button type="button" class="ts-modal-close" @click="closeEditVehicleModal">&times;</button>
+        </div>
+        <form class="ts-modal-body ts-add-member-body" novalidate @submit.prevent="submitEditVehicleModal">
+          <div v-if="editVehicleError" class="ts-edit-form-error" role="alert">{{ editVehicleError }}</div>
+
+          <div class="ts-add-member-grid">
+            <label class="ts-mini-field">
+              <span>{{ isRtl ? 'اسم المركبة / السائق *' : 'Vehicle / Driver Name *' }}</span>
+              <input
+                v-model="editVehicleForm.name"
+                type="text"
+                required
+                data-testid="gps-edit-vehicle-name"
+                @input="editVehicleError = ''"
+              />
+            </label>
+            <label class="ts-mini-field">
+              <span>{{ isRtl ? 'رقم اللوحة' : 'Plate Number' }}</span>
+              <input
+                v-model="editVehicleForm.plateNumber"
+                type="text"
+                data-testid="gps-edit-vehicle-plate"
+              />
+            </label>
+          </div>
+
+          <div class="ts-mini-field">
+            <span>{{ isRtl ? 'نوع المركبة / الشكل' : 'Vehicle Type / Shape' }}</span>
+            <div class="ts-veh-type-grid" role="radiogroup" :aria-label="isRtl ? 'اختيار نوع المركبة' : 'Select Vehicle Type'">
+              <button
+                v-for="opt in MEMBER_VEHICLE_TYPE_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="ts-veh-type-opt"
+                :class="{ active: editVehicleForm.vehicleType === opt.value }"
+                :data-vehicle-type-opt="opt.value"
+                @click="editVehicleForm.vehicleType = opt.value"
+              >
+                <span class="ts-veh-type-opt-icon" v-html="getMemberVehiclePreviewSvg(opt.value, 'moving')"></span>
+                <span class="ts-veh-type-opt-label">{{ isRtl ? opt.labelAr : opt.labelEn }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="ts-modal-footer" style="padding:12px 0 0;border-top:none;">
+            <span></span>
+            <div class="ts-dash-footer-right">
+              <button type="button" class="ts-btn-ghost" data-testid="gps-edit-vehicle-cancel" @click="closeEditVehicleModal">{{ isRtl ? 'إلغاء' : 'Cancel' }}</button>
+              <button type="submit" class="ts-btn-primary" data-testid="gps-edit-vehicle-save">{{ isRtl ? 'حفظ التعديلات' : 'Save Changes' }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Subtle Copy / Save Toast Notification -->
     <div v-if="toastMessage" class="ts-toast">{{ toastMessage }}</div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 const assetBase = import.meta.env.BASE_URL;
 import Chart from 'chart.js/auto';
 import L from 'leaflet';
@@ -2400,6 +2463,8 @@ const IS_DEMO_MODE = isDemoSession();
 const GPS_FAVORITES_STORAGE_KEY = IS_DEMO_MODE ? 'demo-gps-fleet-favorites' : 'gps-fleet-favorites';
 const GPS_HIDDEN_STORAGE_KEY = IS_DEMO_MODE ? 'demo-gps-fleet-hidden' : 'gps-fleet-hidden';
 const GPS_NAMES_STORAGE_KEY = IS_DEMO_MODE ? 'demo-gps-fleet-custom-names' : 'gps-fleet-custom-names';
+const GPS_PLATES_STORAGE_KEY = IS_DEMO_MODE ? 'demo-gps-fleet-custom-plates' : 'gps-fleet-custom-plates';
+const GPS_TYPES_STORAGE_KEY = IS_DEMO_MODE ? 'demo-gps-fleet-custom-types' : 'gps-fleet-custom-types';
 const GPS_ACCOUNT_OVERRIDES_KEY = IS_DEMO_MODE ? 'demo-ts-account-overrides' : 'ts-account-overrides';
 
 const TRUSTED_PARENT_ORIGINS = new Set([
@@ -2509,10 +2574,165 @@ function toggleFleetVehicleVisibility(vehicle) {
 }
 
 let savedFleetNames = {};
+let savedFleetPlates = {};
+let savedFleetTypes = {};
 try {
   savedFleetNames = JSON.parse(localStorage.getItem(GPS_NAMES_STORAGE_KEY) || '{}');
 } catch {
   savedFleetNames = {};
+}
+try {
+  savedFleetPlates = JSON.parse(localStorage.getItem(GPS_PLATES_STORAGE_KEY) || '{}');
+} catch {
+  savedFleetPlates = {};
+}
+try {
+  savedFleetTypes = JSON.parse(localStorage.getItem(GPS_TYPES_STORAGE_KEY) || '{}');
+} catch {
+  savedFleetTypes = {};
+}
+
+const MEMBER_VEHICLE_TYPE_OPTIONS = Object.freeze([
+  { value: 'automobile',   labelEn: 'Automobile',           labelAr: 'سيارة ملاكي' },
+  { value: 'taxi',         labelEn: 'Cairo Taxi',           labelAr: 'تاكسي القاهرة' },
+  { value: 'policeCar',    labelEn: 'Police Car',           labelAr: 'سيارة شرطة' },
+  { value: 'bus',          labelEn: 'City Bus',             labelAr: 'أتوبيس نقل عام' },
+  { value: 'schoolBus',    labelEn: 'School Bus / Minibus', labelAr: 'أتوبيس مدرسة / ميني باص' },
+  { value: 'tricycle',     labelEn: 'Tuk Tuk',              labelAr: 'توك توك' },
+  { value: 'pickup',       labelEn: 'Pickup',               labelAr: 'بيك أب' },
+  { value: 'truck',        labelEn: 'Jumbo Truck',          labelAr: 'جامبو / شاحنة' },
+  { value: 'trailerTruck', labelEn: 'Trailer Truck',        labelAr: 'تريلا / شاحنة مقطورة' },
+]);
+
+function getMemberVehiclePreviewSvg(typeKey, statusKey = 'moving') {
+  return buildEgyptian3dSidebarSvg(typeKey || 'automobile');
+}
+
+function getVehiclePlateNumber(vehicleOrRaw, imeiOverride = '') {
+  vehicleListVersion.value;
+  const raw = vehicleOrRaw?.marker?.options?.vehicleData || vehicleOrRaw || {};
+  const imei = String(imeiOverride || vehicleOrRaw?.imei || raw.imei || '').trim();
+  const inv = imei ? allDevicesInventoryMap.value?.[imei] : null;
+
+  if (imei && savedFleetPlates[imei]) {
+    return savedFleetPlates[imei];
+  }
+
+  const directCandidates = [
+    raw.plateNumber,
+    raw.vehicleNumber,
+    inv?.plateNumber,
+    inv?.vehicleNumber,
+  ];
+  for (const val of directCandidates) {
+    const s = String(val || '').trim();
+    if (s) return s;
+  }
+
+  const nameCandidates = [raw.rawDeviceName, inv?.deviceName, raw.deviceName, vehicleOrRaw?.originalName];
+  for (const name of nameCandidates) {
+    const m = /^\s*([0-9\u0660-\u0669]{2,8})(?=\s|$|[-–—_(])/.exec(String(name || ''));
+    if (m && m[1]) {
+      return m[1].replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660));
+    }
+  }
+
+  return '';
+}
+
+const showEditVehicleModal = ref(false);
+const editVehicleError = ref('');
+const editVehicleForm = reactive({
+  imei: '',
+  name: '',
+  plateNumber: '',
+  vehicleType: 'automobile',
+  targetVehicle: null,
+});
+
+function closeEditVehicleModal() {
+  editVehicleError.value = '';
+  showEditVehicleModal.value = false;
+}
+
+function openEditVehicleModal(vehicle) {
+  if (!vehicle) return;
+  const imei = String(vehicle.imei || '').trim();
+  editVehicleError.value = '';
+  editVehicleForm.imei = imei;
+  editVehicleForm.name = String((imei && savedFleetNames[imei]) || vehicle.name || '');
+  editVehicleForm.plateNumber = String(getVehiclePlateNumber(vehicle, imei) || '');
+  editVehicleForm.vehicleType = String(
+    (imei && savedFleetTypes[imei]) ||
+    vehicle.vehicleType ||
+    getResolvedVehicleCategory(vehicle) ||
+    'automobile'
+  );
+  editVehicleForm.targetVehicle = vehicle;
+  showEditVehicleModal.value = true;
+}
+
+function submitEditVehicleModal() {
+  const imei = String(editVehicleForm.imei || '').trim();
+  const nextName = String(editVehicleForm.name || '').trim();
+  if (!imei) {
+    editVehicleError.value = isRtl.value ? 'تعذر تحديد معرف المركبة' : 'Unable to identify vehicle IMEI';
+    return;
+  }
+  if (!nextName) {
+    editVehicleError.value = isRtl.value ? 'يرجى إدخال اسم المركبة أو السائق' : 'Vehicle / Driver Name is required';
+    return;
+  }
+
+  const nextPlate = String(editVehicleForm.plateNumber || '').trim();
+  const nextType = String(editVehicleForm.vehicleType || '').trim() || 'automobile';
+
+  const nextNames = { ...savedFleetNames, [imei]: nextName };
+  const nextPlates = { ...savedFleetPlates };
+  if (nextPlate) {
+    nextPlates[imei] = nextPlate;
+  } else {
+    delete nextPlates[imei];
+  }
+  const nextTypes = { ...savedFleetTypes, [imei]: nextType };
+
+  try {
+    localStorage.setItem(GPS_NAMES_STORAGE_KEY, JSON.stringify(nextNames));
+    localStorage.setItem(GPS_PLATES_STORAGE_KEY, JSON.stringify(nextPlates));
+    localStorage.setItem(GPS_TYPES_STORAGE_KEY, JSON.stringify(nextTypes));
+  } catch (err) {
+    editVehicleError.value = isRtl.value
+      ? 'تعذر حفظ التعديلات في المتصفح. يرجى المحاولة مرة أخرى.'
+      : 'Failed to save vehicle changes to browser storage. Please try again.';
+    showToast(isRtl.value ? 'فشل حفظ تعديلات المركبة' : 'Failed to save vehicle info');
+    return;
+  }
+
+  savedFleetNames = nextNames;
+  savedFleetPlates = nextPlates;
+  savedFleetTypes = nextTypes;
+
+  const marker = editVehicleForm.targetVehicle?.marker;
+  if (marker) {
+    const vData = marker.options.vehicleData || {};
+    marker.options.vehicleData = {
+      ...vData,
+      deviceName: nextName,
+      plateNumber: nextPlate,
+      vehicleType: nextType,
+    };
+    marker.setIcon(createTruckIcon({ ...marker.options.vehicleData, imei }));
+    marker.setPopupContent(buildOtherAccountPopup(marker.options.vehicleData, marker.options.vehicleAddress || null));
+  }
+
+  vehicleListVersion.value++;
+  if (selectedFleetVehicle.value && selectedFleetVehicle.value.imei === imei) {
+    selectedFleetVehicle.value = sidebarVehicles.value.find(v => v.imei === imei) || selectedFleetVehicle.value;
+  }
+
+  editVehicleError.value = '';
+  showEditVehicleModal.value = false;
+  showToast(isRtl.value ? 'تم حفظ تعديلات المركبة' : 'Vehicle info updated');
 }
 
 const filteredAccounts = computed(() => {
@@ -2547,6 +2767,8 @@ const sidebarVehicles = computed(() => {
         marker,
         name: savedFleetNames[imei] || originalName,
         originalName,
+        plateNumber: getVehiclePlateNumber(data, imei),
+        vehicleType: (imei && savedFleetTypes[imei]) || data.vehicleType || '',
         accountName: accountInfo ? accountInfo.name : 'Bus100'
       };
     });
@@ -2557,6 +2779,7 @@ const filteredVehicles = computed(() => {
   return sidebarVehicles.value.filter(vehicle =>
     !query ||
     vehicle.name.toLowerCase().includes(query) ||
+    String(vehicle.plateNumber || '').toLowerCase().includes(query) ||
     vehicle.imei.toLowerCase().includes(query) ||
     vehicle.originalName.toLowerCase().includes(query)
   );
@@ -2785,12 +3008,14 @@ const JUMBO_SPECIAL_IMEI = '863379051098618';
 
 function getTracksolidMarkerIcon(vehicle = {}) {
   const imei = String(vehicle.imei || '').trim();
-  const rawCategory = (imei === JUMBO_SPECIAL_IMEI || imei === JUMBO_ACTIVE_IMEI)
-    ? 'truck'
-    : vehicle.vehicleType ||
-      (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
-        ? tracksolidDeviceIcons[imei]
-        : (vehicle.iconCategory || vehicle.vehicleIcon || vehicle.icon || 'automobile'));
+  const rawCategory =
+    (imei && savedFleetTypes[imei]) ||
+    ((imei === JUMBO_SPECIAL_IMEI || imei === JUMBO_ACTIVE_IMEI)
+      ? 'truck'
+      : vehicle.vehicleType ||
+        (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imei)
+          ? tracksolidDeviceIcons[imei]
+          : (vehicle.iconCategory || vehicle.vehicleIcon || vehicle.icon || 'automobile')));
   const category = normalizeEgyptianVehicleCategory(rawCategory);
 
   const rawDir = vehicle.heading ?? vehicle.course ?? vehicle.bearing ?? vehicle.direction;
@@ -3065,7 +3290,26 @@ function resolvePopupAddress(addr) {
 
 function buildOtherAccountPopup(vehicle, addressOverride = null) {
   const account = String(vehicle.accountName || vehicle.account || '');
-  const driverName = String(savedFleetNames[vehicle.imei] || vehicle.deviceName || vehicle.imei || t('popup.unavailable'));
+  const imeiStr = String(vehicle.imei || '').trim();
+  const driverName = String((imeiStr && savedFleetNames[imeiStr]) || vehicle.deviceName || vehicle.imei || t('popup.unavailable'));
+  const plateNumber = getVehiclePlateNumber(vehicle, imeiStr);
+  const plateHtml = plateNumber ? `<span class="ts-vehicle-plate-badge" dir="ltr">${plateNumber}</span>` : '';
+  const popupVehType = (imeiStr && savedFleetTypes[imeiStr])
+    ? savedFleetTypes[imeiStr]
+    : (imeiStr === JUMBO_SPECIAL_IMEI || imeiStr === JUMBO_ACTIVE_IMEI)
+      ? 'truck'
+      : (vehicle.vehicleType || (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imeiStr) ? tracksolidDeviceIcons[imeiStr] : 'automobile'));
+  const st = String(vehicle.status ?? '').trim().toLowerCase();
+  const spd = Number(vehicle.speed);
+  const popupStatusKey =
+    st === '0' || st === 'offline'
+      ? 'offline'
+      : Number.isFinite(spd) && spd > 0
+        ? 'moving'
+        : String(vehicle.accStatus) === '1'
+          ? 'idle'
+          : 'stopped';
+  const popupIconSvg = buildEgyptianVehicleSvg({ category: popupVehType, statusKey: popupStatusKey, heading: 0 }).svg;
   const speedText = formatPopupSpeed(vehicle.speed);
   const lat = Number(vehicle.lat);
   const lng = Number(vehicle.lng);
@@ -3076,7 +3320,7 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
   return `
     <div class="ts-leaflet-popup" dir="${dirAttr}">
       <div class="ts-popup-head">
-        <strong>${driverName}</strong>
+        <span class="ts-popup-title-wrap"><span class="ts-popup-veh-icon">${popupIconSvg}</span><strong>${driverName}</strong>${plateHtml}</span>
         <span class="ts-popup-acc-tag">${account}</span>
       </div>
       <div class="ts-popup-rows">
@@ -5424,6 +5668,9 @@ function resolveGpsApiUrl(path) {
 
 function getResolvedVehicleCategory(vehicle) {
   const imei = String(vehicle?.imei || '').trim();
+  if (imei && savedFleetTypes[imei]) {
+    return normalizeEgyptianVehicleCategory(savedFleetTypes[imei]);
+  }
   if (imei === JUMBO_SPECIAL_IMEI || imei === JUMBO_ACTIVE_IMEI) return 'truck';
   return normalizeEgyptianVehicleCategory(getDeviceCategory(vehicle));
 }
@@ -10792,5 +11039,182 @@ function exportCustomerVehiclesCsv() {
 }
 .ts-web-main-frame.is-rtl .ts-menu-row {
   text-align: right;
+}
+
+/* Fuel-parity Edit Vehicle Info Modal & Plate Badge Styles */
+.ts-device-name-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.ts-vehicle-plate-badge,
+:deep(.ts-vehicle-plate-badge) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:deep(.ts-popup-title-wrap) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+:deep(.ts-popup-veh-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+:deep(.ts-popup-veh-icon svg),
+:deep(.ts-popup-veh-icon img) {
+  max-height: 18px;
+  width: auto;
+  display: block;
+}
+
+.ts-add-member-modal {
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  color: #0f172a;
+}
+
+.ts-add-member-modal .ts-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  background: #14213d;
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.ts-add-member-modal .ts-modal-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.ts-add-member-modal .ts-modal-close {
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ts-add-member-modal .ts-modal-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ts-add-member-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ts-veh-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.ts-veh-type-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 4px;
+  border-radius: 7px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ts-veh-type-opt:hover {
+  border-color: #93c5fd;
+  background: #f8fafc;
+}
+
+.ts-veh-type-opt.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+.ts-veh-type-opt-icon {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.2));
+}
+
+.ts-veh-type-opt-icon :deep(svg),
+.ts-veh-type-opt-icon :deep(img) {
+  max-width: 44px;
+  max-height: 34px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.ts-veh-type-opt-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #334155;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.ts-veh-type-opt.active .ts-veh-type-opt-label {
+  color: #1d4ed8;
+}
+
+.ts-edit-form-error {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 600;
 }
 </style>
