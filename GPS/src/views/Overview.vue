@@ -3239,12 +3239,19 @@ function ensureVehicleClusterGroup() {
   if (!mapInstance) return null;
   if (!vehicleClusterGroup) {
     vehicleClusterGroup = new MarkerClusterGroup({
-      maxClusterRadius: 54,
+      maxClusterRadius(zoom) {
+        if (zoom <= 7) return 95;
+        if (zoom <= 9) return 82;
+        if (zoom <= 11) return 68;
+        if (zoom <= 13) return 54;
+        if (zoom <= 15) return 40;
+        return 28;
+      },
       spiderfyOnMaxZoom: true,
-      spiderfyDistanceMultiplier: 1.35,
+      spiderfyDistanceMultiplier: 1.75,
       showCoverageOnHover: false,
       zoomToBoundsOnClick: true,
-      disableClusteringAtZoom: 16,
+      removeOutsideVisibleBounds: true,
       animate: true,
       animateAddingMarkers: false,
       chunkedLoading: true,
@@ -3253,7 +3260,7 @@ function ensureVehicleClusterGroup() {
         const tier = count >= 50 ? 'lg' : count >= 10 ? 'md' : 'sm';
         const px = tier === 'lg' ? 48 : tier === 'md' ? 42 : 36;
         return L.divIcon({
-          html: `<div class="ts-uber-cluster ts-uber-cluster--${tier}"><span>${count}</span></div>`,
+          html: `<div class="ts-uber-cluster ts-uber-cluster--${tier}" data-cluster-count="${count}"><span>${count}</span></div>`,
           className: 'ts-uber-cluster-icon',
           iconSize: L.point(px, px),
           iconAnchor: L.point(px / 2, px / 2),
@@ -3287,9 +3294,44 @@ function removeVehicleMarkerFromMap(marker) {
   }
 }
 
+function updateClusteredMarkerPosition(marker, lat, lng) {
+  if (!marker || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  const prev = typeof marker.getLatLng === 'function' ? marker.getLatLng() : null;
+  if (prev && Math.abs(prev.lat - lat) < 1e-6 && Math.abs(prev.lng - lng) < 1e-6) {
+    return false;
+  }
+
+  const inCluster = Boolean(vehicleClusterGroup && vehicleClusterGroup.hasLayer(marker));
+  if (!inCluster) {
+    marker.setLatLng([lat, lng]);
+    return true;
+  }
+
+  const wasPopupOpen = Boolean(marker.isPopupOpen && marker.isPopupOpen());
+  const savedCenter = mapInstance ? mapInstance.getCenter() : null;
+  const savedZoom = mapInstance ? mapInstance.getZoom() : null;
+
+  vehicleClusterGroup.removeLayer(marker);
+  marker.setLatLng([lat, lng]);
+  vehicleClusterGroup.addLayer(marker);
+
+  if (wasPopupOpen && mapInstance && mapInstance.hasLayer(marker)) {
+    marker.openPopup();
+    if (savedCenter && Number.isFinite(savedZoom)) {
+      mapInstance.setView(savedCenter, savedZoom, { animate: false });
+    }
+  }
+  return true;
+}
+
 function focusClusteredMarker(marker, targetZoom = 16) {
   if (!marker || !mapInstance) return;
   addVehicleMarkerToMap(marker);
+  if (vehicleClusterGroup && vehicleClusterGroup._spiderfied && mapInstance.hasLayer(marker)) {
+    elevateSelectedVehicleMarker(marker);
+    marker.openPopup();
+    return;
+  }
   const openFocused = () => {
     const desiredZoom = Math.max(mapInstance.getZoom(), targetZoom);
     mapInstance.setView(marker.getLatLng(), desiredZoom, { animate: true });
@@ -3628,7 +3670,7 @@ async function refreshOtherAccountVehicle(marker) {
       lng,
     };
 
-    marker.setLatLng([lat, lng]);
+    updateClusteredMarkerPosition(marker, lat, lng);
     marker.setIcon(createTruckIcon(marker.options.vehicleData));
 
     if (positionChanged) {
@@ -3781,7 +3823,7 @@ async function loadOtherAccountVehicles() {
       if (marker) {
         const prevLatLng = marker.getLatLng();
         const moved = prevLatLng.lat.toFixed(5) !== lat.toFixed(5) || prevLatLng.lng.toFixed(5) !== lng.toFixed(5);
-        marker.setLatLng([lat, lng]);
+        updateClusteredMarkerPosition(marker, lat, lng);
         marker.options.vehicleKey = key;
         marker.options.vehicleAccount = account;
         marker.options.vehicleData = vehicle;
@@ -4043,7 +4085,7 @@ async function refreshSelectedVehicle(marker) {
 
     marker.options.vehicleData = vehicleData;
   marker.setIcon(createTruckIcon({ ...vehicleData, imei, direction: vehicle.direction }));
-    marker.setLatLng([lat, lng]);
+    updateClusteredMarkerPosition(marker, lat, lng);
 
     if (positionChanged) {
       delete marker.options.vehicleAddress;
@@ -4144,7 +4186,7 @@ const address = vehicle.locDesc || 'اضغط لعرض العنوان';
 const popupContent = buildVehiclePopup(vehicleData, address);
 
 if (marker) {
-  marker.setLatLng([lat, lng]);
+  updateClusteredMarkerPosition(marker, lat, lng);
   marker.options.vehicleData = vehicleData;
   marker.setIcon(createTruckIcon({ ...vehicleData, imei, direction: vehicle.direction }));
 
@@ -8360,10 +8402,10 @@ function exportCustomerVehiclesCsv() {
   width: 100%;
   height: 100%;
   border-radius: 9999px;
-  background: #0f172a;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
   color: #ffffff;
   border: 2.5px solid #ffffff;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.36), 0 0 0 4px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.45), 0 0 0 4px rgba(37, 99, 235, 0.28);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8375,18 +8417,18 @@ function exportCustomerVehiclesCsv() {
 }
 :deep(.ts-uber-cluster:hover) {
   transform: scale(1.08);
-  background: #1e293b;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.44), 0 0 0 6px rgba(37, 99, 235, 0.22);
+  background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.52), 0 0 0 6px rgba(59, 130, 246, 0.34);
 }
 :deep(.ts-uber-cluster--md) {
-  background: #172554;
+  background: linear-gradient(135deg, #1e40af 0%, #172554 100%);
   font-size: 14px;
-  box-shadow: 0 4px 14px rgba(23, 37, 84, 0.4), 0 0 0 5px rgba(37, 99, 235, 0.22);
+  box-shadow: 0 4px 15px rgba(15, 23, 42, 0.48), 0 0 0 5px rgba(59, 130, 246, 0.32);
 }
 :deep(.ts-uber-cluster--lg) {
-  background: #0f172a;
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
   font-size: 15px;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.48), 0 0 0 6px rgba(245, 158, 11, 0.28);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.52), 0 0 0 6px rgba(245, 158, 11, 0.34);
 }
 :deep(.ts-truck-zoom-wrap) {
   display: flex;
