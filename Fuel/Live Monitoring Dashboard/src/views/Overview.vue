@@ -605,11 +605,11 @@
                             <span v-if="getVehiclePlateNumber(vehicle)" class="ts-vehicle-plate-badge" dir="ltr">{{ getVehiclePlateNumber(vehicle) }}</span>
                           </div>
                           <!-- Custom Detailed Inline SVG Miniature Vehicle Fuel Tank(s) Beside Vehicle Name -->
-                          <div v-if="getRowFuelInfo(vehicle).isDualTank" class="ts-dual-mini-tanks">
+                          <div v-if="getRowFuelInfo(vehicle).isDualTank" class="ts-dual-mini-tanks" data-testid="fuel-dual-mini-tanks">
                             <button
                               v-for="tankSlot in [
-                                { key: 'major', label: isRtl ? 'رئيسي' : 'Major', info: getRowFuelInfo(vehicle).majorTank, metrics: getTankLiquidMetrics(vehicle, 'major') },
-                                { key: 'minor', label: isRtl ? 'فرعي' : 'Minor', info: getRowFuelInfo(vehicle).minorTank, metrics: getTankLiquidMetrics(vehicle, 'minor') },
+                                { key: 'major', label: isRtl ? 'تانك ١' : 'Tank 1', info: getRowFuelInfo(vehicle).majorTank, metrics: getTankLiquidMetrics(vehicle, 'major') },
+                                { key: 'minor', label: isRtl ? 'تانك ٢' : 'Tank 2', info: getRowFuelInfo(vehicle).minorTank, metrics: getTankLiquidMetrics(vehicle, 'minor') },
                               ]"
                               :key="tankSlot.key"
                               type="button"
@@ -2869,44 +2869,65 @@ function getVehicleFuelInfo(raw, imei) {
   const hasDropAlert = activeDropAlerts.value.some(a => a.imei === key || a.imei === fuelKey);
 
   if (key === TRAILER_DEVICE_IMEI) {
+    // Vehicle 3272 محمد عبدالغفار (esp32-3C6755148964):
+    // Tank 1: Mercedes-Benz A 960 470 39 03/002 — 630 L (requires its own dedicated sensor channel; never fabricated or duplicated)
+    // Tank 2: Mercedes-Benz A 960 470 40 03/003 — 320 L (bound to active 320 L ESP32 sensor channel when provided by API)
     const customDual = savedDualTankCapacities.value[key] || {};
-    const majorCap = Number(customDual.major ?? ours?.majorTank?.capacityLiters ?? ours?.capacityLiters ?? 400);
-    const majorLiters = Number(ours?.majorTank?.liters ?? ours?.liters ?? 280);
-    const majorPct = ours?.majorTank?.percent ?? ours?.percent ?? (majorLiters / majorCap) * 100;
-    const minorCap = Number(customDual.minor ?? ours?.minorTank?.capacityLiters ?? 200);
-    const minorLiters = Number(ours?.minorTank?.liters ?? 130);
-    const minorPct = ours?.minorTank?.percent ?? (minorLiters / minorCap) * 100;
+    const t1Raw = ours?.tank1 || ours?.majorTank || null;
+    const t2Raw = ours?.tank2 || ours?.minorTank || (ours && Number.isFinite(Number(ours.liters)) ? ours : null);
+
+    const majorCap = Number(customDual.major ?? t1Raw?.capacityLiters ?? 630);
+    const majorLiters = t1Raw && Number.isFinite(Number(t1Raw.liters)) ? Number(t1Raw.liters) : null;
+    const majorPct = t1Raw && Number.isFinite(Number(t1Raw.percent))
+      ? Number(t1Raw.percent)
+      : (majorLiters !== null && majorCap > 0 ? (majorLiters / majorCap) * 100 : null);
+
+    const minorCap = Number(customDual.minor ?? t2Raw?.capacityLiters ?? 320);
+    const minorLiters = t2Raw && Number.isFinite(Number(t2Raw.liters)) ? Number(t2Raw.liters) : null;
+    const minorPct = t2Raw && Number.isFinite(Number(t2Raw.percent))
+      ? Number(t2Raw.percent)
+      : (minorLiters !== null && minorCap > 0 ? (minorLiters / minorCap) * 100 : null);
 
     const majorTank = buildSingleTankMetrics({
       percent: majorPct,
       liters: majorLiters,
       capacityLiters: majorCap,
-      hasDropAlert,
+      hasDropAlert: majorLiters !== null ? hasDropAlert : false,
     });
     const minorTank = buildSingleTankMetrics({
       percent: minorPct,
       liters: minorLiters,
       capacityLiters: minorCap,
-      hasDropAlert,
+      hasDropAlert: minorLiters !== null ? hasDropAlert : false,
     });
 
-    const totalLiters = (majorTank.liters ?? 0) + (minorTank.liters ?? 0);
-    const totalCap = (majorTank.capacityLiters ?? 0) + (minorTank.capacityLiters ?? 0);
-    const combinedPct = totalCap > 0 ? Math.round((totalLiters / totalCap) * 100) : majorTank.percent;
     const unit = t('fuel.litersUnit');
+    const t1Text = majorTank.hasReading
+      ? `${Math.round(majorTank.percent ?? 0)}% (${majorTank.liters?.toFixed(1)} / ${majorCap} ${unit})`
+      : `-- (${majorCap} ${unit})`;
+    const t2Text = minorTank.hasReading
+      ? `${Math.round(minorTank.percent ?? 0)}% (${minorTank.liters?.toFixed(1)} / ${minorCap} ${unit})`
+      : `-- (${minorCap} ${unit})`;
     const dualSummary = isRtl.value
-      ? `الرئيسي ${Math.round(majorTank.percent ?? 0)}% (${majorTank.liters?.toFixed(0)} ${unit}) · الفرعي ${Math.round(minorTank.percent ?? 0)}% (${minorTank.liters?.toFixed(0)} ${unit})`
-      : `Major ${Math.round(majorTank.percent ?? 0)}% (${majorTank.liters?.toFixed(0)} ${unit}) · Minor ${Math.round(minorTank.percent ?? 0)}% (${minorTank.liters?.toFixed(0)} ${unit})`;
+      ? `تانك ١: ${t1Text} · تانك ٢: ${t2Text}`
+      : `Tank 1: ${t1Text} · Tank 2: ${t2Text}`;
+
+    const hasAnyReading = majorTank.hasReading || minorTank.hasReading;
+    const totalCap = majorCap + minorCap;
+    const knownLiters = (majorTank.hasReading ? (majorTank.liters ?? 0) : 0) + (minorTank.hasReading ? (minorTank.liters ?? 0) : 0);
 
     return {
-      ...majorTank,
-      percent: combinedPct,
-      liters: totalLiters,
+      ...(minorTank.hasReading ? minorTank : majorTank),
+      hasReading: hasAnyReading,
+      percent: majorTank.hasReading && minorTank.hasReading && totalCap > 0
+        ? Math.round((knownLiters / totalCap) * 100)
+        : (minorTank.hasReading ? minorTank.percent : majorTank.percent),
+      liters: hasAnyReading ? knownLiters : null,
       capacityLiters: totalCap,
       isDualTank: true,
       majorTank,
       minorTank,
-      litersDisplay: `${totalLiters.toFixed(1)} ${unit}`,
+      litersDisplay: hasAnyReading ? `${knownLiters.toFixed(1)} ${unit}` : '--',
       summaryText: dualSummary,
       popupText: dualSummary,
     };
@@ -3024,6 +3045,34 @@ async function loadServerFuel() {
           acknowledged: !!a.acknowledged || ackedHere.has(a.id),
         });
       }
+    }
+    // Supplement with live-monitoring endpoint for ESP32 sensor devices (e.g. esp32-3C6755148964)
+    // that are not yet included in /api/fuel/gps-fuel. Never fabricate missing channels.
+    if (!map[TRAILER_DEVICE_IMEI]) {
+      try {
+        const liveRes = await fetch('/api/fuel/operational/live-monitoring', { credentials: 'same-origin', cache: 'no-store' });
+        if (liveRes.ok) {
+          const livePayload = await liveRes.json().catch(() => null);
+          const liveVehicles = Array.isArray(livePayload?.vehicles) ? livePayload.vehicles : [];
+          const trailerRec = liveVehicles.find(item => {
+            const vNo = String(item?.vehicleNo || '').trim();
+            return vNo === TRAILER_DEVICE_IMEI || vNo === '3C6755148964';
+          });
+          if (trailerRec && Number.isFinite(Number(trailerRec.currentTankLevel))) {
+            map[TRAILER_DEVICE_IMEI] = {
+              imei: TRAILER_DEVICE_IMEI,
+              vehicleNo: String(trailerRec.vehicleNo || TRAILER_DEVICE_IMEI),
+              liters: Number(trailerRec.currentTankLevel),
+              capacityLiters: Number.isFinite(Number(trailerRec.tankCapacity)) ? Number(trailerRec.tankCapacity) : 320,
+              percent: Number.isFinite(Number(trailerRec.tankPercentage)) ? Number(trailerRec.tankPercentage) : null,
+              online: Boolean(trailerRec.isOnline),
+              lastReading: trailerRec.lastPing || null,
+              tank1: trailerRec.tank1 || trailerRec.majorTank || null,
+              tank2: trailerRec.tank2 || trailerRec.minorTank || null,
+            };
+          }
+        }
+      } catch {}
     }
     serverFuel.value = map;
     serverFuelStatus.value = 'ready';
@@ -3376,10 +3425,10 @@ function openEditVehicleModal(vehicle) {
   editVehicleForm.vehicleType = String((imei && savedFleetTypes[imei]) || vehicle.vehicleType || getDeviceCategory(vehicle) || 'automobile');
   editVehicleForm.isDualTank = Boolean(fuelInfo?.isDualTank || imei === TRAILER_DEVICE_IMEI);
   editVehicleForm.majorCapacity = editVehicleForm.isDualTank
-    ? (fuelInfo?.majorTank?.capacityLiters ?? 400)
+    ? (fuelInfo?.majorTank?.capacityLiters ?? 630)
     : (fuelInfo?.capacityLiters ?? '');
   editVehicleForm.minorCapacity = editVehicleForm.isDualTank
-    ? (fuelInfo?.minorTank?.capacityLiters ?? 200)
+    ? (fuelInfo?.minorTank?.capacityLiters ?? 320)
     : '';
   editVehicleForm.targetVehicle = vehicle;
   showEditVehicleModal.value = true;
@@ -3471,7 +3520,7 @@ const JUMBO_ACTIVE_IMEI = '865116081389155';
 const JUMBO_INACTIVE_IMEI = '353701092524020';
 const JUMBO_DISPLAY_NAME = 'نبيل عبد العال (جامبو)';
 const TRAILER_DEVICE_IMEI = 'esp32-3C6755148964';
-const TRAILER_DISPLAY_NAME = 'تريلا (esp32-3C6755148964)';
+const TRAILER_DISPLAY_NAME = '3272 محمد عبدالغفار';
 
 const CUSTOM_ACCOUNTS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_accounts_v1' : 'awa_custom_accounts_v1';
 const CUSTOM_SUBGROUPS_KEY = IS_DEMO_MODE ? 'demo_awa_custom_subgroups_v1' : 'awa_custom_subgroups_v1';
@@ -3543,7 +3592,7 @@ function ensureBuiltInTrailerMarker() {
     {
       imei: TRAILER_DEVICE_IMEI,
       deviceName: TRAILER_DISPLAY_NAME,
-      plateNumber: 'تريلا ١',
+      plateNumber: '3272',
       mcType: 'ESP32-FUEL',
       vehicleType: 'trailerTruck',
       account: FOX_FLEET_TRAILER_TARGET,
@@ -3639,7 +3688,7 @@ const sidebarVehicles = computed(() => {
         key: `${FOX_FLEET_TRAILER_TARGET}:${TRAILER_DEVICE_IMEI}`,
         imei: TRAILER_DEVICE_IMEI,
         marker: trailerMarker,
-        name: TRAILER_DISPLAY_NAME,
+        name: savedFleetNames[TRAILER_DEVICE_IMEI] || TRAILER_DISPLAY_NAME,
         originalName: TRAILER_DISPLAY_NAME,
         vehicleType: 'trailerTruck',
         accountTarget: FOX_FLEET_TRAILER_TARGET,
@@ -4414,12 +4463,12 @@ function renderSinglePopupTankCard(tankInfo, titleText = '') {
 function buildPopupFuelTankHtml(fuelInfo) {
   const rtl = isRtl.value;
   if (fuelInfo && fuelInfo.isDualTank && fuelInfo.majorTank && fuelInfo.minorTank) {
-    const majorTitle = rtl ? 'الخزان الرئيسي (Major Tank)' : 'Major Tank';
-    const minorTitle = rtl ? 'الخزان الفرعي (Minor Tank)' : 'Minor Tank';
+    const t1Title = rtl ? 'تانك ١ (630 لتر)' : 'Tank 1 (630 L)';
+    const t2Title = rtl ? 'تانك ٢ (320 لتر)' : 'Tank 2 (320 L)';
     return `
-      <div class="ts-popup-dual-tanks" style="display:flex;flex-direction:column;gap:6px;">
-        ${renderSinglePopupTankCard(fuelInfo.majorTank, majorTitle)}
-        ${renderSinglePopupTankCard(fuelInfo.minorTank, minorTitle)}
+      <div class="ts-popup-dual-tanks" data-testid="popup-dual-tanks-side-by-side" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:410px;">
+        ${renderSinglePopupTankCard(fuelInfo.majorTank, t1Title)}
+        ${renderSinglePopupTankCard(fuelInfo.minorTank, t2Title)}
       </div>
     `;
   }
@@ -4782,7 +4831,7 @@ function upsertOtherAccountVehicleMarker(vehicle, { fromLivePoll = false, syncIn
       vehicleImei: imei,
       vehicleAccount: account,
       vehicleData: vehicle,
-    }).bindPopup(buildOtherAccountPopup(vehicle));
+    }).bindPopup(buildOtherAccountPopup(vehicle), { maxWidth: 480 });
 
     addVehicleMarkerToMap(marker);
 
@@ -10654,10 +10703,11 @@ function exportCustomerVehiclesCsv() {
   border: 0;
 }
 .ts-dual-mini-tanks {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: flex-start;
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 6px;
+  align-items: center;
   margin-top: 2px;
 }
 .ts-mini-fuel-tank--compact {
@@ -13044,6 +13094,16 @@ function exportCustomerVehiclesCsv() {
 :deep(.ts-leaflet-popup) {
   min-width: 245px;
   font-family: var(--font-sans);
+}
+
+:deep(.ts-leaflet-popup:has(.ts-popup-dual-tanks)) {
+  min-width: 436px;
+  max-width: 92vw;
+}
+
+:deep(.leaflet-popup-content:has(.ts-popup-dual-tanks)) {
+  width: auto !important;
+  max-width: 92vw !important;
 }
 
 :deep(.ts-popup-head) {
