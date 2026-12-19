@@ -2894,19 +2894,30 @@ function getVehicleFuelInfo(raw, imei) {
       capacityLiters: majorCap,
       hasDropAlert: majorLiters !== null ? hasDropAlert : false,
     });
-    const minorTank = buildSingleTankMetrics({
+    const minorTankBase = buildSingleTankMetrics({
       percent: minorPct,
       liters: minorLiters,
       capacityLiters: minorCap,
       hasDropAlert: minorLiters !== null ? hasDropAlert : false,
     });
+    const t2FuelTimestamp = t2Raw?.lastFuelReadingAt || t2Raw?.fuelTimestamp || (ours?.isFuelStale ? null : ours?.lastReading) || null;
+    const isT2Stale = minorTankBase.hasReading && (Boolean(ours?.isFuelStale) || !t2FuelTimestamp);
+    const minorTank = isT2Stale
+      ? {
+          ...minorTankBase,
+          colorClass: 'stale',
+          isStale: true,
+          statusLabel: isRtl.value ? 'آخر قراءة • قديمة' : 'Last Known · Stale',
+          staleNote: isRtl.value ? 'وقت قراءة الوقود غير متاح (غير مباشر)' : 'Fuel timestamp unavailable (not live)',
+        }
+      : minorTankBase;
 
     const unit = t('fuel.litersUnit');
     const t1Text = majorTank.hasReading
       ? `${Math.round(majorTank.percent ?? 0)}% (${majorTank.liters?.toFixed(1)} / ${majorCap} ${unit})`
       : `-- (${majorCap} ${unit})`;
     const t2Text = minorTank.hasReading
-      ? `${Math.round(minorTank.percent ?? 0)}% (${minorTank.liters?.toFixed(1)} / ${minorCap} ${unit})`
+      ? `${Math.round(minorTank.percent ?? 0)}% (${minorTank.liters?.toFixed(1)} / ${minorCap} ${unit}${isT2Stale ? (isRtl.value ? ' — آخر قراءة قديمة' : ' — Last known · Stale') : ''})`
       : `-- (${minorCap} ${unit})`;
     const dualSummary = isRtl.value
       ? `تانك ١: ${t1Text} · تانك ٢: ${t2Text}`
@@ -3059,6 +3070,7 @@ async function loadServerFuel() {
             return vNo === TRAILER_DEVICE_IMEI || vNo === '3C6755148964';
           });
           if (trailerRec && Number.isFinite(Number(trailerRec.currentTankLevel))) {
+            const verifiedFuelTs = trailerRec.lastFuelReadingAt || trailerRec.fuelTimestamp || null;
             map[TRAILER_DEVICE_IMEI] = {
               imei: TRAILER_DEVICE_IMEI,
               vehicleNo: String(trailerRec.vehicleNo || TRAILER_DEVICE_IMEI),
@@ -3066,7 +3078,9 @@ async function loadServerFuel() {
               capacityLiters: Number.isFinite(Number(trailerRec.tankCapacity)) ? Number(trailerRec.tankCapacity) : 320,
               percent: Number.isFinite(Number(trailerRec.tankPercentage)) ? Number(trailerRec.tankPercentage) : null,
               online: Boolean(trailerRec.isOnline),
-              lastReading: trailerRec.lastPing || null,
+              // Never treat GPS lastPing as a fuel sensor measurement timestamp
+              lastReading: verifiedFuelTs,
+              isFuelStale: !verifiedFuelTs,
               tank1: trailerRec.tank1 || trailerRec.majorTank || null,
               tank2: trailerRec.tank2 || trailerRec.minorTank || null,
             };
@@ -3150,6 +3164,7 @@ function computeTankLiquidMetrics(info) {
   const wavePath = `M4 ${y} Q14 ${(y - 1.3).toFixed(2)} 24 ${y} T44 ${y} L44 ${(y + 2.2).toFixed(2)} L4 ${(y + 2.2).toFixed(2)} Z`;
   const palette = {
     good: { fill: '#22c55e', surface: '#86efac', border: '#15803d', capFill: '#16a34a', pillBg: 'rgba(15, 23, 42, 0.72)', textFill: '#ffffff' },
+    stale: { fill: '#d97706', surface: '#fcd34d', border: '#b45309', capFill: '#d97706', pillBg: 'rgba(146, 64, 14, 0.88)', textFill: '#ffffff' },
     decreasing: { fill: '#f59e0b', surface: '#fde68a', border: '#c2410c', capFill: '#ea580c', pillBg: 'rgba(15, 23, 42, 0.72)', textFill: '#ffffff' },
     critical: { fill: '#ef4444', surface: '#fca5a5', border: '#b91c1c', capFill: '#dc2626', pillBg: 'rgba(15, 23, 42, 0.76)', textFill: '#ffffff' },
     unavailable: { fill: 'transparent', surface: 'transparent', border: '#64748b', capFill: '#64748b', pillBg: 'rgba(226, 232, 240, 0.88)', textFill: '#475569' },
@@ -4407,12 +4422,15 @@ function renderSinglePopupTankCard(tankInfo, titleText = '') {
   const hasData = !!(tankInfo && tankInfo.hasReading);
   const fillPct = hasData && tankInfo.percent !== null ? Math.max(0, Math.min(100, tankInfo.percent)) : 0;
   const displayPct = hasData && tankInfo.percent !== null ? `${Math.round(fillPct)}%` : '--%';
-  const currentVolLabel = rtl ? 'الكمية الحالية' : 'Current Volume';
+  const currentVolLabel = tankInfo?.isStale
+    ? (rtl ? 'آخر قراءة معروفة' : 'Last Known')
+    : (rtl ? 'الكمية الحالية' : 'Current Volume');
   const totalCapLabel = rtl ? 'السعة الكلية' : 'Total Capacity';
   const currentVolVal = hasData ? formatFuelLitersValue(tankInfo.liters, unit) : (tankInfo?.isLoading ? (rtl ? 'جارٍ التحميل...' : 'Loading...') : (rtl ? 'غير متاح' : 'Unavailable'));
   const totalCapVal = tankInfo && tankInfo.capacityLiters !== null ? formatFuelLitersValue(tankInfo.capacityLiters, unit) : '--';
   const paletteMap = {
     good: { fill: '#22c55e', top: '#86efac', border: '#16a34a', text: '#15803d', bg: '#f0fdf4' },
+    stale: { fill: '#d97706', top: '#fcd34d', border: '#b45309', text: '#92400e', bg: '#fffbeb' },
     decreasing: { fill: '#f59e0b', top: '#fde68a', border: '#d97706', text: '#b45309', bg: '#fffbeb' },
     critical: { fill: '#ef4444', top: '#fca5a5', border: '#dc2626', text: '#b91c1c', bg: '#fef2f2' },
     unavailable: { fill: '#cbd5e1', top: '#e2e8f0', border: '#94a3b8', text: '#64748b', bg: '#f8fafc' },
@@ -4427,6 +4445,9 @@ function renderSinglePopupTankCard(tankInfo, titleText = '') {
     : '';
   const titleHtml = titleText
     ? `<div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:4px;">${titleText}</div>`
+    : '';
+  const staleNoteHtml = tankInfo?.staleNote
+    ? `<div class="ts-popup-fuel-stale-note" style="font-size:10px;font-weight:600;color:#92400e;margin-top:3px;line-height:1.25;">${tankInfo.staleNote}</div>`
     : '';
 
   return `
@@ -4455,6 +4476,7 @@ function renderSinglePopupTankCard(tankInfo, titleText = '') {
           <span>${totalCapLabel}:</span>
           <strong dir="ltr">${totalCapVal}</strong>
         </div>
+        ${staleNoteHtml}
       </div>
     </div>
   `;
@@ -14428,6 +14450,7 @@ function exportCustomerVehiclesCsv() {
 :deep(.ts-popup-pill.parking) { background: #e0f2fe; color: #0369a1; }
 :deep(.ts-popup-pill.offline) { background: #f1f5f9; color: #475569; }
 :deep(.ts-popup-pill.fuel-good) { background: #dcfce7; color: #15803d; }
+:deep(.ts-popup-pill.fuel-stale) { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; }
 :deep(.ts-popup-pill.fuel-decreasing) { background: #ffedd5; color: #c2410c; }
 :deep(.ts-popup-pill.fuel-critical) { background: #fee2e2; color: #b91c1c; }
 :deep(.ts-popup-pill.fuel-unavailable) { background: #f1f5f9; color: #64748b; }
