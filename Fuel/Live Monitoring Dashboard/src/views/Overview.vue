@@ -2902,7 +2902,7 @@ import { MarkerClusterGroup } from 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import tracksolidDeviceIcons from '../assets/tracksolid-device-icons.json';
-import { buildEgyptianVehicleSvg } from '../utils/egyptianVehicleIcons.js';
+import { buildEgyptianVehicleSvg, normalizeEgyptianVehicleCategory } from '../utils/egyptianVehicleIcons.js';
 import { buildEgyptian3dSidebarSvg } from '../utils/egyptian3dSidebarIcons.js';
 import { createEspCompare } from '../utils/espCompare.js';
 import {
