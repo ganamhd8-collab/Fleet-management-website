@@ -282,6 +282,8 @@ export function LiveMonitoringView() {
   const [liveDay, setLiveDay] = useState<string>(() => cairoTodayIso());
   const [liveTick, setLiveTick] = useState(0);
   useEffect(() => {
+    const currentDay = cairoTodayIso();
+    setLiveDay((prev) => (prev === currentDay ? prev : currentDay));
     if (!LIVE_DATA || isDemoMode()) return;
     let minutes = 0;
     const timer = setInterval(() => {
