@@ -2489,6 +2489,7 @@ import { buildEgyptianVehicleSvg, normalizeEgyptianVehicleCategory } from '../ut
 import { buildEgyptian3dSidebarSvg } from '../utils/egyptian3dSidebarIcons.js';
 import { parseTrackTimestampMs } from '../utils/gpsReportAnalytics.js';
 import GpsReportsCenter from '../components/GpsReportsCenter.vue';
+import { createEspCompare } from '../utils/espCompare.js';
 import 'leaflet/dist/leaflet.css';
 import { currentLang, isRtl, setLanguage, t, getDashSectionTitle, getDashFieldLabel, localizeApiError } from '../i18n.js';
 import {
@@ -4326,6 +4327,8 @@ onUnmounted(() => {
   clearInterval(vehicleRefreshTimer);
   vehicleRefreshTimer = null;
   stopSelectedVehicleRefresh();
+  espCompare?.stop();
+  espCompare = null;
 });
 
 // Custom plugin to draw exact data value labels on bars matching reference screenshots
@@ -4354,8 +4357,21 @@ const barDataLabelsPlugin = {
   }
 };
 
+// 3272: the fuel unit's (ESP) GPS drawn over the TrackSolid tracker, to show they agree (utils/espCompare.js)
+let espCompare = null;
+function trailerTrackerPosition() {
+  const m = otherAccountMarkers.find(item => item.options.vehicleImei === TRAILER_ACTIVE_IMEI);
+  if (!m) return null;
+  const ll = m.getLatLng();
+  return { lat: ll.lat, lng: ll.lng, gpsTime: m.options.vehicleData?.gpsTime || '' };
+}
+
 onMounted(() => {
   initMap();
+  if (!IS_DEMO_MODE && mapInstance) {
+    espCompare = createEspCompare({ map: mapInstance, getTracker: trailerTrackerPosition, rtl: () => isRtl.value });
+    espCompare.start();
+  }
   selectAccount('all');
   if (IS_DEMO_MODE) {
     ensureInventoryLoaded();
@@ -6868,6 +6884,11 @@ async function loadHistoricalTrack() {
 
     playbackRawPoints.value = normalized;
     playbackHasQueried.value = true;
+    // 3272: the ESP's route for the same period, drawn over the tracker's and compared with it
+    if (espCompare) {
+      if (rawImei === TRAILER_ACTIVE_IMEI) espCompare.showTrack(beginUtc, endUtc, normalized);
+      else espCompare.clearTrack();
+    }
     if (normalized.length > 0) {
       rebuildPlaybackLayers(true);
       showToast(t('pb.toastLoaded', { count: normalized.length }));
@@ -6920,6 +6941,7 @@ function exportPlaybackCsv() {
 
 function resetPlaybackPanel() {
   clearPlaybackMapLayers();
+  espCompare?.clearTrack();
   playbackActive.value = false;
   playbackRawPoints.value = [];
   playbackHasQueried.value = false;
@@ -6934,6 +6956,7 @@ function resetPlaybackPanel() {
 
 function exitTrackPlayback(returnToObjects = true) {
   clearPlaybackMapLayers();
+  espCompare?.clearTrack();
   playbackActive.value = false;
   showPlaybackDetailsTable.value = false;
   if (returnToObjects) {

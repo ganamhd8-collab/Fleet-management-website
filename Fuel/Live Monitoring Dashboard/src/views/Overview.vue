@@ -3599,33 +3599,58 @@ function getTrailerActiveMarker() {
   );
 }
 
+// 3272's position comes from its fuel unit (ESP32): the GPS tracker in this truck is wired to the unit, which sends
+// the position to the Fuel Monitor server every 30 s (/api/fuel/gps/device-location?imei=esp32-...).
+// No made-up position: until the first real one arrives there is no marker; if the unit stops, the last real
+// position stays, marked as not live.
+let trailerEspFetchAt = 0;
+let trailerEspBusy = false;
+async function refreshTrailerFromEsp() {
+  if (IS_DEMO_MODE || !mapInstance || trailerEspBusy) return;
+  trailerEspBusy = true;
+  trailerEspFetchAt = Date.now();
+  try {
+    const res = await fetch('/api/fuel/gps/device-location?imei=' + encodeURIComponent(TRAILER_DEVICE_IMEI), {
+      credentials: 'same-origin', cache: 'no-store',
+    });
+    const json = res.ok ? await res.json().catch(() => null) : null;
+    const p = Array.isArray(json?.result) ? json.result[0] : null;
+    const lat = Number(p?.lat), lng = Number(p?.lng);
+    if (!p || !Number.isFinite(lat) || !Number.isFinite(lng) || isZeroCoords(lat, lng)) return;
+    const live = String(p.status) === '1';
+    upsertOtherAccountVehicleMarker(
+      {
+        ...p,
+        imei: TRAILER_DEVICE_IMEI,
+        deviceName: TRAILER_DISPLAY_NAME,
+        plateNumber: '3272',
+        mcType: 'ESP32-FUEL',
+        vehicleType: 'trailerTruck',
+        account: FOX_FLEET_TRAILER_TARGET,
+        accountName: 'Trailer',
+        lat,
+        lng,
+        speed: Number(p.speed) || 0,
+        direction: Number(p.direction) || 0,
+        online: live,
+        hasAlert: false,
+        _isStale: !live,
+      },
+      { fromLivePoll: live, syncInventory: false }
+    );
+    applyAccountFilter();
+    vehicleListVersion.value++;
+  } catch {
+    /* keep the last real position */
+  } finally {
+    trailerEspBusy = false;
+  }
+}
+
 function ensureBuiltInTrailerMarker() {
   if (IS_DEMO_MODE || !mapInstance) return null;
-  const existing = getTrailerActiveMarker();
-  if (existing) return existing;
-  return upsertOtherAccountVehicleMarker(
-    {
-      imei: TRAILER_DEVICE_IMEI,
-      deviceName: TRAILER_DISPLAY_NAME,
-      plateNumber: '3272',
-      mcType: 'ESP32-FUEL',
-      vehicleType: 'trailerTruck',
-      account: FOX_FLEET_TRAILER_TARGET,
-      accountName: 'Trailer',
-      lat: 30.0145,
-      lng: 31.4320,
-      speed: 0,
-      direction: 45,
-      status: '1',
-      accStatus: '1',
-      online: true,
-      hasAlert: false,
-      gpsTime: new Date().toISOString().slice(0, 19).replace('T', ' '),
-      locDesc: 'Cairo Ring Road / Sokhna Axis, Egypt',
-      _isStale: true,
-    },
-    { fromLivePoll: false, syncInventory: false }
-  );
+  if (Date.now() - trailerEspFetchAt > 20000) refreshTrailerFromEsp();
+  return getTrailerActiveMarker();
 }
 
 function getCustomMembersForSubgroup(target) {
