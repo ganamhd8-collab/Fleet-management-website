@@ -2669,6 +2669,7 @@ import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import tracksolidDeviceIcons from '../assets/tracksolid-device-icons.json';
 import { buildEgyptianVehicleSvg } from '../utils/egyptianVehicleIcons.js';
 import { buildEgyptian3dSidebarSvg } from '../utils/egyptian3dSidebarIcons.js';
+import { createEspCompare } from '../utils/espCompare.js';
 import {
   loadLastValidVehicleSnapshot,
   saveLastValidVehicleSnapshot,
@@ -3599,37 +3600,42 @@ function getTrailerActiveMarker() {
   );
 }
 
-// 3272's position comes from its fuel unit (ESP32): the GPS tracker in this truck is wired to the unit, which sends
-// the position to the Fuel Monitor server every 30 s (/api/fuel/gps/device-location?imei=esp32-...).
-// No made-up position: until the first real one arrives there is no marker; if the unit stops, the last real
-// position stays, marked as not live.
+// 3272's marker is its TrackSolid tracker (IMEI 863379051116451, as on the GPS map); the fuel unit's own GPS (ESP)
+// is drawn over it as a yellow truck by utils/espCompare.js. Only when the tracker gives no position is the
+// ESP's used for the marker. No made-up position: until a real one arrives there is no marker.
+const TRAILER_TRACKER_IMEI = '863379051116451';
 let trailerEspFetchAt = 0;
 let trailerEspBusy = false;
+async function trailerPosition(url, source) {
+  const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+  const json = res.ok ? await res.json().catch(() => null) : null;
+  const p = Array.isArray(json?.result) ? json.result[0] : (json?.data || null);
+  const lat = Number(p?.lat), lng = Number(p?.lng);
+  if (!p || !Number.isFinite(lat) || !Number.isFinite(lng) || isZeroCoords(lat, lng)) return null;
+  return { ...p, lat, lng, _source: source, _stale: Boolean(json?.stale) || String(p.status) !== '1' };
+}
 async function refreshTrailerFromEsp() {
   if (IS_DEMO_MODE || !mapInstance || trailerEspBusy) return;
   trailerEspBusy = true;
   trailerEspFetchAt = Date.now();
   try {
-    const res = await fetch('/api/fuel/gps/device-location?imei=' + encodeURIComponent(TRAILER_DEVICE_IMEI), {
-      credentials: 'same-origin', cache: 'no-store',
-    });
-    const json = res.ok ? await res.json().catch(() => null) : null;
-    const p = Array.isArray(json?.result) ? json.result[0] : null;
-    const lat = Number(p?.lat), lng = Number(p?.lng);
-    if (!p || !Number.isFinite(lat) || !Number.isFinite(lng) || isZeroCoords(lat, lng)) return;
-    const live = String(p.status) === '1';
+    let p = null;
+    try {
+      p = await trailerPosition('/api/tracksolid/device-location?imei=' + encodeURIComponent(TRAILER_TRACKER_IMEI), 'tracksolid');
+    } catch { p = null; }
+    if (!p) p = await trailerPosition('/api/fuel/gps/device-location?imei=' + encodeURIComponent(TRAILER_DEVICE_IMEI), 'esp');
+    if (!p) return;
+    const live = !p._stale;
     upsertOtherAccountVehicleMarker(
       {
         ...p,
         imei: TRAILER_DEVICE_IMEI,
         deviceName: TRAILER_DISPLAY_NAME,
         plateNumber: '3272',
-        mcType: 'ESP32-FUEL',
+        mcType: p._source === 'tracksolid' ? (p.mcType || 'TrackSolid') : 'ESP32-FUEL',
         vehicleType: 'trailerTruck',
         account: FOX_FLEET_TRAILER_TARGET,
         accountName: 'Trailer',
-        lat,
-        lng,
         speed: Number(p.speed) || 0,
         direction: Number(p.direction) || 0,
         online: live,
@@ -6087,8 +6093,21 @@ function handleLiveVisibilityChange() {
   }
 }
 
+// 3272: the fuel unit's (ESP) GPS drawn as a yellow truck over the TrackSolid tracker's, with the check panel
+let espCompare = null;
+function trailerTrackerPosition() {
+  const m = getTrailerActiveMarker();
+  if (!m || !m.options.vehicleData || m.options.vehicleData._source !== 'tracksolid') return null;
+  const ll = m.getLatLng();
+  return { lat: ll.lat, lng: ll.lng, gpsTime: m.options.vehicleData.gpsTime || '' };
+}
+
 onMounted(() => {
   initMap();
+  if (!IS_DEMO_MODE && mapInstance) {
+    espCompare = createEspCompare({ map: mapInstance, getTracker: trailerTrackerPosition, rtl: () => isRtl.value });
+    espCompare.start();
+  }
   hydrateLastKnownJumboVehicle();
   selectAccount('all');
   ensureInventoryLoaded();
@@ -6108,6 +6127,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  espCompare?.stop();
+  espCompare = null;
   document.removeEventListener('visibilitychange', handleLiveVisibilityChange);
   if (dailyRouteMidnightTimer) {
     clearTimeout(dailyRouteMidnightTimer);

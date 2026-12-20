@@ -9,7 +9,28 @@ import L from 'leaflet';
 
 export const ESP_TRAILER_ID = 'esp32-3C6755148964';
 const POLL_MS = 30000;
-const ESP_COLOR = '#f97316';
+const ESP_COLOR = '#eab308';      // yellow: the fuel unit's (ESP) GPS
+const ESP_DARK = '#a16207';
+
+// a yellow truck seen from above, pointing up (north); turned to the direction of travel
+function espTruckIcon(course) {
+  const deg = Number.isFinite(Number(course)) ? Number(course) : 0;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="46" viewBox="0 0 26 46">
+    <rect x="2" y="13" width="22" height="31" rx="3" fill="${ESP_COLOR}" stroke="${ESP_DARK}" stroke-width="1.5"/>
+    <rect x="6" y="17" width="14" height="23" rx="2" fill="#fde047" stroke="${ESP_DARK}" stroke-width="0.8"/>
+    <rect x="3.5" y="1.5" width="19" height="11" rx="4" fill="${ESP_COLOR}" stroke="${ESP_DARK}" stroke-width="1.5"/>
+    <rect x="6" y="3.5" width="14" height="4" rx="1.5" fill="#1e293b" opacity=".85"/>
+    <rect x="0.5" y="16" width="2.5" height="6" rx="1" fill="#1e293b"/><rect x="23" y="16" width="2.5" height="6" rx="1" fill="#1e293b"/>
+    <rect x="0.5" y="34" width="2.5" height="6" rx="1" fill="#1e293b"/><rect x="23" y="34" width="2.5" height="6" rx="1" fill="#1e293b"/>
+  </svg>`;
+  return L.divIcon({
+    className: 'esp-compare-truck',
+    html: `<div style="width:26px;height:46px;transform:rotate(${deg}deg);transform-origin:50% 50%;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))">${svg}</div>`,
+    iconSize: [26, 46],
+    iconAnchor: [13, 23],
+    tooltipAnchor: [14, 0],
+  });
+}
 const MATCH_WINDOW_MS = 60000;      // a route point is compared with the tracker point nearest in time, within 1 min
 
 export function distanceM(a, b) {
@@ -111,7 +132,7 @@ export function createEspCompare({ map, getTracker, rtl = () => false }) {
     const el = panel._el;
     if (!el) return;
     const head = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:${open ? 6 : 0}px">
-        <span style="width:10px;height:10px;border-radius:50%;background:${ESP_COLOR};display:inline-block"></span>
+        <span style="width:10px;height:16px;border-radius:2px;background:${ESP_COLOR};border:1px solid ${ESP_DARK};display:inline-block"></span>
         <b style="flex:1">${tx('3272 · ESP GPS check', '3272 · مقارنة GPS الوحدة')}</b>
         <button data-esp-toggle style="border:1px solid #e2e8f0;background:#fff;border-radius:6px;cursor:pointer;font-size:11px;padding:1px 7px">${open ? '–' : '+'}</button></div>`;
     if (!open) { el.innerHTML = head; return; }
@@ -152,7 +173,7 @@ export function createEspCompare({ map, getTracker, rtl = () => false }) {
       body += row(tx('Distance ESP / tracker', 'المسافة ESP / التراكر'), `${s.espKm.toFixed(1)} / ${s.trackerKm.toFixed(1)} km`);
     }
     body += `<div style="margin-top:8px;display:flex;gap:10px;align-items:center;color:#64748b;font-size:11px">
-        <span><span style="display:inline-block;width:18px;border-top:3px dashed ${ESP_COLOR};vertical-align:middle"></span> ${tx('ESP route', 'مسار ESP')}</span>
+        <span><span style="display:inline-block;width:18px;border-top:3px dashed #ca8a04;vertical-align:middle"></span> ${tx('ESP route', 'مسار ESP')}</span>
         ${live ? `<a href="#" data-esp-zoom style="margin-left:auto;color:#2563eb">${tx('Zoom to ESP', 'تكبير على ESP')}</a>` : ''}</div>`;
     el.innerHTML = head + body;
   }
@@ -161,17 +182,18 @@ export function createEspCompare({ map, getTracker, rtl = () => false }) {
     if (!live) return;
     const ll = [live.lat, live.lng];
     if (!liveMarker) {
-      liveMarker = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: ESP_COLOR, fillOpacity: 1, pane: PANE })
-        .bindTooltip('ESP', { permanent: true, direction: 'right', offset: [8, 0], className: 'esp-compare-tip' });
+      liveMarker = L.marker(ll, { icon: espTruckIcon(live.course), pane: PANE, zIndexOffset: 1000, keyboard: false })
+        .bindTooltip(tx('ESP · 3272', 'ESP · 3272'), { permanent: true, direction: 'right', offset: [6, 0], className: 'esp-compare-tip' });
       liveLayer.addLayer(liveMarker);
     } else {
       liveMarker.setLatLng(ll);
+      liveMarker.setIcon(espTruckIcon(live.course));
     }
     const tr = getTracker();
     if (tr) {
       const pts = [ll, [tr.lat, tr.lng]];
       if (!liveLink) {
-        liveLink = L.polyline(pts, { color: ESP_COLOR, weight: 2, dashArray: '4 4', opacity: 0.9, pane: PANE });
+        liveLink = L.polyline(pts, { color: ESP_DARK, weight: 2, dashArray: '4 4', opacity: 0.9, pane: PANE });
         liveLayer.addLayer(liveLink);
       } else {
         liveLink.setLatLngs(pts);
@@ -187,7 +209,7 @@ export function createEspCompare({ map, getTracker, rtl = () => false }) {
         const p = Array.isArray(json?.result) ? json.result[0] : null;
         const lat = Number(p?.lat), lng = Number(p?.lng);
         if (p && Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)) {
-          live = { lat, lng, gpsTime: p.gpsTime, online: String(p.status) === '1' };
+          live = { lat, lng, gpsTime: p.gpsTime, online: String(p.status) === '1', course: Number(p.direction) };
           drawLive();
         }
       }
@@ -228,7 +250,7 @@ export function createEspCompare({ map, getTracker, rtl = () => false }) {
         route = pts;
         if (pts.length > 1) {
           routeLayer.addLayer(L.polyline(pts.map(p => [p.lat, p.lng]), {
-            color: ESP_COLOR, weight: 4, opacity: 0.85, dashArray: '8 7', lineCap: 'round', pane: PANE,
+            color: '#ca8a04', weight: 4, opacity: 0.9, dashArray: '8 7', lineCap: 'round', pane: PANE,
           }).bindTooltip(tx('Fuel unit (ESP) route', 'مسار وحدة الوقود (ESP)'), { sticky: true }));
         }
         routeStats = compareTracks(pts, trackerPts || []);
