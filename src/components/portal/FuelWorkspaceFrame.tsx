@@ -77,7 +77,7 @@ export default function FuelWorkspaceFrame({ service, title }: FuelWorkspaceFram
   };
 
   const [frameSrc, setFrameSrc] = useState<string>(() =>
-    appendInitialParams(resolveFuelAppUrl(), readPreferredLang(lang), workspaceMode)
+    appendInitialParams(resolveFuelAppUrl(), lang, workspaceMode)
   );
 
   const ServiceIcon = serviceIcons[service.icon];

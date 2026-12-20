@@ -117,17 +117,21 @@ export function LiveMonitoringDashboardEmbed({
     setDashboardReady(false);
 
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
       const bundleRes = await fetch(BUILT_BUNDLE_PATH, {
         method: 'HEAD',
         cache: 'no-store',
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
       if (bundleRes.ok) {
         setResolvedBaseUrl(BUILT_BUNDLE_PATH);
         setSourceMode('bundle');
         return;
       }
     } catch {
-      // Bundle not built yet; fall through to Vite dev server probe
+      // Fall through to Vite dev server probe or direct bundle fallback
     }
 
     try {
@@ -144,11 +148,12 @@ export function LiveMonitoringDashboardEmbed({
       setSourceMode('dev');
       return;
     } catch {
-      // Neither built bundle nor local Vite dev server is reachable
+      // Neither built bundle HEAD nor local Vite dev server succeeded
     }
 
-    setResolvedBaseUrl('');
-    setSourceMode('unavailable');
+    // In production static export, fall back to the built bundle path rather than hanging
+    setResolvedBaseUrl(BUILT_BUNDLE_PATH);
+    setSourceMode('bundle');
   }, []);
 
   useEffect(() => {
