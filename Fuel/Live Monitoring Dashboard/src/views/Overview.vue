@@ -608,8 +608,8 @@
                           <div v-if="getRowFuelInfo(vehicle).isDualTank" class="ts-dual-mini-tanks" data-testid="fuel-dual-mini-tanks">
                             <button
                               v-for="tankSlot in [
-                                { key: 'major', label: isRtl ? 'تانك ١' : 'Tank 1', info: getRowFuelInfo(vehicle).majorTank, metrics: getTankLiquidMetrics(vehicle, 'major') },
-                                { key: 'minor', label: isRtl ? 'تانك ٢' : 'Tank 2', info: getRowFuelInfo(vehicle).minorTank, metrics: getTankLiquidMetrics(vehicle, 'minor') },
+                                { key: 'minor', label: isRtl ? 'تانك ١' : 'Tank 1', info: getRowFuelInfo(vehicle).minorTank, metrics: getTankLiquidMetrics(vehicle, 'minor') },
+                                { key: 'major', label: isRtl ? 'تانك ٢' : 'Tank 2', info: getRowFuelInfo(vehicle).majorTank, metrics: getTankLiquidMetrics(vehicle, 'major') },
                               ]"
                               :key="tankSlot.key"
                               type="button"
@@ -2617,11 +2617,11 @@
 
           <div class="ts-add-member-grid">
             <label class="ts-mini-field">
-              <span>{{ editVehicleForm.isDualTank ? (isRtl ? 'سعة التانك الرئيسي (لتر)' : 'Major Tank Capacity (L)') : (isRtl ? 'سعة التانك (لتر)' : 'Tank Capacity (L)') }}</span>
+              <span>{{ editVehicleForm.isDualTank ? (isRtl ? 'سعة التانك ٢ - الكبير (لتر)' : 'Tank 2 - big - capacity (L)') : (isRtl ? 'سعة التانك (لتر)' : 'Tank Capacity (L)') }}</span>
               <input v-model.number="editVehicleForm.majorCapacity" type="number" min="1" step="1" />
             </label>
             <label v-if="editVehicleForm.isDualTank" class="ts-mini-field">
-              <span>{{ isRtl ? 'سعة التانك الفرعي (لتر)' : 'Minor Tank Capacity (L)' }}</span>
+              <span>{{ isRtl ? 'سعة التانك ١ - الصغير (لتر)' : 'Tank 1 - small - capacity (L)' }}</span>
               <input v-model.number="editVehicleForm.minorCapacity" type="number" min="1" step="1" />
             </label>
           </div>
@@ -2871,11 +2871,13 @@ function getVehicleFuelInfo(raw, imei) {
 
   if (key === TRAILER_DEVICE_IMEI) {
     // Vehicle 3272 محمد عبدالغفار (esp32-3C6755148964):
-    // Tank 1: Mercedes-Benz A 960 470 39 03/002 — 630 L (requires its own dedicated sensor channel; never fabricated or duplicated)
-    // Tank 2: Mercedes-Benz A 960 470 40 03/003 — 320 L (bound to active 320 L ESP32 sensor channel when provided by API)
+    // As wired on the truck (fuel sensor 1 / 2 of the unit):
+    //   Tank 1 = the small tank, Mercedes-Benz A 960 470 40 03 — 320 L ("minor"; the engine draws from it)
+    //   Tank 2 = the big tank,   Mercedes-Benz A 960 470 39 03 — 630 L ("major"; it refills tank 1)
+    // The server sends them as tank1 / tank2 (live-monitoring). Never fabricated or duplicated.
     const customDual = savedDualTankCapacities.value[key] || {};
-    const t1Raw = ours?.tank1 || ours?.majorTank || null;
-    const t2Raw = ours?.tank2 || ours?.minorTank || (ours && Number.isFinite(Number(ours.liters)) ? ours : null);
+    const t1Raw = ours?.tank2 || ours?.majorTank || null;            // major (630 L) = the truck's tank 2
+    const t2Raw = ours?.tank1 || ours?.minorTank || (ours && Number.isFinite(Number(ours.liters)) ? ours : null);   // minor (320 L) = tank 1
 
     const majorCap = Number(customDual.major ?? t1Raw?.capacityLiters ?? 630);
     const majorLiters = t1Raw && Number.isFinite(Number(t1Raw.liters)) ? Number(t1Raw.liters) : null;
@@ -2920,9 +2922,10 @@ function getVehicleFuelInfo(raw, imei) {
     const t2Text = minorTank.hasReading
       ? `${Math.round(minorTank.percent ?? 0)}% (${minorTank.liters?.toFixed(1)} / ${minorCap} ${unit}${isT2Stale ? (isRtl.value ? ' — آخر قراءة قديمة' : ' — Last known · Stale') : ''})`
       : `-- (${minorCap} ${unit})`;
+    // t2Text is the small tank (= the truck's tank 1), t1Text the big one (= tank 2)
     const dualSummary = isRtl.value
-      ? `تانك ١: ${t1Text} · تانك ٢: ${t2Text}`
-      : `Tank 1: ${t1Text} · Tank 2: ${t2Text}`;
+      ? `تانك ١: ${t2Text} · تانك ٢: ${t1Text}`
+      : `Tank 1: ${t2Text} · Tank 2: ${t1Text}`;
 
     const hasAnyReading = majorTank.hasReading || minorTank.hasReading;
     const totalCap = majorCap + minorCap;
@@ -4516,12 +4519,13 @@ function renderSinglePopupTankCard(tankInfo, titleText = '') {
 function buildPopupFuelTankHtml(fuelInfo) {
   const rtl = isRtl.value;
   if (fuelInfo && fuelInfo.isDualTank && fuelInfo.majorTank && fuelInfo.minorTank) {
-    const t1Title = rtl ? 'تانك ١ (630 لتر)' : 'Tank 1 (630 L)';
-    const t2Title = rtl ? 'تانك ٢ (320 لتر)' : 'Tank 2 (320 L)';
+    // tank 1 = the small 320 L tank (minor), tank 2 = the big 630 L tank (major), as wired on the truck
+    const t1Title = rtl ? 'تانك ١ (320 لتر)' : 'Tank 1 (320 L)';
+    const t2Title = rtl ? 'تانك ٢ (630 لتر)' : 'Tank 2 (630 L)';
     return `
       <div class="ts-popup-dual-tanks" data-testid="popup-dual-tanks-side-by-side" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:410px;">
-        ${renderSinglePopupTankCard(fuelInfo.majorTank, t1Title)}
-        ${renderSinglePopupTankCard(fuelInfo.minorTank, t2Title)}
+        ${renderSinglePopupTankCard(fuelInfo.minorTank, t1Title)}
+        ${renderSinglePopupTankCard(fuelInfo.majorTank, t2Title)}
       </div>
     `;
   }
