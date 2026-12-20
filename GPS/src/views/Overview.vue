@@ -266,26 +266,116 @@
                   </span>
                 </div>
 
-                <!-- Vehicles directly under this Sub-Account -->
+                <!-- Complete Vehicle Cards directly under this Sub-Account (Exact Subgroup Card Parity) -->
                 <div
                   v-if="isSubAccountExpanded(account.target) || accountSearch.trim()"
                   class="ts-tree-vehicles"
                   :data-testid="'gps-subaccount-vehicles-' + account.target"
                 >
-                  <button
-                    v-for="veh in getFilteredTreeVehicles(account.target)"
-                    :key="veh.key"
-                    type="button"
-                    class="ts-tree-vehicle-row"
-                    :class="{ active: selectedFleetVehicle && selectedFleetVehicle.imei === veh.imei }"
-                    :data-tree-vehicle-imei="veh.imei"
-                    :title="veh.name"
-                    @click="selectTreeVehicle(account.target, veh)"
+                  <article
+                    v-for="vehicle in getFilteredTreeVehicles(account.target)"
+                    :key="vehicle.key"
+                    :data-vehicle-key="vehicle.key"
+                    :data-tree-vehicle-imei="vehicle.imei"
+                    class="ts-devices-item ts-tree-full-card"
+                    @click="selectTreeVehicle(account.target, vehicle)"
                   >
-                    <span class="ts-tree-veh-dot" :class="veh.stateClass" aria-hidden="true"></span>
-                    <span class="ts-tree-veh-name">{{ veh.name }}</span>
-                    <span v-if="veh.plateNumber" class="ts-vehicle-plate-badge ts-tree-veh-plate" dir="ltr">{{ veh.plateNumber }}</span>
-                  </button>
+                    <div
+                      class="ts-device-cont"
+                      :class="[
+                        getVehicleStateClass(vehicle),
+                        { active: selectedFleetVehicle && selectedFleetVehicle.imei === vehicle.imei }
+                      ]"
+                    >
+                      <div class="ts-device-lefticon has-map-icon">
+                        <span
+                          class="ts-sidebar-egyptian-icon ts-sidebar-3d-icon"
+                          :data-sidebar-vehicle-type="getResolvedVehicleCategory(vehicle)"
+                          v-html="getSidebar3dVehicleSvg(vehicle)"
+                        ></span>
+                        <span class="ts-device-status-dot"></span>
+                      </div>
+
+                      <div class="ts-device-center">
+                        <div class="ts-device-top">
+                          <div class="ts-device-name-wrap">
+                            <span class="ts-device-name" :title="vehicle.name">{{ vehicle.name }}</span>
+                            <span v-if="getVehiclePlateNumber(vehicle)" class="ts-vehicle-plate-badge" dir="ltr">{{ getVehiclePlateNumber(vehicle) }}</span>
+                          </div>
+                          <span class="ts-devices-statetime">{{ getVehicleStatLabel(vehicle) }}</span>
+                        </div>
+                        <div class="ts-device-time">{{ getVehicleGpsTime(vehicle) }}</div>
+                        <div class="ts-device-foot">
+                          <div class="ts-foot-spacer"></div>
+                          <div class="ts-device-menu" @click.stop>
+                            <button
+                              type="button"
+                              class="ts-card-btn ts-follow-btn"
+                              :class="{ 'is-follow': isFleetFavorite(vehicle) }"
+                              :title="isFleetFavorite(vehicle) ? t('devices.cancelFollow') : t('devices.follow')"
+                              @click="toggleFleetFavorite(vehicle)"
+                            >
+                              <i class="iconfont icon-heart"></i>
+                            </button>
+                            <button
+                              type="button"
+                              class="ts-card-btn"
+                              :title="isRtl ? 'تعديل المعلومات' : 'Edit'"
+                              @click="openEditVehicleModal(vehicle)"
+                            >
+                              <i class="iconfont icon-edits"></i>
+                            </button>
+                            <button
+                              type="button"
+                              class="ts-card-btn"
+                              :title="t('devices.locateOnMap')"
+                              @click="locateFleetVehicle(vehicle)"
+                            >
+                              <i class="iconfont icon-positionings"></i>
+                            </button>
+                            <button
+                              type="button"
+                              class="ts-card-btn ts-eye-btn"
+                              :class="{ 'is-disabled': isFleetVehicleHidden(vehicle) }"
+                              :title="isFleetVehicleHidden(vehicle) ? t('devices.displayOnMap') : t('devices.hideFromMap')"
+                              @click="toggleFleetVehicleVisibility(vehicle)"
+                            >
+                              <i class="iconfont" :class="isFleetVehicleHidden(vehicle) ? 'icon-hides' : 'icon-eyes'"></i>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Device Row Three-Dots Context Menu -->
+                      <div class="ts-device-right ts-inline-pop-anchor" @click.stop>
+                        <button
+                          type="button"
+                          class="ts-card-btn"
+                          :title="t('devices.moreActions')"
+                          @click="openDeviceMenuKey = openDeviceMenuKey === ('tree:' + vehicle.key) ? null : ('tree:' + vehicle.key); openGroupMenuId = null"
+                        >
+                          <i class="iconfont icon-more"></i>
+                        </button>
+                        <div v-if="openDeviceMenuKey === ('tree:' + vehicle.key)" class="ts-mini-popover ts-row-menu">
+                          <button type="button" class="ts-menu-row" @click="openEditVehicleModal(vehicle); openDeviceMenuKey = null">
+                            <i class="iconfont icon-edits"></i><span>{{ isRtl ? 'تعديل المعلومات' : 'Edit' }}</span>
+                          </button>
+                          <button type="button" class="ts-menu-row" @click="openMoveGroupDialog(vehicle); openDeviceMenuKey = null">
+                            <i class="iconfont icon-movegroup"></i><span>{{ t('devices.moveToGroup') }}</span>
+                          </button>
+                          <button type="button" class="ts-menu-row" @click="openTrackForVehicle(vehicle); openDeviceMenuKey = null">
+                            <i class="iconfont icon-track"></i><span>{{ t('devices.track') }}</span>
+                          </button>
+                          <button type="button" class="ts-menu-row" @click="locateFleetVehicle(vehicle); openDeviceMenuKey = null">
+                            <i class="iconfont icon-positionings"></i><span>{{ t('devices.locate') }}</span>
+                          </button>
+                          <button type="button" class="ts-menu-row" @click="openShareModal(vehicle); openDeviceMenuKey = null">
+                            <i class="iconfont icon-calendar"></i><span>{{ t('devices.commonAddrShare') }}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
                   <div v-if="getFilteredTreeVehicles(account.target).length === 0" class="ts-tree-empty-sub">
                     {{ isRtl ? 'لا توجد مركبات' : 'No vehicles' }}
                   </div>
@@ -965,6 +1055,22 @@
                   <span>{{ t('scene.govLabels') }}</span>
                 </label>
               </div>
+            </div>
+
+            <div
+              v-if="dailyRouteError || (dailyRouteLoaded && dailyRoutePoints.length === 0 && !playbackActive)"
+              class="ts-daily-route-status"
+              :class="{ 'is-error': !!dailyRouteError }"
+              data-testid="gps-daily-route-status"
+            >
+              <span>{{ dailyRouteError || (isRtl ? 'لا توجد نقاط مسار GPS مسجلة اليوم' : 'No GPS route points recorded today') }}</span>
+              <button
+                type="button"
+                class="ts-route-retry-btn"
+                @click="loadDailyGpsRouteForVehicle({ imei: dailyRouteActiveImei || JUMBO_ACTIVE_IMEI, name: dailyRouteActiveName || JUMBO_DISPLAY_NAME }, { force: true, reason: 'manual' })"
+              >
+                {{ isRtl ? 'إعادة المحاولة' : 'Retry' }}
+              </button>
             </div>
           </div>
 
@@ -2959,6 +3065,7 @@ function focusVehicleByMarker(marker, { syncSidebar = true } = {}) {
   const targetZoom = Math.max(mapInstance.getZoom(), 16);
   applyAccountFilter();
   focusClusteredMarker(marker, targetZoom);
+  loadDailyGpsRouteForVehicle(vehicle);
 }
 
 function selectFleetVehicle(vehicle) {
@@ -3052,6 +3159,8 @@ function getVehiclesForAccountTree(target) {
       name: (imei && savedFleetNames[imei]) || originalName,
       originalName,
       plateNumber: getVehiclePlateNumber(data, imei),
+      vehicleType: data.vehicleType || '',
+      accountTarget: target,
       accountName: target,
     };
     vehObj.stateClass = getVehicleStateClass(vehObj);
@@ -3089,11 +3198,12 @@ function getFilteredTreeVehicles(target) {
 
 function selectTreeVehicle(accountTarget, veh) {
   if (!veh) return;
-  if (selectedAccount.value !== 'all' && selectedAccount.value !== accountTarget) {
-    selectAccount(accountTarget);
-  }
   const match = sidebarVehicles.value.find(v => v.imei === veh.imei) || veh;
-  locateFleetVehicle(match);
+  if (match?.marker) {
+    focusVehicleByMarker(match.marker, { syncSidebar: false });
+  } else {
+    loadDailyGpsRouteForVehicle(match);
+  }
 }
 
 const FOX_FLEET_JUMBO_TARGET = 'fox-company-fleet:jumbo';
@@ -3866,6 +3976,9 @@ async function loadOtherAccountVehicles() {
       const key = account + ':' + imei;
       currentKeys.add(key);
       recordSessionTrackPoint(key, lat, lng, vehicle.gpsTime);
+      if (!IS_DEMO_MODE && !vehicle._isStale && imei === dailyRouteActiveImei.value) {
+        appendLivePointToDailyRoute(vehicle);
+      }
 
       let marker = otherAccountMarkers.find(item => item.options.vehicleImei === imei);
 
@@ -3959,11 +4072,402 @@ async function toggleOtherAccountVehicles() {
   }
 }
 
+// --- Daily Blue GPS Route (Matches Intelligent Fuel Monitoring exact style, Cairo day bounds & anti-dup guards) ---
+const CAIRO_TIMEZONE = 'Africa/Cairo';
+const TRACKSOLID_MAX_CHUNK_MS = (7 * 24 * 60 * 60 - 60) * 1000;
+
+const dailyRoutePoints = ref([]);
+const dailyRouteLoading = ref(false);
+const dailyRouteLoaded = ref(false);
+const dailyRouteError = ref('');
+const dailyRouteLastUpdatedCairo = ref('');
+const dailyRouteActiveImei = ref('');
+const dailyRouteActiveName = ref('');
+let dailyRouteLayerGroup = null;
+let dailyRouteCasingLine = null;
+let dailyRouteMainLine = null;
+let dailyRouteMidnightTimer = null;
+let lastDailyRouteDateKey = '';
+let lastDailyRouteCatchupAt = 0;
+let dailyRouteRequestSeq = 0;
+
+const cairoPartsFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: CAIRO_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+function getCairoParts(date = new Date()) {
+  const parts = cairoPartsFormatter.formatToParts(date);
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  const hour = map.hour === '24' ? '00' : (map.hour || '00');
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(hour),
+    minute: Number(map.minute || 0),
+    second: Number(map.second || 0),
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    timeStr: `${hour}:${map.minute || '00'}`,
+    dateTimeStr: `${map.year}-${map.month}-${map.day} ${hour}:${map.minute || '00'}:${map.second || '00'}`,
+  };
+}
+
+function formatUtcForTrackSolid(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+}
+
+function parseTrackSolidUtcMs(gpsTime) {
+  if (!gpsTime) return NaN;
+  const s = String(gpsTime).trim();
+  const iso = s.includes('T') ? (s.endsWith('Z') ? s : `${s}Z`) : `${s.replace(' ', 'T')}Z`;
+  return Date.parse(iso);
+}
+
+function formatTrackSolidUtcToCairo(gpsTime) {
+  const ms = parseTrackSolidUtcMs(gpsTime);
+  if (Number.isNaN(ms)) return String(gpsTime || '');
+  return getCairoParts(new Date(ms)).dateTimeStr;
+}
+
+function cairoLocalToUtcDate(dateStr, timeStr = '00:00:00') {
+  const dMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  const tMatch = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(timeStr || '').trim());
+  if (!dMatch || !tMatch) return null;
+  const y = Number(dMatch[1]);
+  const m = Number(dMatch[2]);
+  const d = Number(dMatch[3]);
+  const hh = Number(tMatch[1]);
+  const mm = Number(tMatch[2]);
+  const ss = Number(tMatch[3] || 0);
+  const desiredUtcWallMs = Date.UTC(y, m - 1, d, hh, mm, ss);
+  let guessMs = desiredUtcWallMs - 2 * 3600 * 1000;
+  for (let i = 0; i < 3; i++) {
+    const actual = getCairoParts(new Date(guessMs));
+    const actualWallMs = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second);
+    const diff = desiredUtcWallMs - actualWallMs;
+    if (diff === 0) break;
+    guessMs += diff;
+  }
+  return new Date(guessMs);
+}
+
+function computeNextCairoMidnightMs(now = new Date()) {
+  const p = getCairoParts(now);
+  const tomorrowUtc = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
+  const pad = n => String(n).padStart(2, '0');
+  const nextDateStr = `${tomorrowUtc.getUTCFullYear()}-${pad(tomorrowUtc.getUTCMonth() + 1)}-${pad(tomorrowUtc.getUTCDate())}`;
+  const nextMidnightUtc = cairoLocalToUtcDate(nextDateStr, '00:00:00');
+  if (!nextMidnightUtc) return 3600 * 1000;
+  return Math.max(1000, nextMidnightUtc.getTime() - now.getTime());
+}
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = d => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function buildDailyRouteTooltipText(points) {
+  if (!points || points.length === 0) return '';
+  const firstPt = points[0];
+  const lastPt = points[points.length - 1];
+  const label = dailyRouteActiveName.value || dailyRouteActiveImei.value;
+  return `${label} · ${points.length} GPS pts (${firstPt.gpsTimeCairo} → ${lastPt.gpsTimeCairo})`;
+}
+
+function clearDailyGpsRouteLayer() {
+  if (dailyRouteLayerGroup && mapInstance) {
+    try {
+      dailyRouteLayerGroup.clearLayers();
+      if (mapInstance.hasLayer(dailyRouteLayerGroup)) {
+        mapInstance.removeLayer(dailyRouteLayerGroup);
+      }
+    } catch {}
+  } else if (dailyRouteLayerGroup) {
+    try { dailyRouteLayerGroup.clearLayers(); } catch {}
+  }
+  dailyRouteCasingLine = null;
+  dailyRouteMainLine = null;
+}
+
+function renderDailyGpsRouteOnMap(points) {
+  if (!mapInstance) return;
+  clearDailyGpsRouteLayer();
+  if (playbackActive.value) return;
+  if (!Array.isArray(points) || points.length === 0) return;
+
+  dailyRouteLayerGroup = L.layerGroup();
+  const latLngs = points.map(p => [p.lat, p.lng]);
+
+  if (latLngs.length >= 2) {
+    dailyRouteCasingLine = L.polyline(latLngs, {
+      color: '#ffffff',
+      weight: 6.5,
+      opacity: 0.72,
+      lineJoin: 'round',
+      lineCap: 'round',
+      interactive: false,
+    }).addTo(dailyRouteLayerGroup);
+
+    dailyRouteMainLine = L.polyline(latLngs, {
+      color: '#4a6fa5',
+      weight: 4,
+      opacity: 0.92,
+      lineJoin: 'round',
+      lineCap: 'round',
+    });
+    dailyRouteMainLine.bindTooltip(
+      buildDailyRouteTooltipText(points),
+      { sticky: true, direction: 'top' }
+    );
+    dailyRouteMainLine.addTo(dailyRouteLayerGroup);
+  }
+
+  const startPt = points[0];
+  const startMarker = L.circleMarker([startPt.lat, startPt.lng], {
+    radius: 5,
+    fillColor: '#4a6fa5',
+    color: '#ffffff',
+    weight: 2,
+    fillOpacity: 1,
+  });
+  startMarker.bindTooltip(
+    `${isRtl.value ? 'بداية المسار اليومي' : 'Daily Route Start'}: ${startPt.gpsTimeCairo} (${isRtl.value ? 'القاهرة' : 'Cairo'})`,
+    { direction: 'top' }
+  );
+  startMarker.addTo(dailyRouteLayerGroup);
+
+  dailyRouteLayerGroup.addTo(mapInstance);
+}
+
+function appendLivePointToDailyRoute(vehicle, { allowCatchup = true } = {}) {
+  if (!vehicle || !mapInstance || playbackActive.value) return false;
+  const imei = String(vehicle.imei || '').trim();
+  if (!imei || imei !== dailyRouteActiveImei.value) return false;
+
+  const lat = Number(vehicle.lat);
+  const lng = Number(vehicle.lng);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    (lat === 0 && lng === 0) ||
+    Math.abs(lat) > 90 ||
+    Math.abs(lng) > 180
+  ) {
+    return false;
+  }
+
+  const now = new Date();
+  const cairoNow = getCairoParts(now);
+  const gpsTimeUtc = String(vehicle.gpsTime || '').trim();
+  const parsedUtcMs = gpsTimeUtc ? parseTrackSolidUtcMs(gpsTimeUtc) : now.getTime();
+  const utcMs = Number.isNaN(parsedUtcMs) ? now.getTime() : parsedUtcMs;
+  const pointCairoParts = getCairoParts(new Date(utcMs));
+
+  if (pointCairoParts.dateStr !== cairoNow.dateStr) {
+    return false;
+  }
+
+  if (lastDailyRouteDateKey && lastDailyRouteDateKey !== cairoNow.dateStr) {
+    dailyRoutePoints.value = [];
+    lastDailyRouteDateKey = cairoNow.dateStr;
+    clearDailyGpsRouteLayer();
+  } else if (!lastDailyRouteDateKey) {
+    lastDailyRouteDateKey = cairoNow.dateStr;
+  }
+
+  const pts = dailyRoutePoints.value;
+  const lastPt = pts.length > 0 ? pts[pts.length - 1] : null;
+
+  if (lastPt) {
+    if (lastPt.utcMs > 0 && utcMs < lastPt.utcMs) return false;
+    const distMeters = haversineMeters(lastPt.lat, lastPt.lng, lat, lng);
+    const dtSec = lastPt.utcMs > 0 ? Math.max(0, (utcMs - lastPt.utcMs) / 1000) : 0;
+    if ((gpsTimeUtc && gpsTimeUtc === lastPt.gpsTimeUtc) || distMeters < 3) return false;
+    if (dtSec > 0 && dtSec < 3600 && distMeters / dtSec > 75) return false;
+
+    if (
+      allowCatchup &&
+      dtSec >= 180 &&
+      distMeters >= 250 &&
+      Date.now() - lastDailyRouteCatchupAt >= 5 * 60 * 1000
+    ) {
+      lastDailyRouteCatchupAt = Date.now();
+      loadDailyGpsRouteForVehicle({ imei, name: dailyRouteActiveName.value }, { force: true, reason: 'catchup' });
+    }
+  }
+
+  const nextPt = {
+    gpsTimeUtc: gpsTimeUtc || formatUtcForTrackSolid(new Date(utcMs)),
+    gpsTimeCairo: pointCairoParts.dateTimeStr,
+    utcMs,
+    lat,
+    lng,
+    gpsSpeed: vehicle.speed !== undefined && vehicle.speed !== null ? Number(vehicle.speed) : null,
+    direction: vehicle.direction !== undefined && vehicle.direction !== null ? Number(vehicle.direction) : null,
+  };
+
+  pts.push(nextPt);
+  dailyRouteLastUpdatedCairo.value = cairoNow.dateTimeStr;
+
+  if (dailyRouteCasingLine && dailyRouteMainLine && dailyRouteLayerGroup && mapInstance.hasLayer(dailyRouteLayerGroup)) {
+    dailyRouteCasingLine.addLatLng([lat, lng]);
+    dailyRouteMainLine.addLatLng([lat, lng]);
+    dailyRouteMainLine.setTooltipContent(buildDailyRouteTooltipText(pts));
+  } else {
+    renderDailyGpsRouteOnMap(pts);
+  }
+  return true;
+}
+
+async function fetchDailyTrackPointsForImei(imei, startUtc, endUtc) {
+  const beginTime = formatUtcForTrackSolid(startUtc);
+  const endTime = formatUtcForTrackSolid(endUtc);
+  const qs = new URLSearchParams({ imei: String(imei), beginTime, endTime });
+  // Match exact live data source: Nabil (865116081389155) uses ProTrack through Fuel Monitor server;
+  // 3272 محمد عبدالغفار (863379051116451) uses TrackSolid Pro single-device track endpoint.
+  const endpoint = (!IS_DEMO_MODE && String(imei) === JUMBO_ACTIVE_IMEI)
+    ? `/api/fuel/gps/device-track?${qs.toString()}`
+    : `/api/tracksolid/device-track?${qs.toString()}`;
+
+  const res = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store' });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const retryInfo = payload.retryAfterSeconds ? ` (retry in ${payload.retryAfterSeconds}s)` : '';
+    throw new Error((payload.error || `HTTP ${res.status}`) + retryInfo);
+  }
+  const rawList = Array.isArray(payload.result)
+    ? payload.result
+    : (Array.isArray(payload.data) ? payload.data : []);
+  const allPoints = [];
+  const seenKeys = new Set();
+  for (const pt of rawList) {
+    const lat = Number(pt.lat);
+    const lng = Number(pt.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) continue;
+    const utcMs = parseTrackSolidUtcMs(pt.gpsTime);
+    const dedupKey = `${pt.gpsTime || ''}|${lat.toFixed(6)}|${lng.toFixed(6)}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    allPoints.push({
+      gpsTimeUtc: String(pt.gpsTime || ''),
+      gpsTimeCairo: formatTrackSolidUtcToCairo(pt.gpsTime),
+      utcMs: Number.isNaN(utcMs) ? 0 : utcMs,
+      lat,
+      lng,
+      gpsSpeed: pt.gpsSpeed !== undefined && pt.gpsSpeed !== null ? Number(pt.gpsSpeed) : null,
+      direction: pt.direction !== undefined && pt.direction !== null ? Number(pt.direction) : null,
+    });
+  }
+  allPoints.sort((a, b) => a.utcMs - b.utcMs);
+  return allPoints;
+}
+
+async function loadDailyGpsRouteForVehicle(vehicle, { force = false, reason = 'select' } = {}) {
+  if (!mapInstance || !vehicle) return;
+  const imei = String(vehicle.imei || '').trim();
+  if (!imei) return;
+  if (!IS_DEMO_MODE && !LIVE_ALLOWED_IMEIS.has(imei)) return;
+
+  const now = new Date();
+  const cairoNow = getCairoParts(now);
+  if (!force && dailyRouteActiveImei.value === imei && dailyRouteLoaded.value && lastDailyRouteDateKey === cairoNow.dateStr) {
+    renderDailyGpsRouteOnMap(dailyRoutePoints.value);
+    return;
+  }
+
+  const switchingVehicle = dailyRouteActiveImei.value !== imei;
+  if (switchingVehicle) {
+    clearDailyGpsRouteLayer();
+    dailyRoutePoints.value = [];
+    dailyRouteLoaded.value = false;
+  }
+
+  dailyRouteActiveImei.value = imei;
+  dailyRouteActiveName.value = String((imei && savedFleetNames[imei]) || vehicle.name || vehicle.deviceName || imei);
+  dailyRouteLoading.value = true;
+  dailyRouteError.value = '';
+  const seq = ++dailyRouteRequestSeq;
+
+  try {
+    const startUtc = cairoLocalToUtcDate(cairoNow.dateStr, '00:00:00');
+    const endUtc = now.getTime() > startUtc.getTime() + 5000 ? now : new Date(startUtc.getTime() + 60000);
+    const points = await fetchDailyTrackPointsForImei(imei, startUtc, endUtc);
+    if (seq !== dailyRouteRequestSeq) return; // Ignore stale response after switching vehicles
+
+    dailyRoutePoints.value = points;
+    dailyRouteLoaded.value = true;
+    dailyRouteLastUpdatedCairo.value = cairoNow.dateTimeStr;
+    lastDailyRouteDateKey = cairoNow.dateStr;
+    renderDailyGpsRouteOnMap(points);
+
+    const liveMarker = otherAccountMarkers.find(m => m?.options?.vehicleImei === imei) || realVehicleMarkers.find(m => m?.options?.vehicleImei === imei);
+    if (liveMarker?.options?.vehicleData && !liveMarker.options.vehicleData._isStale) {
+      appendLivePointToDailyRoute(liveMarker.options.vehicleData, { allowCatchup: false });
+    }
+  } catch (err) {
+    if (seq !== dailyRouteRequestSeq) return;
+    dailyRouteLoaded.value = true;
+    dailyRouteError.value = isRtl.value
+      ? `تعذر تحميل مسار GPS اليومي: ${err.message}`
+      : `Daily GPS route unavailable: ${err.message}`;
+  } finally {
+    if (seq === dailyRouteRequestSeq) {
+      dailyRouteLoading.value = false;
+    }
+  }
+}
+
+function scheduleDailyRouteCairoMidnightRefresh() {
+  if (dailyRouteMidnightTimer) {
+    clearTimeout(dailyRouteMidnightTimer);
+    dailyRouteMidnightTimer = null;
+  }
+  const waitMs = computeNextCairoMidnightMs(new Date());
+  dailyRouteMidnightTimer = setTimeout(async () => {
+    const imei = dailyRouteActiveImei.value || JUMBO_ACTIVE_IMEI;
+    await loadDailyGpsRouteForVehicle({ imei, name: dailyRouteActiveName.value || JUMBO_DISPLAY_NAME }, { force: true, reason: 'midnight' });
+    scheduleDailyRouteCairoMidnightRefresh();
+  }, waitMs);
+}
+
+function handleDailyRouteVisibilityChange() {
+  if (typeof document === 'undefined' || document.hidden || IS_DEMO_MODE) return;
+  const cairoNow = getCairoParts(new Date());
+  if (lastDailyRouteDateKey && cairoNow.dateStr !== lastDailyRouteDateKey) {
+    const imei = dailyRouteActiveImei.value || JUMBO_ACTIVE_IMEI;
+    loadDailyGpsRouteForVehicle({ imei, name: dailyRouteActiveName.value || JUMBO_DISPLAY_NAME }, { force: true, reason: 'midnight' });
+    scheduleDailyRouteCairoMidnightRefresh();
+  }
+}
+
 onUnmounted(() => {
   if (refreshCountdownTimer) {
     clearInterval(refreshCountdownTimer);
     refreshCountdownTimer = null;
   }
+  document.removeEventListener('visibilitychange', handleDailyRouteVisibilityChange);
+  if (dailyRouteMidnightTimer) {
+    clearTimeout(dailyRouteMidnightTimer);
+    dailyRouteMidnightTimer = null;
+  }
+  clearDailyGpsRouteLayer();
   clearOtherAccountMarkers();
 });
 function buildVehiclePopup(data, address) {
@@ -4373,6 +4877,11 @@ onMounted(() => {
     espCompare.start();
   }
   selectAccount('all');
+  if (!IS_DEMO_MODE) {
+    loadDailyGpsRouteForVehicle({ imei: JUMBO_ACTIVE_IMEI, name: savedFleetNames[JUMBO_ACTIVE_IMEI] || JUMBO_DISPLAY_NAME }, { force: true, reason: 'init' });
+    scheduleDailyRouteCairoMidnightRefresh();
+    document.addEventListener('visibilitychange', handleDailyRouteVisibilityChange);
+  }
   if (IS_DEMO_MODE) {
     ensureInventoryLoaded();
   }
@@ -5906,6 +6415,20 @@ function getResolvedVehicleCategory(vehicle) {
   }
   if (imei === JUMBO_SPECIAL_IMEI || imei === JUMBO_ACTIVE_IMEI) return 'truck';
   if (imei === TRAILER_ACTIVE_IMEI) return 'trailerTruck';
+  const explicit =
+    vehicle?.vehicleType ||
+    vehicle?.marker?.options?.vehicleData?.vehicleType ||
+    '';
+  if (explicit) {
+    return normalizeEgyptianVehicleCategory(explicit);
+  }
+  const hint = `${vehicle?.name || ''} ${vehicle?.originalName || ''} ${vehicle?.accountName || ''} ${vehicle?.accountTarget || ''}`.toLowerCase();
+  if (hint.includes('تريلا') || hint.includes('trailer') || hint.includes('semi')) {
+    return 'trailerTruck';
+  }
+  if (hint.includes('جامبو') || hint.includes('jumbo')) {
+    return 'truck';
+  }
   return normalizeEgyptianVehicleCategory(getDeviceCategory(vehicle));
 }
 
@@ -6624,6 +7147,7 @@ function clearPlaybackMapLayers() {
 
 function hideLiveMarkersForPlayback() {
   if (!mapInstance) return;
+  clearDailyGpsRouteLayer();
   [...realVehicleMarkers, ...otherAccountMarkers].forEach(m => {
     if (m.isPopupOpen?.()) m.closePopup();
   });
@@ -6957,6 +7481,7 @@ function resetPlaybackPanel() {
   playbackPreset.value = 'yesterday';
   applyPlaybackPreset();
   applyAccountFilter();
+  if (dailyRoutePoints.value.length > 0) renderDailyGpsRouteOnMap(dailyRoutePoints.value);
 }
 
 function exitTrackPlayback(returnToObjects = true) {
@@ -6968,6 +7493,7 @@ function exitTrackPlayback(returnToObjects = true) {
     activeLeftRail.value = 'Objects';
   }
   applyAccountFilter();
+  if (dailyRoutePoints.value.length > 0) renderDailyGpsRouteOnMap(dailyRoutePoints.value);
   nextTick(() => setTimeout(() => mapInstance?.invalidateSize(), 120));
 }
 
@@ -8829,9 +9355,9 @@ function exportCustomerVehiclesCsv() {
 
 .ts-account-col.fleet-sidebar {
   position: relative;
-  flex: 0 0 245px;
-  width: 245px;
-  min-width: 245px;
+  flex: 0 0 325px;
+  width: 325px;
+  min-width: 325px;
   border-right: 1px solid #eef1f7;
   background: #ffffff;
   display: flex;
@@ -8841,9 +9367,9 @@ function exportCustomerVehiclesCsv() {
 
 .ts-device-col.fleet-sidebar {
   position: relative;
-  flex: 0 0 335px;
-  width: 335px;
-  min-width: 335px;
+  flex: 0 0 325px;
+  width: 325px;
+  min-width: 325px;
   border-right: 0;
   background: #ffffff;
   display: flex;
@@ -11473,18 +11999,53 @@ function exportCustomerVehiclesCsv() {
 .ts-tree-vehicles {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 2px 0 4px 20px;
-  margin-left: 10px;
-  border-left: 1.5px solid #e2e8f0;
+  gap: 0;
+  padding: 2px 0 4px 0;
+  margin-left: 0;
+  border-left: 0;
+  border-top: 1px solid #eef2f7;
+  background: #ffffff;
 }
 
 .ts-web-main-frame.is-rtl .ts-tree-vehicles {
-  padding: 2px 20px 4px 0;
+  padding: 2px 0 4px 0;
   margin-left: 0;
-  margin-right: 10px;
+  margin-right: 0;
   border-left: 0;
-  border-right: 1.5px solid #e2e8f0;
+  border-right: 0;
+}
+
+.ts-tree-full-card .ts-device-cont {
+  padding: 6px 4px 10px 6px;
+}
+
+.ts-daily-route-status {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 8px rgba(24, 39, 75, 0.12);
+  color: #475569;
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ts-daily-route-status.is-error {
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.ts-route-retry-btn {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .ts-tree-vehicle-row {
