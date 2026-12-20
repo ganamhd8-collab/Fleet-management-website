@@ -209,26 +209,261 @@
                       </button>
                     </div>
 
-                    <!-- Level 3: Vehicles under this Sub-Account -->
+                    <!-- Level 3: Complete Vehicle Cards under this Sub-Account (Exact Subgroup Card Parity) -->
                     <div
                       v-if="isSubAccountExpanded(sub.target) || mainAccountSearch.trim()"
                       class="ts-hier-vehicles"
                       :data-testid="'fuel-subaccount-vehicles-' + sub.target"
                     >
-                      <button
-                        v-for="veh in sub.vehicles"
-                        :key="veh.key"
-                        type="button"
-                        class="ts-hier-vehicle-row"
-                        :class="{ active: selectedFleetVehicle && selectedFleetVehicle.imei === veh.imei }"
-                        :data-hier-vehicle-imei="veh.imei"
-                        :title="veh.name"
-                        @click="openVehicleFromHierarchy(mainAcc.id, sub.target, veh)"
+                      <article
+                        v-for="vehicle in sub.vehicles"
+                        :key="vehicle.key"
+                        :data-vehicle-key="vehicle.key"
+                        :data-hier-vehicle-imei="vehicle.imei"
+                        class="ts-devices-item ts-hier-full-card"
+                        @click="vehicle.marker ? selectFleetVehicle(vehicle) : openVehicleFromHierarchy(mainAcc.id, sub.target, vehicle)"
                       >
-                        <span class="ts-hier-veh-dot" :class="veh.stateClass" aria-hidden="true"></span>
-                        <span class="ts-hier-veh-name">{{ veh.name }}</span>
-                        <span v-if="veh.plateNumber" class="ts-vehicle-plate-badge ts-hier-veh-plate" dir="ltr">{{ veh.plateNumber }}</span>
-                      </button>
+                        <div
+                          class="ts-device-cont"
+                          :class="[
+                            getVehicleStateClass(vehicle),
+                            { active: selectedFleetVehicle && selectedFleetVehicle.imei === vehicle.imei }
+                          ]"
+                        >
+                          <div class="ts-device-leftcol">
+                            <div class="ts-device-lefticon has-map-icon">
+                              <div
+                                class="ts-sidebar-custom-veh-icon"
+                                :data-sidebar-vehicle-type="getResolvedVehicleCategory(vehicle)"
+                                v-html="getSidebarUnifiedVehicleSvg(vehicle)"
+                              ></div>
+                              <span class="ts-device-status-dot"></span>
+                            </div>
+                            <span class="ts-devices-statetime ts-device-speed-under" dir="ltr">{{ getVehicleStatLabel(vehicle) }}</span>
+                          </div>
+
+                          <div class="ts-device-center">
+                            <div class="ts-device-top">
+                              <div class="ts-device-name-wrap">
+                                <span class="ts-device-name" :title="vehicle.name">{{ vehicle.name }}</span>
+                                <span v-if="getVehiclePlateNumber(vehicle)" class="ts-vehicle-plate-badge" dir="ltr">{{ getVehiclePlateNumber(vehicle) }}</span>
+                              </div>
+                              <!-- Custom Detailed Inline SVG Miniature Vehicle Fuel Tank(s) -->
+                              <div v-if="getRowFuelInfo(vehicle).isDualTank" class="ts-dual-mini-tanks" data-testid="fuel-dual-mini-tanks">
+                                <button
+                                  v-for="tankSlot in [
+                                    { key: 'major', label: isRtl ? 'تانك ١' : 'Tank 1', info: getRowFuelInfo(vehicle).majorTank, metrics: getTankLiquidMetrics(vehicle, 'major') },
+                                    { key: 'minor', label: isRtl ? 'تانك ٢' : 'Tank 2', info: getRowFuelInfo(vehicle).minorTank, metrics: getTankLiquidMetrics(vehicle, 'minor') },
+                                  ]"
+                                  :key="tankSlot.key"
+                                  type="button"
+                                  class="ts-mini-fuel-tank ts-mini-fuel-tank--compact"
+                                  :class="tankSlot.info.colorClass"
+                                  :title="`${tankSlot.label}: ${tankSlot.info.summaryText}`"
+                                  @click.stop="promptVehicleTankCapacity(vehicle)"
+                                >
+                                  <span class="ts-mini-tank-tag">{{ tankSlot.label }}</span>
+                                  <svg class="ts-mini-tank-svg" viewBox="0 0 48 30" width="40" height="24" aria-hidden="true">
+                                    <defs>
+                                      <clipPath :id="'hier-ft-clip-' + tankSlot.key + '-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')">
+                                        <rect x="4" y="9" width="40" height="17" rx="4.5" />
+                                      </clipPath>
+                                    </defs>
+                                    <path d="M31.5 7.5 L33 4.2 L38.8 4.2 L40.2 7.5 Z" fill="#94a3b8" stroke="#475569" stroke-width="1" stroke-linejoin="round" />
+                                    <rect x="30.5" y="1.2" width="10.8" height="3.4" rx="1.2" :fill="tankSlot.metrics.capFill" stroke="#334155" stroke-width="0.9" />
+                                    <rect x="2" y="7" width="44" height="21" rx="6" fill="#d8e0eb" :stroke="tankSlot.metrics.border" stroke-width="1.5" />
+                                    <rect x="4" y="9" width="40" height="17" rx="4.5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8" />
+                                    <g :clip-path="'url(#hier-ft-clip-' + tankSlot.key + '-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'">
+                                      <rect
+                                        v-if="tankSlot.metrics.h > 0"
+                                        x="4"
+                                        :y="tankSlot.metrics.y"
+                                        width="40"
+                                        :height="tankSlot.metrics.h"
+                                        :fill="tankSlot.metrics.fill"
+                                      />
+                                      <path
+                                        v-if="tankSlot.metrics.h > 0"
+                                        :d="tankSlot.metrics.wavePath"
+                                        :fill="tankSlot.metrics.surface"
+                                        opacity="0.85"
+                                      />
+                                      <rect x="5.5" y="10" width="2.2" height="15" rx="1" fill="rgba(255,255,255,0.42)" />
+                                    </g>
+                                    <rect x="9.5" y="6.6" width="2.3" height="21.8" rx="0.8" fill="rgba(71,85,105,0.38)" />
+                                    <rect x="36.2" y="6.6" width="2.3" height="21.8" rx="0.8" fill="rgba(71,85,105,0.38)" />
+                                    <rect x="13" y="12.5" width="22" height="10" rx="3" :fill="tankSlot.metrics.pillBg" />
+                                    <text
+                                      x="24"
+                                      y="19.8"
+                                      text-anchor="middle"
+                                      font-size="7.8"
+                                      font-weight="800"
+                                      :fill="tankSlot.metrics.textFill"
+                                      font-family="Rubik, system-ui, sans-serif"
+                                    >{{ tankSlot.metrics.pctLabel }}</text>
+                                  </svg>
+                                  <span v-if="tankSlot.info.hasReading && tankSlot.info.liters !== null" class="ts-mini-tank-liters" dir="ltr">{{ formatFuelLitersValue(tankSlot.info.liters, t('fuel.litersUnit')) }}<template v-if="tankSlot.info.capacityLiters !== null"> / {{ formatFuelLitersValue(tankSlot.info.capacityLiters, t('fuel.litersUnit')) }}</template></span>
+                                </button>
+                              </div>
+                              <button
+                                v-else
+                                type="button"
+                                class="ts-mini-fuel-tank"
+                                :class="getRowFuelInfo(vehicle).colorClass"
+                                :title="t('fuel.miniTankTooltip', { summary: getRowFuelInfo(vehicle).summaryText })"
+                                @click.stop="promptVehicleTankCapacity(vehicle)"
+                              >
+                                <svg class="ts-mini-tank-svg" viewBox="0 0 48 30" width="44" height="27" aria-hidden="true">
+                                  <defs>
+                                    <clipPath :id="'hier-ft-clip-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_')">
+                                      <rect x="4" y="9" width="40" height="17" rx="4.5" />
+                                    </clipPath>
+                                  </defs>
+                                  <path d="M31.5 7.5 L33 4.2 L38.8 4.2 L40.2 7.5 Z" fill="#94a3b8" stroke="#475569" stroke-width="1" stroke-linejoin="round" />
+                                  <rect x="30.5" y="1.2" width="10.8" height="3.4" rx="1.2" :fill="getTankLiquidMetrics(vehicle).capFill" stroke="#334155" stroke-width="0.9" />
+                                  <line x1="33.2" y1="1.6" x2="33.2" y2="4.2" stroke="rgba(255,255,255,0.55)" stroke-width="0.8" />
+                                  <line x1="35.9" y1="1.6" x2="35.9" y2="4.2" stroke="rgba(255,255,255,0.55)" stroke-width="0.8" />
+                                  <line x1="38.6" y1="1.6" x2="38.6" y2="4.2" stroke="rgba(255,255,255,0.55)" stroke-width="0.8" />
+                                  <rect x="2" y="7" width="44" height="21" rx="6" fill="#d8e0eb" :stroke="getTankLiquidMetrics(vehicle).border" stroke-width="1.5" />
+                                  <rect x="4" y="9" width="40" height="17" rx="4.5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8" />
+                                  <g :clip-path="'url(#hier-ft-clip-' + vehicle.key.replace(/[^a-zA-Z0-9_-]/g, '_') + ')'">
+                                    <rect
+                                      v-if="getTankLiquidMetrics(vehicle).h > 0"
+                                      x="4"
+                                      :y="getTankLiquidMetrics(vehicle).y"
+                                      width="40"
+                                      :height="getTankLiquidMetrics(vehicle).h"
+                                      :fill="getTankLiquidMetrics(vehicle).fill"
+                                    />
+                                    <path
+                                      v-if="getTankLiquidMetrics(vehicle).h > 0"
+                                      :d="getTankLiquidMetrics(vehicle).wavePath"
+                                      :fill="getTankLiquidMetrics(vehicle).surface"
+                                      opacity="0.85"
+                                    />
+                                    <rect x="5.5" y="10" width="2.2" height="15" rx="1" fill="rgba(255,255,255,0.42)" />
+                                  </g>
+                                  <rect x="9.5" y="6.6" width="2.3" height="21.8" rx="0.8" fill="rgba(71,85,105,0.38)" />
+                                  <rect x="36.2" y="6.6" width="2.3" height="21.8" rx="0.8" fill="rgba(71,85,105,0.38)" />
+                                  <rect x="13" y="12.5" width="22" height="10" rx="3" :fill="getTankLiquidMetrics(vehicle).pillBg" />
+                                  <text
+                                    x="24"
+                                    y="19.8"
+                                    text-anchor="middle"
+                                    font-size="7.8"
+                                    font-weight="800"
+                                    :fill="getTankLiquidMetrics(vehicle).textFill"
+                                    font-family="Rubik, system-ui, sans-serif"
+                                  >{{ getTankLiquidMetrics(vehicle).pctLabel }}</text>
+                                </svg>
+                                <span v-if="getRowFuelInfo(vehicle).hasReading && getRowFuelInfo(vehicle).liters !== null" class="ts-mini-tank-liters" dir="ltr">{{ formatFuelLitersValue(getRowFuelInfo(vehicle).liters, t('fuel.litersUnit')) }}<template v-if="getRowFuelInfo(vehicle).capacityLiters !== null"> / {{ formatFuelLitersValue(getRowFuelInfo(vehicle).capacityLiters, t('fuel.litersUnit')) }}</template></span>
+                              </button>
+                            </div>
+                            <div class="ts-device-time">{{ getVehicleGpsTime(vehicle) }}</div>
+                            <div class="ts-device-foot" @click.stop>
+                              <div class="ts-mini-fuel-group">
+                                <button
+                                  type="button"
+                                  class="ts-card-btn ts-mini-fuel-bell ts-fuel-indicator refuel"
+                                  :class="{ 'is-ringing': !!getVehicleActiveFuelAlert(vehicle.imei, 'refuel') }"
+                                  data-fuel-indicator="refuel"
+                                  :title="getVehicleFuelBellTitle(vehicle.imei, 'refuel')"
+                                  :aria-label="getVehicleFuelBellTitle(vehicle.imei, 'refuel')"
+                                  @click="handleVehicleFuelBellClick(vehicle.imei, 'refuel')"
+                                >
+                                  <svg class="ts-fuel-ind-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14" />
+                                    <path d="M3 20h12" />
+                                    <rect x="6.5" y="7" width="5" height="4" rx="0.6" fill="currentColor" stroke="none" opacity="0.28" />
+                                    <path d="M14 9h1.5a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 0 3 0v-3.5" />
+                                    <path d="M18.5 9V3.5" stroke-width="2.2" />
+                                    <path d="M16 6l2.5-2.5L21 6" stroke-width="2.2" />
+                                  </svg>
+                                  <span class="ts-fuel-ind-label">{{ isRtl ? 'تزود' : 'Refuel' }}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="ts-card-btn ts-mini-fuel-bell ts-fuel-indicator drop"
+                                  :class="{ 'is-ringing': !!getVehicleActiveFuelAlert(vehicle.imei, 'drop') }"
+                                  data-fuel-indicator="leak"
+                                  :title="getVehicleFuelBellTitle(vehicle.imei, 'drop')"
+                                  :aria-label="getVehicleFuelBellTitle(vehicle.imei, 'drop')"
+                                  @click="handleVehicleFuelBellClick(vehicle.imei, 'drop')"
+                                >
+                                  <svg class="ts-fuel-ind-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M4 20V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v14" />
+                                    <path d="M3 20h12" />
+                                    <rect x="6.5" y="7" width="5" height="4" rx="0.6" fill="currentColor" stroke="none" opacity="0.28" />
+                                    <path d="M14 9h1.5a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 0 3 0v-1.5" />
+                                    <path d="M18.5 3.5V9" stroke-width="2.2" />
+                                    <path d="M16 6.5L18.5 9 21 6.5" stroke-width="2.2" />
+                                  </svg>
+                                  <span class="ts-fuel-ind-label">{{ isRtl ? 'تسريب' : 'Leak' }}</span>
+                                </button>
+                              </div>
+
+                              <div class="ts-device-menu" @click.stop>
+                                <button
+                                  type="button"
+                                  class="ts-card-btn ts-follow-btn"
+                                  :class="{ 'is-follow': isFleetFavorite(vehicle) }"
+                                  :title="isFleetFavorite(vehicle) ? t('devices.cancelFollow') : t('devices.follow')"
+                                  @click="toggleFleetFavorite(vehicle)"
+                                >
+                                  <i class="iconfont icon-heart"></i>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="ts-card-btn"
+                                  :title="t('devices.locateOnMap')"
+                                  @click="locateFleetVehicle(vehicle)"
+                                >
+                                  <i class="iconfont icon-positionings"></i>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="ts-card-btn ts-eye-btn"
+                                  :class="{ 'is-disabled': isFleetVehicleHidden(vehicle) }"
+                                  :title="isFleetVehicleHidden(vehicle) ? t('devices.displayOnMap') : t('devices.hideFromMap')"
+                                  @click="toggleFleetVehicleVisibility(vehicle)"
+                                >
+                                  <i class="iconfont" :class="isFleetVehicleHidden(vehicle) ? 'icon-hides' : 'icon-eyes'"></i>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          <!-- Device Row Three-Dots Context Menu -->
+                          <div class="ts-device-right ts-inline-pop-anchor" @click.stop>
+                            <button
+                              type="button"
+                              class="ts-card-btn"
+                              :title="t('devices.moreActions')"
+                              @click="openDeviceMenuKey = openDeviceMenuKey === ('hier:' + vehicle.key) ? null : ('hier:' + vehicle.key); openGroupMenuId = null"
+                            >
+                              <i class="iconfont icon-more"></i>
+                            </button>
+                            <div v-if="openDeviceMenuKey === ('hier:' + vehicle.key)" class="ts-mini-popover ts-row-menu">
+                              <button type="button" class="ts-menu-row" @click="openEditVehicleModal(vehicle); openDeviceMenuKey = null">
+                                <i class="iconfont icon-edit"></i><span>{{ isRtl ? 'تعديل المعلومات' : 'Edit' }}</span>
+                              </button>
+                              <button type="button" class="ts-menu-row" @click="openMoveGroupDialog(vehicle); openDeviceMenuKey = null">
+                                <i class="iconfont icon-movegroup"></i><span>{{ t('devices.moveToGroup') }}</span>
+                              </button>
+                              <button type="button" class="ts-menu-row" @click="openTrackForVehicle(vehicle); openDeviceMenuKey = null">
+                                <i class="iconfont icon-track"></i><span>{{ t('devices.track') }}</span>
+                              </button>
+                              <button type="button" class="ts-menu-row" @click="locateFleetVehicle(vehicle); openDeviceMenuKey = null">
+                                <i class="iconfont icon-positionings"></i><span>{{ t('devices.locate') }}</span>
+                              </button>
+                              <button type="button" class="ts-menu-row" @click="openShareModal(vehicle); openDeviceMenuKey = null">
+                                <i class="iconfont icon-calendar"></i><span>{{ t('devices.commonAddrShare') }}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </article>
                       <div v-if="sub.vehicles.length === 0" class="ts-hier-empty">
                         {{ isRtl ? 'لا توجد مركبات' : 'No vehicles' }}
                       </div>
@@ -590,7 +825,7 @@
                         <div class="ts-device-lefticon has-map-icon">
                         <div
                           class="ts-sidebar-custom-veh-icon"
-                          :data-sidebar-vehicle-type="vehicle.vehicleType || getDeviceCategory(vehicle)"
+                          :data-sidebar-vehicle-type="getResolvedVehicleCategory(vehicle)"
                           v-html="getSidebarUnifiedVehicleSvg(vehicle)"
                         ></div>
                         <span class="ts-device-status-dot"></span>
@@ -3687,10 +3922,36 @@ function getMemberVehiclePreviewSvg(typeKey, statusKey = 'moving') {
   return buildEgyptian3dSidebarSvg(typeKey || 'automobile');
 }
 
-function getSidebarUnifiedVehicleSvg(vehicle) {
+function getResolvedVehicleCategory(vehicle) {
   const imei = String(vehicle?.imei || '').trim();
-  const rawType = (imei && savedFleetTypes[imei]) || vehicle?.vehicleType || getDeviceCategory(vehicle) || 'truck';
-  return buildEgyptian3dSidebarSvg(rawType);
+  if (imei && savedFleetTypes[imei]) {
+    return normalizeEgyptianVehicleCategory(savedFleetTypes[imei]);
+  }
+  if (imei === JUMBO_ACTIVE_IMEI || imei === '863379051098618') {
+    return 'truck';
+  }
+  if (imei === TRAILER_DEVICE_IMEI || imei === TRAILER_TRACKER_IMEI || imei === '863379051116451') {
+    return 'trailerTruck';
+  }
+  const explicit =
+    vehicle?.vehicleType ||
+    vehicle?.marker?.options?.vehicleData?.vehicleType ||
+    '';
+  if (explicit) {
+    return normalizeEgyptianVehicleCategory(explicit);
+  }
+  const hint = `${vehicle?.name || ''} ${vehicle?.originalName || ''} ${vehicle?.accountName || ''} ${vehicle?.accountTarget || ''}`.toLowerCase();
+  if (hint.includes('تريلا') || hint.includes('trailer') || hint.includes('semi')) {
+    return 'trailerTruck';
+  }
+  if (hint.includes('جامبو') || hint.includes('jumbo')) {
+    return 'truck';
+  }
+  return normalizeEgyptianVehicleCategory(getDeviceCategory(vehicle));
+}
+
+function getSidebarUnifiedVehicleSvg(vehicle) {
+  return buildEgyptian3dSidebarSvg(getResolvedVehicleCategory(vehicle));
 }
 
 function buildCustomMemberVehicleRow(member) {
@@ -3722,6 +3983,7 @@ const sidebarVehicles = computed(() => {
         marker: jumboMarker,
         name: JUMBO_DISPLAY_NAME,
         originalName: JUMBO_DISPLAY_NAME,
+        vehicleType: 'truck',
         accountTarget: FOX_FLEET_JUMBO_TARGET,
         accountName: 'Jumbo',
       });
@@ -4586,11 +4848,11 @@ function buildOtherAccountPopup(vehicle, addressOverride = null) {
   const customRec = imeiStr ? customMembers.value.find(m => String(m.imei || '').trim() === imeiStr) : null;
   const popupVehType = (imeiStr && savedFleetTypes[imeiStr])
     ? savedFleetTypes[imeiStr]
-    : imeiStr === JUMBO_ACTIVE_IMEI
+    : (imeiStr === JUMBO_ACTIVE_IMEI || imeiStr === '863379051098618')
       ? 'truck'
-      : imeiStr === TRAILER_DEVICE_IMEI
+      : (imeiStr === TRAILER_DEVICE_IMEI || imeiStr === TRAILER_TRACKER_IMEI)
         ? 'trailerTruck'
-        : (customRec?.vehicleType || vehicle.vehicleType || (Object.prototype.hasOwnProperty.call(tracksolidDeviceIcons, imeiStr) ? tracksolidDeviceIcons[imeiStr] : 'automobile'));
+        : getResolvedVehicleCategory(vehicle);
   const popupStatusKey = resolveTruckMarkerStatus(vehicle);
   const popupIconSvg = buildEgyptianVehicleSvg({ category: popupVehType, statusKey: popupStatusKey, heading: 0 }).svg;
   const speedText = formatPopupSpeed(vehicle.speed);
@@ -6683,6 +6945,7 @@ function getVehiclesForSubgroupTree(target) {
         marker: jumboMarker || null,
         name: savedFleetNames[JUMBO_ACTIVE_IMEI] || JUMBO_DISPLAY_NAME,
         originalName: JUMBO_DISPLAY_NAME,
+        vehicleType: 'truck',
         accountTarget: FOX_FLEET_JUMBO_TARGET,
         accountName: 'Jumbo',
       });
@@ -10775,17 +11038,21 @@ function exportCustomerVehiclesCsv() {
   border: 0;
 }
 .ts-dual-mini-tanks {
-  display: inline-flex;
-  flex-direction: row;
+  display: flex;
+  flex-direction: column;
   flex-wrap: nowrap;
-  gap: 6px;
-  align-items: center;
+  gap: 4px;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 100%;
   margin-top: 2px;
 }
 .ts-mini-fuel-tank--compact {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  margin-inline: 0;
+  max-width: 100%;
 }
 .ts-mini-tank-tag {
   font-size: 10px;
@@ -15599,14 +15866,27 @@ function exportCustomerVehiclesCsv() {
 .ts-hier-vehicles {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px 6px 6px 24px;
+  gap: 0;
+  padding: 2px 0 0;
   border-top: 1px solid #eef2f7;
   background: #ffffff;
 }
 
 .ts-web-main-frame.is-rtl .ts-hier-vehicles {
-  padding: 4px 24px 6px 6px;
+  padding: 2px 0 0;
+}
+
+.ts-hier-full-card:last-of-type {
+  border-bottom: 0;
+}
+
+.ts-hier-full-card .ts-device-cont {
+  padding: 6px 6px 10px 8px;
+}
+
+.ts-hier-full-card .ts-device-center {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .ts-hier-vehicle-row {
