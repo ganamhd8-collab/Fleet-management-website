@@ -6854,7 +6854,12 @@ async function loadHistoricalTrack() {
   playbackVehicleImei.value = rawImei;
 
   try {
-    const url = `/api/tracksolid/device-track?imei=${encodeURIComponent(queryImei)}&beginTime=${encodeURIComponent(beginUtc)}&endTime=${encodeURIComponent(endUtc)}`;
+    // نبيل (Jumbo 1375): his route comes from his ProTrack tracker through the Fuel Monitor server, like his live
+    // position and the Fuel map's route (the old TrackSolid tracker 863379051098618 is no longer his). Others: TrackSolid.
+    const fromProTrack = !IS_DEMO_MODE && rawImei === JUMBO_ACTIVE_IMEI;
+    const url = fromProTrack
+      ? `/api/fuel/gps/device-track?imei=${encodeURIComponent(JUMBO_ACTIVE_IMEI)}&beginTime=${encodeURIComponent(beginUtc)}&endTime=${encodeURIComponent(endUtc)}`
+      : `/api/tracksolid/device-track?imei=${encodeURIComponent(queryImei)}&beginTime=${encodeURIComponent(beginUtc)}&endTime=${encodeURIComponent(endUtc)}`;
     const res = await fetch(url);
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
