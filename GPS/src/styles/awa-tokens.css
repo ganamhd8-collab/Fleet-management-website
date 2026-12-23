@@ -1,0 +1,153 @@
+/* ==========================================================================
+ * AWA Fleet Guards — "Quiet Precision Telematics" Design Tokens
+ * Harmonized with Intelligent Fuel Monitoring + Enterprise SaaS Refinement
+ * ========================================================================== */
+
+:root {
+  /* AWA Corporate Brand Palette */
+  --awa-navy: #14213D;
+  --awa-navy-800: #1B2B4E;
+  --awa-royal: #283A88;
+  --awa-ocean: #2A7EBD;
+  --awa-ocean-strong: #236CA6;
+  --awa-ocean-hover: #1D5A8A;
+  --awa-sky: #329BCF;
+  --awa-turquoise: #65C2C8;
+  --awa-primary-50: #EDF5FB;
+  --awa-primary-100: #D6E8F6;
+  --awa-primary-200: #AED2EE;
+
+  /* Quiet Architectural Light Surfaces */
+  --awa-bg: #F7F8FA;
+  --awa-surface: #FFFFFF;
+  --awa-surface-soft: #F9FAFB;
+  --awa-mist: #F1F5F9;
+  --awa-line: #E6EBF1;
+  --awa-line-soft: #F1F5F9;
+
+  /* Refined Light Text Hierarchy */
+  --awa-ink: #14213D;
+  --awa-ink-muted: #5A6982;
+  --awa-slate: #8493A5;
+
+  /* Restrained Semantic Status (Light) */
+  --awa-success-bg: #ECFDF5;
+  --awa-success-border: #A7F3D0;
+  --awa-success-ink: #047857;
+  --awa-warning-bg: #FFFBEB;
+  --awa-warning-border: #FDE68A;
+  --awa-warning-ink: #B45309;
+  --awa-danger-bg: #FEF2F2;
+  --awa-danger-border: #FECACA;
+  --awa-danger-ink: #B91C1C;
+  --awa-info-bg: #EDF5FB;
+  --awa-info-border: #BFDBFE;
+  --awa-info-ink: #236CA6;
+
+  /* Typography */
+  --awa-font-sans: 'Rubik', 'Cairo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --awa-font-ar: 'Cairo', 'Rubik', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --awa-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Shapes & Whisper-Quiet Elevation */
+  --awa-radius-card: 14px;
+  --awa-radius-panel: 16px;
+  --awa-radius-btn: 9px;
+  --awa-radius-pill: 999px;
+  --awa-shadow-card: 0 1px 2px rgba(20, 33, 61, 0.04), 0 6px 20px -12px rgba(20, 33, 61, 0.10);
+  --awa-shadow-card-hover: 0 2px 4px rgba(20, 33, 61, 0.05), 0 14px 28px -14px rgba(20, 33, 61, 0.16);
+  --awa-shadow-modal: 0 24px 56px rgba(15, 23, 42, 0.30);
+
+  /* Compatibility Aliases */
+  --gs-surface: var(--awa-surface);
+  --gs-soft: var(--awa-surface-soft);
+  --gs-line: var(--awa-line);
+  --gs-ink: var(--awa-ink);
+  --gs-muted: var(--awa-ink-muted);
+}
+
+/* ==========================================================================
+ * Intentional Deep Slate-Navy Dark Mode (Not Inverted Light Mode)
+ * ========================================================================== */
+.theme-dark,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --awa-bg: #0A101D;
+  --awa-surface: #111A2C;
+  --awa-surface-soft: #172238;
+  --awa-mist: #1C2942;
+  --awa-line: rgba(148, 163, 184, 0.14);
+  --awa-line-soft: rgba(148, 163, 184, 0.08);
+
+  --awa-ink: #F1F5F9;
+  --awa-ink-muted: #94A3B8;
+  --awa-slate: #64748B;
+
+  --awa-primary-50: rgba(56, 189, 248, 0.12);
+  --awa-primary-100: rgba(56, 189, 248, 0.20);
+  --awa-primary-200: rgba(56, 189, 248, 0.30);
+
+  --awa-success-bg: rgba(16, 185, 129, 0.14);
+  --awa-success-border: rgba(52, 211, 153, 0.28);
+  --awa-success-ink: #34D399;
+  --awa-warning-bg: rgba(245, 158, 11, 0.14);
+  --awa-warning-border: rgba(251, 191, 36, 0.28);
+  --awa-warning-ink: #FBBF24;
+  --awa-danger-bg: rgba(239, 68, 68, 0.15);
+  --awa-danger-border: rgba(248, 113, 113, 0.28);
+  --awa-danger-ink: #F87171;
+  --awa-info-bg: rgba(56, 189, 248, 0.14);
+  --awa-info-border: rgba(56, 189, 248, 0.28);
+  --awa-info-ink: #38BDF8;
+
+  --awa-shadow-card: 0 1px 2px rgba(2, 6, 23, 0.35), 0 10px 26px -14px rgba(2, 6, 23, 0.65);
+  --awa-shadow-card-hover: 0 2px 6px rgba(2, 6, 23, 0.45), 0 16px 32px -14px rgba(2, 6, 23, 0.72);
+
+  --gs-surface: var(--awa-surface);
+  --gs-soft: var(--awa-surface-soft);
+  --gs-line: var(--awa-line);
+  --gs-ink: var(--awa-ink);
+  --gs-muted: var(--awa-ink-muted);
+}
+
+/* Base Typography & RTL Refinement inside GPS Workspace */
+.gr-shell {
+  font-family: var(--awa-font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.gr-shell[dir='rtl'] {
+  font-family: var(--awa-font-ar);
+}
+
+.gr-shell[dir='rtl'] h1,
+.gr-shell[dir='rtl'] h2,
+.gr-shell[dir='rtl'] h3,
+.gr-shell[dir='rtl'] b {
+  letter-spacing: 0 !important;
+}
+
+.gr-shell button:focus-visible,
+.gr-shell input:focus-visible,
+.gr-shell select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(42, 126, 189, 0.35);
+  border-color: var(--awa-ocean);
+}
+
+.gr-shell ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.gr-shell ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.gr-shell ::-webkit-scrollbar-thumb {
+  background: rgba(132, 147, 165, 0.38);
+  border-radius: 999px;
+}
+.gr-shell ::-webkit-scrollbar-thumb:hover {
+  background: rgba(132, 147, 165, 0.68);
+}

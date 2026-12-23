@@ -98,9 +98,9 @@ function egyptTime(ms) {
 export function createEspCompare({ map, getTracker, rtl = () => false }) {
   const tx = (en, ar) => (rtl() ? ar : en);
   let timer = null, tick = null, live = null, liveMarker = null, liveLink = null, route = null, routeStats = null, open = true;
-  // its own map layer above the vehicle icons, so the ESP dot is never hidden under the truck
+  // Keep ESP overlay above route lines (390/400) but below vehicle markers (600) so markers remain clickable
   const PANE = 'espComparePane';
-  if (!map.getPane(PANE)) { map.createPane(PANE); map.getPane(PANE).style.zIndex = 660; }
+  if (!map.getPane(PANE)) { map.createPane(PANE); map.getPane(PANE).style.zIndex = 590; }
   const liveLayer = L.layerGroup();
   const routeLayer = L.layerGroup();
 
@@ -133,7 +133,7 @@ export function createEspCompare({ map, getTracker, rtl = () => false }) {
     if (!el) return;
     const head = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:${open ? 6 : 0}px">
         <span style="width:10px;height:16px;border-radius:2px;background:${ESP_COLOR};border:1px solid ${ESP_DARK};display:inline-block"></span>
-        <b style="flex:1">${tx('3272 · ESP GPS check', '3272 · مقارنة GPS الوحدة')}</b>
+        <b style="flex:1">${tx('3272 محمد عبدالغفار · ESP GPS check', '3272 محمد عبدالغفار · مقارنة GPS الوحدة')}</b>
         <button data-esp-toggle style="border:1px solid #e2e8f0;background:#fff;border-radius:6px;cursor:pointer;font-size:11px;padding:1px 7px">${open ? '–' : '+'}</button></div>`;
     if (!open) { el.innerHTML = head; return; }
     const tr = getTracker();
