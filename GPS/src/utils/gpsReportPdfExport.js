@@ -409,15 +409,20 @@ export async function downloadStructuredReportPdf({
   });
 
   const pdfBytes = buildPdfBytes(jpegPages);
+  if (!pdfBytes || pdfBytes.length < 100) {
+    throw new Error('Generated PDF payload is empty');
+  }
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.rel = 'noopener';
+  a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
   return { pages: totalPages, bytes: pdfBytes.length, filename };
 }
 
