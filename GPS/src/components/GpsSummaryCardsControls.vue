@@ -167,12 +167,12 @@
         </button>
       </div>
 
-      <!-- 5. Export Report Dropdown Button (Blue button with download icon + dropdown arrow + CSV & PDF) -->
+      <!-- 5. Export Report Dropdown Button -->
       <div ref="exportRef" class="scc-rel">
         <button
           type="button"
           class="scc-export-btn"
-          :disabled="exportDisabled"
+          :disabled="exportDisabled || exportLoading"
           :aria-expanded="exportOpen"
           aria-haspopup="menu"
           data-testid="export-report-btn"
@@ -187,29 +187,41 @@
             <line x1="12" x2="12" y1="15" y2="3" />
           </svg>
           <span>
-            {{ exportedFmt === 'csv' ? 'Exported CSV' : exportedFmt === 'pdf' ? 'PDF Saved' : (isRtl ? 'تصدير التقرير' : 'Export Report') }}
+            {{
+              exportLoading
+                ? (isRtl ? 'جارٍ إنشاء PDF...' : 'Generating PDF...')
+                : exportedFmt === 'csv'
+                  ? (isRtl ? 'تم تصدير CSV' : 'Exported CSV')
+                  : exportedFmt
+                    ? (isRtl ? 'تم تنزيل PDF' : 'PDF Downloaded')
+                    : (isRtl ? 'تصدير التقرير' : 'Export Report')
+            }}
           </span>
           <svg class="scc-export-chev" :class="{ open: exportOpen }" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m6 9 6 6 6-6" />
           </svg>
         </button>
 
-        <div v-if="exportOpen" role="menu" class="scc-export-menu" data-testid="export-report-menu">
-          <button type="button" role="menuitem" class="scc-export-item" @click="triggerExport('csv')">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
-            <span>Export as CSV</span>
-            <small>.csv</small>
-          </button>
-          <button type="button" role="menuitem" class="scc-export-item" @click="triggerExport('pdf')">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
-              <polyline points="14 2 14 8 20 8" /><line x1="8" x2="16" y1="13" y2="13" /><line x1="8" x2="16" y1="17" y2="17" />
-            </svg>
-            <span>Export as PDF</span>
+        <div v-if="exportOpen" role="menu" class="scc-export-menu" data-testid="export-report-menu" style="min-width:230px;">
+          <button type="button" role="menuitem" class="scc-export-item" data-export-mode="full-pdf" @click="triggerExport('full-pdf')">
+            <span>{{ isRtl ? 'التقرير الكامل (PDF)' : 'Full Report (PDF)' }}</span>
             <small>.pdf</small>
+          </button>
+          <button type="button" role="menuitem" class="scc-export-item" data-export-mode="charts-pdf" @click="triggerExport('charts-pdf')">
+            <span>{{ isRtl ? 'الرسوم البيانية فقط (PDF)' : 'Charts Only (PDF)' }}</span>
+            <small>.pdf</small>
+          </button>
+          <button type="button" role="menuitem" class="scc-export-item" data-export-mode="tables-pdf" @click="triggerExport('tables-pdf')">
+            <span>{{ isRtl ? 'الجداول فقط (PDF)' : 'Tables Only (PDF)' }}</span>
+            <small>.pdf</small>
+          </button>
+          <button type="button" role="menuitem" class="scc-export-item" data-export-mode="current-pdf" @click="triggerExport('current-pdf')">
+            <span>{{ isRtl ? 'التقرير الحالي (PDF)' : 'Current Report (PDF)' }}</span>
+            <small>.pdf</small>
+          </button>
+          <button type="button" role="menuitem" class="scc-export-item" data-export-mode="csv" @click="triggerExport('csv')">
+            <span>{{ isRtl ? 'تصدير CSV' : 'Export as CSV' }}</span>
+            <small>.csv</small>
           </button>
         </div>
       </div>
@@ -233,6 +245,7 @@ const props = defineProps({
   activeVehiclesLabel: { type: String, default: '0' },
   hasActiveScope: { type: Boolean, default: false },
   exportDisabled: { type: Boolean, default: false },
+  exportLoading: { type: Boolean, default: false },
   exportedFmt: { type: String, default: null },
   isRtl: { type: Boolean, default: false },
 });
@@ -352,7 +365,8 @@ function applyCustom() {
 
 function triggerExport(fmt) {
   exportOpen.value = false;
-  emit(fmt === 'pdf' ? 'export-pdf' : 'export-csv');
+  if (fmt === 'csv') emit('export-csv');
+  else emit('export-pdf', fmt);
 }
 
 function handleOutside(e) {
@@ -802,6 +816,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 2px;
   animation: sccFadeIn 150ms ease-out;
+}
+:global([dir='rtl']) .scc-export-menu {
+  inset-inline-end: auto;
+  right: 0;
 }
 
 .scc-export-item {

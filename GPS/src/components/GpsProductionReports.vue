@@ -14,6 +14,7 @@
       :vehicle-options="controlVehicles"
       :active-vehicles-label="String(scopeVehicles.length)"
       :has-active-scope="selectedGroup !== 'all' || selectedImei !== 'all'"
+      :export-loading="exportLoading"
       :exported-fmt="exportedFmt"
       :is-rtl="isRtl"
       @update:period="({ start, end, presetId }) => { startDateTime = start; endDateTime = end; activePreset = presetId || 'custom'; }"
@@ -22,8 +23,18 @@
       @update:selected-vehicle="(v) => { selectedImei = v; }"
       @reset="() => { selectedGroup = 'all'; selectedImei = 'all'; startDateTime = `${defaultStart}T00:00`; endDateTime = `${today}T23:59`; activePreset = 'last-7d'; }"
       @export-csv="handleExport('csv')"
-      @export-pdf="handleExport('pdf')"
+      @export-pdf="(mode) => handleExport(mode || 'full-pdf')"
     />
+
+    <div
+      v-if="exportFeedback"
+      class="gr-info-banner"
+      role="status"
+      data-testid="export-feedback-banner"
+      :style="exportFeedback.type === 'error' ? 'border-color:#fca5a5;background:#fef2f2;color:#991b1b;' : 'border-color:#86efac;background:#f0fdf4;color:#166534;'"
+    >
+      <span>{{ exportFeedback.message }}</span>
+    </div>
 
     <!-- Live Backend Status / Unavailable Notice -->
     <div v-if="unavailableReason" class="gr-info-banner sample" role="status" data-testid="report-unavailable-banner">
@@ -228,7 +239,7 @@ import L from 'leaflet';
 import GpsIcon from './GpsIcon.vue';
 import GpsSummaryCardsControls from './GpsSummaryCardsControls.vue';
 import GpsMileageCalendar from './GpsMileageCalendar.vue';
-import { downloadReportPdf } from '../utils/gpsReportPdfExport.js';
+import { downloadStructuredReportPdf } from '../utils/gpsReportPdfExport.js';
 import {
   analyzeTrackData,
   formatDurationCompact,
@@ -294,6 +305,8 @@ const selectedGroup = ref('all');
 const selectedImei = ref('all');
 const search = ref('');
 const exportedFmt = ref(null);
+const exportLoading = ref(false);
+const exportFeedback = ref(null);
 const page = ref(0);
 const PAGE_SIZE = 20;
 
@@ -1216,7 +1229,317 @@ const filteredRows = computed(() => {
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredRows.value.length / PAGE_SIZE)));
 const pagedRows = computed(() => filteredRows.value.slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE));
 
-function handleExport(fmt) {
+function buildAllExportSections(mode) {
+  const c = combined.value;
+  const includeCharts = mode !== 'tables-pdf';
+  const includeTables = mode !== 'charts-pdf';
+
+  const makeKpis = (reportId) => {
+    if (reportId === 'connectivity') {
+      const list = trackableVehicles.value;
+      const online = list.filter((v) => v.online).length;
+      return [
+        { label: 'Tracked Vehicles', val: String(list.length), sub: 'Strict live allowlist' },
+        { label: 'Currently Online', val: String(online), sub: 'Live GPS feed active' },
+        { label: 'Currently Offline', val: String(list.length - online), sub: 'No active GPS ping' },
+        { label: 'Fleet Uptime', val: list.length ? `${Math.round((online / list.length) * 100)}%` : '0%', sub: 'Current snapshot' },
+      ];
+    }
+    if (reportId === 'driving') {
+      return [
+        { label: 'Max Speed', val: fmtSpd(c.maxSpeedKmh), sub: 'Peak recorded GPS speed' },
+        { label: 'Avg Moving Speed', val: fmtSpd(c.avgMovingSpeedKmh), sub: 'While in motion' },
+        { label: 'Overspeed Events', val: String(c.overspeedEvents.length), sub: `Limit: ${fmtSpd(props.settings?.speedLimit || 90)}` },
+        { label: 'Total Distance', val: fmtDist(c.totalDistanceKm), sub: 'Across selected vehicles' },
+      ];
+    }
+    if (reportId === 'stops') {
+      return [
+        { label: 'Total Stops', val: String(c.stops.length), sub: `Min ${props.settings?.minStopMin || 3} min` },
+        { label: 'Stopped Time', val: formatDurationSec(c.totalStoppedSec), sub: 'Stationary duration' },
+        { label: 'Moving Time', val: formatDurationSec(c.totalDrivingSec), sub: 'Active driving' },
+        { label: 'GPS Points', val: String(c.points.length), sub: 'Raw telemetry points' },
+      ];
+    }
+    if (reportId === 'engine') {
+      const totalSec = c.totalDrivingSec + c.totalStoppedSec;
+      const ratio = totalSec > 0 ? Math.round((c.totalDrivingSec / totalSec) * 100) : 0;
+      return [
+        { label: 'Driving Hours', val: formatDurationSec(c.totalDrivingSec), sub: 'Active movement time' },
+        { label: 'Stopped / Idle Time', val: formatDurationSec(c.totalStoppedSec), sub: `${c.stops.length} stationary intervals` },
+        { label: 'Active Work Ratio', val: `${ratio}%`, sub: 'Driving vs total span' },
+        { label: 'Tracked Days', val: String(new Set(c.dailyRows.map((d) => d.date)).size), sub: 'Days with telemetry' },
+      ];
+    }
+    if (reportId === 'utilization') {
+      const activeVehicleDays = c.dailyRows.filter((d) => d.distanceKm > 0).length;
+      const possibleDays = scopeVehicles.value.length * dateRangeList.value.length;
+      return [
+        { label: 'Active Vehicle-Days', val: `${activeVehicleDays} / ${possibleDays}`, sub: `${dateRangeList.value.length}-day window` },
+        { label: 'Night Distance', val: fmtDist(c.nightDistanceKm), sub: `${props.settings?.nightStartHour ?? 22}:00–${props.settings?.nightEndHour ?? 5}:00 window` },
+        { label: 'Daytime Distance', val: fmtDist(c.dayDistanceKm), sub: 'Normal operating hours' },
+        { label: 'Overload Days', val: String(c.overloadDays), sub: `>${props.settings?.overloadKmLimit ?? 350} km or >${props.settings?.overloadHoursLimit ?? 10}h` },
+      ];
+    }
+    return [
+      { label: 'Total Distance', val: fmtDist(c.totalDistanceKm), sub: `${scopeVehicles.value.length} vehicle(s) in scope` },
+      { label: 'Trips', val: String(c.regularTrips.length), sub: c.microMovements.length ? `+${c.microMovements.length} micro-movements` : 'Detected movement trips' },
+      { label: 'Driving Time', val: formatDurationSec(c.totalDrivingSec), sub: 'In motion' },
+      { label: 'Stopped Time', val: formatDurationSec(c.totalStoppedSec), sub: `${c.stops.length} stops` },
+      { label: 'Max Speed', val: fmtSpd(c.maxSpeedKmh), sub: `Avg ${fmtSpd(c.avgMovingSpeedKmh)}` },
+      { label: 'GPS Points', val: String(c.points.length), sub: 'Real telemetry records' },
+    ];
+  };
+
+  const dailyChart = buildDailyComparisonChart();
+
+  const buildSpeedChart = () => {
+    const datasets = [];
+    const timeSet = new Set();
+    const perVehPts = {};
+    scopeVehicles.value.forEach((v) => {
+      const st = perVehicleAnalysis.value[v.imei];
+      const allPts = st?.analysis?.points || [];
+      const stride = Math.max(1, Math.ceil(allPts.length / 120));
+      const pts = allPts.filter((_, idx) => idx % stride === 0 || idx === allPts.length - 1).slice(0, 120);
+      perVehPts[v.imei] = new Map();
+      for (const p of pts) {
+        const lbl = String(p.cairoTime || p.gpsTime || '').slice(5, 16);
+        if (!lbl) continue;
+        timeSet.add(lbl);
+        perVehPts[v.imei].set(lbl, { speed: Math.round((p.speed || 0) * distFactor.value) });
+      }
+    });
+    const labels = Array.from(timeSet).sort();
+    scopeVehicles.value.forEach((v, idx) => {
+      const color = vehicleColor(v.imei, idx);
+      const map = perVehPts[v.imei] || new Map();
+      datasets.push({ label: `${v.name} (${v.plate})`, data: labels.map((l) => (map.has(l) ? map.get(l).speed : null)), borderColor: color, backgroundColor: color, spanGaps: true, tension: 0.25 });
+    });
+    return { key: 'speed-line', type: 'line', title: `Speed Profile (${speedUnit.value})`, sub: 'Sampled across selected date range', labels, datasets };
+  };
+
+  const buildTripsChart = () => {
+    const tList = c.regularTrips.slice(0, 20);
+    return {
+      key: 'trip-bars',
+      type: 'bar',
+      title: `Trip Distance (${distUnit.value})`,
+      sub: `Top ${tList.length} of ${c.regularTrips.length} regular trips`,
+      labels: tList.map((t) => `${t.vehicleName.split(' ')[0]} #${t.index}`),
+      datasets: [{ label: `Trip Distance (${distUnit.value})`, data: tList.map((t) => +(t.distanceKm * distFactor.value).toFixed(2)), backgroundColor: tList.map((t) => vehicleColor(t.imei)), borderRadius: 6 }],
+    };
+  };
+
+  const buildEngineChart = () => {
+    const dates = dateRangeList.value;
+    const dateSet = new Set(dates);
+    const vehLabels = [];
+    const drivingData = [];
+    const stopData = [];
+    scopeVehicles.value.forEach((v) => {
+      const st = perVehicleAnalysis.value[v.imei];
+      const inRangeRows = (st?.analysis?.dailyMileage || []).filter((d) => dateSet.has(d.date));
+      const driveSec = inRangeRows.reduce((s, d) => s + (d.drivingSec || 0), 0);
+      const stopSec = inRangeRows.reduce((s, d) => s + (d.stoppedSec || 0), 0);
+      vehLabels.push(`${v.name} (${v.plate})`);
+      drivingData.push(st?.status === 'ok' && st.analysis?.points?.length ? +(driveSec / 3600).toFixed(2) : null);
+      stopData.push(st?.status === 'ok' && st.analysis?.points?.length ? +(stopSec / 3600).toFixed(2) : null);
+    });
+    return {
+      key: 'working-hours',
+      type: 'bar',
+      title: 'Stops & Driving Hours',
+      sub: 'Two adjacent bars per vehicle (Africa/Cairo 00:00–24:00)',
+      yTitle: 'Hours',
+      labels: vehLabels,
+      datasets: [
+        { label: 'Driving Hours', data: drivingData, backgroundColor: '#16A34A', borderRadius: 6, categoryPercentage: 0.42, barPercentage: 0.94, maxBarThickness: 54 },
+        { label: 'Stop Hours', data: stopData, backgroundColor: '#F59E0B', borderRadius: 6, categoryPercentage: 0.42, barPercentage: 0.94, maxBarThickness: 54 },
+      ],
+    };
+  };
+
+  const buildUtilChart = () => {
+    const dates = dateRangeList.value;
+    const datasets = [];
+    scopeVehicles.value.forEach((v, idx) => {
+      const st = perVehicleAnalysis.value[v.imei];
+      const isOk = st && st.status === 'ok';
+      const byDate = new Map(c.dailyRows.filter((r) => r.imei === v.imei).map((r) => [r.date, r]));
+      datasets.push({ label: `${v.name} · Daytime`, data: dates.map((d) => (!isOk ? null : +((byDate.get(d)?.dayKm || 0) * distFactor.value).toFixed(2))), backgroundColor: vehicleColor(v.imei, idx), borderRadius: 6 });
+      datasets.push({ label: `${v.name} · Night`, data: dates.map((d) => (!isOk ? null : +((byDate.get(d)?.nightKm || 0) * distFactor.value).toFixed(2))), backgroundColor: idx === 0 ? '#7C3AED' : '#A855F7', borderRadius: 6 });
+    });
+    return { key: 'day-night-dist', type: 'bar', title: `Daytime vs. Nighttime Distance (${distUnit.value})`, sub: 'Cairo time window', labels: dates, datasets };
+  };
+
+  const catalog = [
+    {
+      id: 'overview',
+      title: props.isRtl ? 'ملخص الأسطول اليومي' : 'Fleet Overview & Daily Mileage Summary',
+      subtitle: 'Combined telemetry overview and daily vehicle comparison',
+      kpis: makeKpis('overview'),
+      chartSpecs: [dailyChart],
+      tables: [{
+        title: 'Daily Vehicle Comparison Summary',
+        columns: [
+          { key: 'date', label: 'Date' },
+          { key: 'vehicle', label: 'Vehicle' },
+          { key: 'distance', label: 'Distance' },
+          { key: 'driving', label: 'Driving Time' },
+          { key: 'stopped', label: 'Stopped Time' },
+          { key: 'maxSpeed', label: 'Max Speed' },
+          { key: 'points', label: 'GPS Points' },
+        ],
+        rows: c.dailyRows.map((d) => ({ date: d.date, vehicle: d.vehicleName, distance: fmtDist(d.distanceKm), driving: formatDurationSec(d.drivingSec), stopped: formatDurationSec(d.stoppedSec), maxSpeed: fmtSpd(d.maxSpeedKmh), points: d.points })),
+      }],
+    },
+    {
+      id: 'trips',
+      title: props.isRtl ? 'الرحلات والمسارات' : 'Trips & Route History',
+      subtitle: 'Detected road trips, micro-movements, and exact mileage reconciliation',
+      kpis: makeKpis('trips'),
+      noteLine: `Regular Trips (${c.regularTrips.length}): ${(c.regularTripsDistanceKm * distFactor.value).toFixed(2)} ${distUnit.value} + Micro-Movements (${c.microMovements.length}): ${(c.microMovementsDistanceKm * distFactor.value).toFixed(2)} ${distUnit.value} + Unassigned Transition: ${(c.unassignedTransitionKm * distFactor.value).toFixed(2)} ${distUnit.value} = ${(c.totalDistanceKm * distFactor.value).toFixed(2)} ${distUnit.value}`,
+      chartSpecs: [buildTripsChart()],
+      tables: [
+        {
+          title: 'Trips & Route History',
+          columns: [
+            { key: 'vehicle', label: 'Vehicle' },
+            { key: 'trip', label: 'Trip' },
+            { key: 'start', label: 'Start Time' },
+            { key: 'end', label: 'End Time' },
+            { key: 'duration', label: 'Duration' },
+            { key: 'distance', label: 'Distance' },
+            { key: 'maxSpeed', label: 'Max Speed' },
+          ],
+          rows: c.regularTrips.map((tr) => ({ vehicle: tr.vehicleName, trip: `Trip #${tr.index}`, start: tr.startTime, end: tr.endTime, duration: formatDurationSec(tr.durationSec), distance: fmtDist(tr.distanceKm), maxSpeed: fmtSpd(tr.maxSpeedKmh) })),
+        },
+        ...(c.microMovements.length ? [{
+          title: 'Micro-Movements / Short Maneuvers',
+          columns: [
+            { key: 'vehicle', label: 'Vehicle' },
+            { key: 'trip', label: 'Trip' },
+            { key: 'start', label: 'Start Time' },
+            { key: 'end', label: 'End Time' },
+            { key: 'duration', label: 'Duration' },
+            { key: 'distance', label: 'Distance' },
+            { key: 'maxSpeed', label: 'Max Speed' },
+          ],
+          rows: c.microMovements.map((m) => ({ vehicle: m.vehicleName, trip: `Trip #${m.index}`, start: m.startTime, end: m.endTime, duration: formatDurationSec(m.durationSec), distance: `${(m.distanceKm * distFactor.value).toFixed(2)} ${distUnit.value}`, maxSpeed: fmtSpd(m.maxSpeedKmh) })),
+        }] : []),
+      ],
+    },
+    {
+      id: 'stops',
+      title: props.isRtl ? 'التوقفات والتباطؤ' : 'Parking & Stop Events',
+      subtitle: 'Stationary intervals >= minimum stop threshold',
+      kpis: makeKpis('stops'),
+      chartSpecs: [],
+      tables: [{
+        title: 'Parking & Stop Events',
+        columns: [
+          { key: 'vehicle', label: 'Vehicle' },
+          { key: 'start', label: 'Stop Start' },
+          { key: 'end', label: 'Stop End' },
+          { key: 'duration', label: 'Duration' },
+          { key: 'coords', label: 'Coordinates' },
+        ],
+        rows: c.stops.map((st) => ({ vehicle: st.vehicleName, start: st.startTime, end: st.endTime, duration: formatDurationSec(st.durationSec), coords: `${Number(st.lat).toFixed(5)}, ${Number(st.lng).toFixed(5)}` })),
+      }],
+    },
+    {
+      id: 'engine',
+      title: props.isRtl ? 'التشغيل وساعات العمل' : 'Ignition & Working Hours',
+      subtitle: 'Driving hours vs. stationary hours (Africa/Cairo 00:00–24:00)',
+      kpis: makeKpis('engine'),
+      chartSpecs: [buildEngineChart()],
+      tables: [{
+        title: 'Daily Working Hours Breakdown',
+        columns: [
+          { key: 'date', label: 'Date' },
+          { key: 'vehicle', label: 'Vehicle' },
+          { key: 'driving', label: 'Driving Time' },
+          { key: 'stopped', label: 'Stopped Time' },
+          { key: 'ratio', label: 'Work Ratio' },
+        ],
+        rows: c.dailyRows.map((d) => {
+          const tot = d.drivingSec + d.stoppedSec;
+          return { date: d.date, vehicle: d.vehicleName, driving: formatDurationSec(d.drivingSec), stopped: formatDurationSec(d.stoppedSec), ratio: tot > 0 ? `${Math.round((d.drivingSec / tot) * 100)}%` : '0%' };
+        }),
+      }],
+    },
+    {
+      id: 'driving',
+      title: props.isRtl ? 'السرعة وسلوك السائق' : 'Speed & Driver Behavior',
+      subtitle: 'Speed timeline and overspeed events',
+      kpis: makeKpis('driving'),
+      chartSpecs: [buildSpeedChart()],
+      tables: [{
+        title: 'Overspeed Events',
+        columns: [
+          { key: 'vehicle', label: 'Vehicle' },
+          { key: 'time', label: 'Time' },
+          { key: 'speed', label: 'Recorded Speed' },
+          { key: 'limit', label: 'Limit' },
+          { key: 'coords', label: 'Coordinates' },
+        ],
+        rows: c.overspeedEvents.map((ev) => ({ vehicle: ev.vehicleName, time: ev.startTime, speed: fmtSpd(ev.peakSpeedKmh), limit: fmtSpd(ev.limitKmh || props.settings?.speedLimit || 90), coords: `${Number(ev.lat).toFixed(5)}, ${Number(ev.lng).toFixed(5)}` })),
+      }],
+    },
+    {
+      id: 'utilization',
+      title: props.isRtl ? 'الاستخدام والقيادة الليلية' : 'Utilization & Night Driving',
+      subtitle: 'Daytime vs. nighttime mileage and overload checks',
+      kpis: makeKpis('utilization'),
+      chartSpecs: [buildUtilChart()],
+      tables: [{
+        title: 'Utilization, Night Driving & Overload Log',
+        columns: [
+          { key: 'date', label: 'Date' },
+          { key: 'vehicle', label: 'Vehicle' },
+          { key: 'dayKm', label: 'Daytime Distance' },
+          { key: 'nightKm', label: 'Night Distance' },
+          { key: 'totalKm', label: 'Total Distance' },
+          { key: 'status', label: 'Status' },
+        ],
+        rows: c.nightStats.map((n) => ({ date: n.date, vehicle: n.vehicleName, dayKm: fmtDist(n.dayKm), nightKm: fmtDist(n.nightKm), totalKm: fmtDist(n.totalKm), status: n.status })),
+      }],
+    },
+    {
+      id: 'connectivity',
+      title: props.isRtl ? 'حالة الاتصال بالشبكة' : 'Live Fleet Connectivity Status',
+      subtitle: 'Current live device connectivity snapshot',
+      kpis: makeKpis('connectivity'),
+      chartSpecs: [],
+      tables: [{
+        title: 'Live Fleet Connectivity Status',
+        columns: [
+          { key: 'name', label: 'Vehicle' },
+          { key: 'imei', label: 'IMEI' },
+          { key: 'status', label: 'Status' },
+          { key: 'speed', label: 'Speed' },
+          { key: 'lastUpdate', label: 'Last GPS Ping' },
+        ],
+        rows: trackableVehicles.value.map((v) => ({ name: v.name, imei: v.imei, status: v.online ? 'Online' : 'Offline', speed: fmtSpd(v.speed || 0), lastUpdate: v.gpsTime || '--' })),
+      }],
+    },
+  ];
+
+  const selected = mode === 'current-pdf'
+    ? catalog.filter((s) => s.id === (props.activeReport === 'mileage' || props.activeReport === 'daily-report' ? 'overview' : props.activeReport))
+    : catalog;
+
+  return selected
+    .map((sec) => ({
+      ...sec,
+      chartSpecs: includeCharts ? sec.chartSpecs : [],
+      tables: includeTables ? sec.tables : [],
+    }))
+    .filter((sec) => (sec.chartSpecs?.length || 0) > 0 || (sec.tables?.length || 0) > 0);
+}
+
+async function handleExport(fmt) {
   const cols = columns.value;
   if (fmt === 'csv') {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -1227,19 +1550,62 @@ function handleExport(fmt) {
     a.download = `awa-gps-${props.activeReport}-${today}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
-  } else {
-    downloadReportPdf({
-      title: tableTitle.value,
-      subtitle: 'Live TrackSolid Pro & Fuel GPS Telemetry Report',
-      metaLine: `Range: ${startDateTime.value} to ${endDateTime.value} | Scope: ${selectedImei.value} | Rows: ${filteredRows.value.length}`,
-      kpis: kpis.value,
-      columns: cols,
-      rows: filteredRows.value,
-      filename: `awa-gps-${props.activeReport}-${today}.pdf`,
-    });
+    exportedFmt.value = 'csv';
+    exportFeedback.value = { type: 'ok', message: `Downloaded ${a.download}` };
+    setTimeout(() => { if (exportedFmt.value === 'csv') exportedFmt.value = null; }, 2500);
+    return;
   }
-  exportedFmt.value = fmt;
-  setTimeout(() => { if (exportedFmt.value === fmt) exportedFmt.value = null; }, 2000);
+
+  const mode = fmt || 'full-pdf';
+  const sDate = String(startDateTime.value || '').slice(0, 10) || defaultStart;
+  const eDate = String(endDateTime.value || '').slice(0, 10) || today;
+  const scopeLabel = selectedImei.value === 'all'
+    ? `All Vehicles (${scopeVehicles.value.length})`
+    : (scopeVehicles.value[0]?.name || selectedImei.value);
+  const filePrefix = mode === 'charts-pdf'
+    ? 'GPS-Charts'
+    : mode === 'tables-pdf'
+      ? 'GPS-Tables'
+      : mode === 'current-pdf'
+        ? `GPS-${props.activeReport}`
+        : 'GPS-Full-Report';
+  const filename = `${filePrefix}-${sDate}-to-${eDate}.pdf`;
+  const titleMap = {
+    'full-pdf': props.isRtl ? 'التقرير الكامل لنظام التتبع GPS' : 'Complete GPS Fleet Report',
+    'charts-pdf': props.isRtl ? 'الرسوم البيانية لتقارير GPS' : 'GPS Reports — Charts Only',
+    'tables-pdf': props.isRtl ? 'جداول تقارير GPS' : 'GPS Reports — Tables Only',
+    'current-pdf': tableTitle.value,
+  };
+
+  exportLoading.value = true;
+  exportFeedback.value = null;
+  try {
+    await nextTick();
+    const sections = buildAllExportSections(mode);
+    const res = await downloadStructuredReportPdf({
+      title: titleMap[mode] || 'GPS Fleet Report',
+      subtitle: props.isRtl ? 'بيانات الإنتاج الحقيقية · توقيت القاهرة (Africa/Cairo)' : 'Live Production GPS Telemetry · Africa/Cairo',
+      metaLine: `Period: ${sDate} to ${eDate} | Scope: ${scopeLabel} | Sections: ${sections.length}`,
+      isRtl: props.isRtl,
+      sections,
+      filename,
+    });
+    exportedFmt.value = mode;
+    exportFeedback.value = {
+      type: 'ok',
+      message: props.isRtl
+        ? `تم تنزيل ${res.filename} (${res.pages} صفحة)`
+        : `Downloaded ${res.filename} (${res.pages} pages)`,
+    };
+    setTimeout(() => { if (exportedFmt.value === mode) exportedFmt.value = null; }, 3500);
+  } catch (err) {
+    exportFeedback.value = {
+      type: 'error',
+      message: props.isRtl ? `فشل إنشاء ملف PDF: ${err?.message || err}` : `PDF export failed: ${err?.message || err}`,
+    };
+  } finally {
+    exportLoading.value = false;
+  }
 }
 
 // Charts + Rich Standardized Tooltips + Trip Leaflet Map
