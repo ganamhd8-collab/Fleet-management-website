@@ -122,6 +122,9 @@ export function normalizeTrackPoints(rawPoints) {
     const ts = parseTrackTimestampMs(gpsTime);
     if (!Number.isFinite(ts)) continue;
 
+    const hasExplicitSpeed = pt?.gpsSpeed !== undefined && pt?.gpsSpeed !== null
+      ? true
+      : (pt?.speed !== undefined && pt?.speed !== null);
     const rawSpeed = Number(pt?.gpsSpeed ?? pt?.speed ?? 0);
     const speed = Number.isFinite(rawSpeed) && rawSpeed >= 0 ? rawSpeed : 0;
     const rawDir = Number(pt?.direction ?? pt?.course ?? 0);
@@ -136,13 +139,14 @@ export function normalizeTrackPoints(rawPoints) {
       cairoDate: cairoParts.dateStr,
       ts,
       speed,
+      speedMissing: !hasExplicitSpeed,
       direction,
     });
   }
 
   parsed.sort((a, b) => a.ts - b.ts);
 
-  // Deduplicate identical timestamps and filter impossible GPS jumps
+  // Deduplicate identical timestamps, recover from stale 0-speed reconnect packets, and filter impossible GPS jumps
   const cleaned = [];
   for (const pt of parsed) {
     if (cleaned.length === 0) {
@@ -154,7 +158,22 @@ export function normalizeTrackPoints(rawPoints) {
     const dtHours = (pt.ts - prev.ts) / 3600000;
     const distKm = haversineKm(prev.lat, prev.lng, pt.lat, pt.lng);
     if (dtHours > 0 && distKm > 0.5 && distKm / dtHours > 240) {
+      // Check if `prev` was a stale 0 km/h reconnect packet holding older coordinates while `pt` is valid relative to `prev2`
+      if (cleaned.length >= 2 && prev.speed < 2) {
+        const prev2 = cleaned[cleaned.length - 2];
+        const distPrev2ToPrev = haversineKm(prev2.lat, prev2.lng, prev.lat, prev.lng);
+        const dtPrev2ToPtHours = (pt.ts - prev2.ts) / 3600000;
+        const distPrev2ToPt = haversineKm(prev2.lat, prev2.lng, pt.lat, pt.lng);
+        if (distPrev2ToPrev < 0.05 && dtPrev2ToPtHours > 0 && distPrev2ToPt / dtPrev2ToPtHours <= 240) {
+          cleaned.pop();
+          cleaned.push(pt);
+          continue;
+        }
+      }
       continue;
+    }
+    if (pt.speedMissing && dtHours > 0 && dtHours <= 0.5 && distKm >= 0.05) {
+      pt.speed = Number((distKm / dtHours).toFixed(1));
     }
     cleaned.push(pt);
   }
@@ -215,6 +234,31 @@ export function analyzeTrackData(rawPoints, options = {}) {
     return dailyMap.get(dayKey);
   };
 
+  // Split any [startMs, endMs] interval cleanly across Africa/Cairo 00:00–24:00 calendar-day boundaries.
+  const addSplitDuration = (startMs, endMs, totalAttrSec, isMovingSeg) => {
+    if (endMs <= startMs || totalAttrSec <= 0) return;
+    const rawSpan = endMs - startMs;
+    // Attribute only up to totalAttrSec (capped at 30 min gap so missing GPS is never treated as a stop)
+    const effectiveEndMs = startMs + Math.min(rawSpan, totalAttrSec * 1000);
+    let cursor = startMs;
+    while (cursor < effectiveEndMs) {
+      const cDate = getCairoDateParts(new Date(cursor)).dateStr;
+      const nextDayStart = cairoLocalToUtcDate(cDate, '23:59:59');
+      const boundaryMs = nextDayStart ? nextDayStart.getTime() + 1000 : effectiveEndMs;
+      const segEnd = Math.min(effectiveEndMs, boundaryMs);
+      const sec = Math.max(0, (segEnd - cursor) / 1000);
+      if (sec > 0) {
+        const dRec = ensureDay(cDate);
+        if (isMovingSeg) {
+          dRec.drivingSec += sec;
+        } else {
+          dRec.stoppedSec += sec;
+        }
+      }
+      cursor = segEnd <= cursor ? effectiveEndMs : segEnd;
+    }
+  };
+
   // Pass 1: Distance, daily breakdown (Africa/Cairo calendar day), speed stats
   for (let i = 0; i < points.length; i++) {
     const pt = points[i];
@@ -233,21 +277,26 @@ export function analyzeTrackData(rawPoints, options = {}) {
     if (i > 0) {
       const prev = points[i - 1];
       const dtSec = Math.max(0, (pt.ts - prev.ts) / 1000);
-      // Cap single segment gap at 30 minutes for moving/stopped duration attribution
-      const effectiveSec = Math.min(dtSec, 1800);
       const segDist = haversineKm(prev.lat, prev.lng, pt.lat, pt.lng);
-      // Only attribute distance & driving time when at least one endpoint is genuinely moving (>= 2 km/h)
-      // so stationary GPS drift over multi-hour parked gaps never inflates mileage or driving duration.
-      const isMovingSeg = pt.speed >= movingThresholdKmh || prev.speed >= movingThresholdKmh;
+      const impliedKmh = dtSec > 0 ? segDist / (dtSec / 3600) : 0;
+      const isEndpointMoving = pt.speed >= movingThresholdKmh || prev.speed >= movingThresholdKmh;
+      // Multi-minute gaps (>3 min) only count as moving if displacement implies >= 2 km/h; gaps > 30 min are missing coverage (neither driving nor stop)
+      const isMovingSeg = dtSec > 180
+        ? (dtSec <= 1800 && isEndpointMoving && impliedKmh >= movingThresholdKmh)
+        : isEndpointMoving;
 
       if (isMovingSeg) {
         totalDistanceKm += segDist;
         day.distanceKm += segDist;
-        totalDrivingSec += effectiveSec;
-        day.drivingSec += effectiveSec;
-      } else {
-        totalStoppedSec += effectiveSec;
-        day.stoppedSec += effectiveSec;
+      }
+
+      if (dtSec <= 1800) {
+        if (isMovingSeg) {
+          totalDrivingSec += dtSec;
+        } else {
+          totalStoppedSec += dtSec;
+        }
+        addSplitDuration(prev.ts, pt.ts, dtSec, isMovingSeg);
       }
     }
   }
@@ -286,7 +335,7 @@ export function analyzeTrackData(rawPoints, options = {}) {
     finalizeStop(stopStartIdx, points.length - 1);
   }
 
-  // Pass 3: Segment into Trips (separated by stops >= minStopMinutes or time gap >= 15 min)
+  // Pass 3: Segment into Trips (separated by stops >= minStopMinutes or time gap >= 30 min)
   const trips = [];
   let tripStartIdx = -1;
   let idleRunStartIdx = -1;
@@ -329,9 +378,13 @@ export function analyzeTrackData(rawPoints, options = {}) {
   for (let i = 0; i < points.length; i++) {
     const pt = points[i];
     const prev = i > 0 ? points[i - 1] : null;
-    const largeGap = prev && pt.ts - prev.ts > 15 * 60 * 1000;
+    const dtSec = prev ? (pt.ts - prev.ts) / 1000 : 0;
+    const largeGap = prev && dtSec > 30 * 60;
+    const segDistKm = prev ? haversineKm(prev.lat, prev.lng, pt.lat, pt.lng) : 0;
+    const impliedKmh = prev && dtSec > 0 ? segDistKm / (dtSec / 3600) : 0;
+    const isStationaryGap = prev && dtSec >= minStopMinutes * 60 && impliedKmh < movingThresholdKmh && segDistKm < 0.15;
 
-    if (largeGap && tripStartIdx !== -1) {
+    if ((largeGap || isStationaryGap) && tripStartIdx !== -1) {
       const endIdx = idleRunStartIdx !== -1 ? idleRunStartIdx - 1 : i - 1;
       pushTrip(tripStartIdx, endIdx);
       tripStartIdx = -1;
