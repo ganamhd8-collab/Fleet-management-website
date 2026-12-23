@@ -1541,35 +1541,53 @@ function buildAllExportSections(mode) {
 
 async function handleExport(fmt) {
   const cols = columns.value;
+  const sDate = String(startDateTime.value || '').slice(0, 10) || defaultStart;
+  const eDate = String(endDateTime.value || '').slice(0, 10) || today;
+
   if (fmt === 'csv') {
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const csv = [cols.map((c) => esc(c.label)).join(','), ...filteredRows.value.map((r) => cols.map((c) => esc(r[c.key])).join(','))].join('\n');
-    const payload = props.settings?.csvIncludeBom !== false ? '\ufeff' + csv : csv;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([payload], { type: 'text/csv;charset=utf-8' }));
-    a.download = `awa-gps-${props.activeReport}-${today}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-    exportedFmt.value = 'csv';
-    exportFeedback.value = { type: 'ok', message: `Downloaded ${a.download}` };
-    setTimeout(() => { if (exportedFmt.value === 'csv') exportedFmt.value = null; }, 2500);
+    try {
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = [cols.map((c) => esc(c.label)).join(','), ...filteredRows.value.map((r) => cols.map((c) => esc(r[c.key])).join(','))].join('\n');
+      const payload = props.settings?.csvIncludeBom !== false ? '\ufeff' + csv : csv;
+      const filename = `AWA_GPS_${props.activeReport}_${sDate}_to_${eDate}.csv`;
+      const blob = new Blob([payload], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      exportedFmt.value = 'csv';
+      exportFeedback.value = {
+        type: 'ok',
+        message: props.isRtl ? `تم تنزيل ${filename}` : `Downloaded ${filename}`,
+      };
+      setTimeout(() => { if (exportedFmt.value === 'csv') exportedFmt.value = null; }, 2500);
+    } catch (err) {
+      exportFeedback.value = {
+        type: 'error',
+        message: props.isRtl ? `فشل تصدير CSV: ${err?.message || err}` : `CSV export failed: ${err?.message || err}`,
+      };
+    }
     return;
   }
 
   const mode = fmt || 'full-pdf';
-  const sDate = String(startDateTime.value || '').slice(0, 10) || defaultStart;
-  const eDate = String(endDateTime.value || '').slice(0, 10) || today;
   const scopeLabel = selectedImei.value === 'all'
     ? `All Vehicles (${scopeVehicles.value.length})`
     : (scopeVehicles.value[0]?.name || selectedImei.value);
   const filePrefix = mode === 'charts-pdf'
-    ? 'GPS-Charts'
+    ? 'AWA_GPS_Charts'
     : mode === 'tables-pdf'
-      ? 'GPS-Tables'
+      ? 'AWA_GPS_Tables'
       : mode === 'current-pdf'
-        ? `GPS-${props.activeReport}`
-        : 'GPS-Full-Report';
-  const filename = `${filePrefix}-${sDate}-to-${eDate}.pdf`;
+        ? `AWA_GPS_${props.activeReport}`
+        : 'AWA_GPS_Full_Report';
+  const filename = `${filePrefix}_${sDate}_to_${eDate}.pdf`;
   const titleMap = {
     'full-pdf': props.isRtl ? 'التقرير الكامل لنظام التتبع GPS' : 'Complete GPS Fleet Report',
     'charts-pdf': props.isRtl ? 'الرسوم البيانية لتقارير GPS' : 'GPS Reports — Charts Only',

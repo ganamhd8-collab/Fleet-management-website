@@ -227,7 +227,7 @@ export default function GpsWorkspaceFrame({ service, title }: GpsWorkspaceFrameP
             syncLanguageToFrame(langRef.current);
           }}
           className="block h-full w-full border-0 bg-[#eff2f7]"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
           referrerPolicy="same-origin"
           allow="geolocation; fullscreen"
         />

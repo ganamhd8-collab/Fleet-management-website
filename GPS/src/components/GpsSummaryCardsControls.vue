@@ -231,6 +231,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { cairoDaysAgoDateStr, cairoTodayDateStr, getCairoDateParts } from '../utils/gpsReportAnalytics.js';
 
 const props = defineProps({
   startDateTime: { type: String, required: true }, // yyyy-MM-ddTHH:mm
@@ -278,47 +279,52 @@ watch(() => [props.startDateTime, props.endDateTime], ([s, e]) => {
   draftEnd.value = e;
 });
 
-function toInputDt(ts) {
-  const d = new Date(ts);
+function toCairoInputDt(ts) {
+  const p = getCairoDateParts(new Date(ts));
   const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
 }
 
 const PERIOD_PRESETS = [
   {
     id: 'today', labelEn: 'Today', labelAr: 'اليوم',
     getRange: (endTs) => {
-      const end = new Date(endTs);
-      const start = new Date(end.getFullYear(), end.getMonth(), end.getDate(), 0, 0, 0);
-      return { start: toInputDt(start.getTime()), end: toInputDt(endTs) };
+      const todayStr = cairoTodayDateStr(new Date(endTs));
+      return { start: `${todayStr}T00:00`, end: toCairoInputDt(endTs) };
+    },
+  },
+  {
+    id: 'yesterday', labelEn: 'Yesterday', labelAr: 'أمس',
+    getRange: (endTs) => {
+      const yesterdayStr = cairoDaysAgoDateStr(1, new Date(endTs));
+      return { start: `${yesterdayStr}T00:00:00`, end: `${yesterdayStr}T23:59:59` };
     },
   },
   {
     id: 'last-6h', labelEn: 'Last 6 Hours', labelAr: 'آخر 6 ساعات',
-    getRange: (endTs) => ({ start: toInputDt(endTs - 6 * 3600000), end: toInputDt(endTs) }),
+    getRange: (endTs) => ({ start: toCairoInputDt(endTs - 6 * 3600000), end: toCairoInputDt(endTs) }),
   },
   {
     id: 'last-24h', labelEn: 'Last 24 Hours', labelAr: 'آخر 24 ساعة',
-    getRange: (endTs) => ({ start: toInputDt(endTs - 24 * 3600000), end: toInputDt(endTs) }),
+    getRange: (endTs) => ({ start: toCairoInputDt(endTs - 24 * 3600000), end: toCairoInputDt(endTs) }),
   },
   {
     id: 'last-7d', labelEn: 'Last 7 Days', labelAr: 'آخر 7 أيام',
     getRange: (endTs) => {
-      const s = new Date(endTs - 6 * 86400000);
-      const start = new Date(s.getFullYear(), s.getMonth(), s.getDate(), 0, 0, 0);
-      return { start: toInputDt(start.getTime()), end: toInputDt(endTs) };
+      const startStr = cairoDaysAgoDateStr(6, new Date(endTs));
+      return { start: `${startStr}T00:00`, end: toCairoInputDt(endTs) };
     },
   },
   {
     id: 'last-30d', labelEn: 'Last 30 Days', labelAr: 'آخر 30 يومًا',
-    getRange: (endTs) => ({ start: toInputDt(endTs - 30 * 86400000), end: toInputDt(endTs) }),
+    getRange: (endTs) => ({ start: toCairoInputDt(endTs - 30 * 86400000), end: toCairoInputDt(endTs) }),
   },
   {
     id: 'this-month', labelEn: 'This Month', labelAr: 'هذا الشهر',
     getRange: (endTs) => {
-      const end = new Date(endTs);
-      const start = new Date(end.getFullYear(), end.getMonth(), 1, 0, 0, 0);
-      return { start: toInputDt(start.getTime()), end: toInputDt(endTs) };
+      const p = getCairoDateParts(new Date(endTs));
+      const pad = (n) => String(n).padStart(2, '0');
+      return { start: `${p.year}-${pad(p.month)}-01T00:00`, end: toCairoInputDt(endTs) };
     },
   },
 ];
