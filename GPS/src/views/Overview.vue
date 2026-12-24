@@ -411,6 +411,13 @@
             @reset="resetUiSettings"
           />
 
+          <!-- GEOFENCES -->
+          <GpsGeofencesView
+            v-else-if="activeNavSection === 'geofences'"
+            :vehicles="liveFleetList"
+            :is-rtl="isRtl"
+          />
+
           <!-- REAL-DATA REPORTS CENTER (v-show preserves selected month/filters across tab switches) -->
           <GpsProductionReports
             v-show="isReportNavSection"
@@ -2905,6 +2912,7 @@ import GpsProductionReports from '../components/GpsProductionReports.vue';
 import GpsVehicleManagement from '../components/GpsVehicleManagement.vue';
 import GpsVehicleConfigModal from '../components/GpsVehicleConfigModal.vue';
 import GpsSettingsView from '../components/GpsSettingsView.vue';
+import GpsGeofencesView from '../components/GpsGeofencesView.vue';
 import { createEspCompare } from '../utils/espCompare.js';
 import 'leaflet/dist/leaflet.css';
 import { currentLang, isRtl, setLanguage, t, getDashSectionTitle, getDashFieldLabel, localizeApiError } from '../i18n.js';
@@ -5881,7 +5889,7 @@ const RED_NAV_ITEMS = [
 ];
 const redNavGroups = ['Live Monitoring', 'Overview', 'Safety', 'Trips & Activity', 'Fleet Status', 'Connectivity', 'Period Reports', 'Preferences'];
 const activeNavMeta = computed(() => RED_NAV_ITEMS.find((x) => x.id === activeNavSection.value) || RED_NAV_ITEMS[0]);
-const isReportNavSection = computed(() => !['live-monitoring', 'vehicle-management', 'settings'].includes(activeNavSection.value));
+const isReportNavSection = computed(() => !['live-monitoring', 'vehicle-management', 'settings', 'geofences'].includes(activeNavSection.value));
 
 function selectNavSection(id) {
   activeNavSection.value = id;
