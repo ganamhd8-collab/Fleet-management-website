@@ -80,11 +80,12 @@
       <GpsMileageCalendar
         v-if="activeReport === 'mileage'"
         :calendar="mileageCalendarData"
-        :available-months="[mileageCalendarData.yearMonth]"
+        :available-months="availableCalendarMonths"
         :selected-month="mileageCalendarData.yearMonth"
         :dist-unit="distUnit"
         :is-rtl="isRtl"
         :is-live="true"
+        @update:selected-month="selectCalendarMonth"
       />
 
       <!-- Charts + Trip Route Map -->
@@ -320,16 +321,41 @@ const distFactor = computed(() => (props.settings?.distanceUnit === 'mi' ? 0.621
 const distUnit = computed(() => (props.settings?.distanceUnit === 'mi' ? 'mi' : 'km'));
 const speedUnit = computed(() => (props.settings?.distanceUnit === 'mi' ? 'mph' : 'km/h'));
 
-const trackableVehicles = computed(() =>
-  (props.vehicles || []).filter((v) => {
+const AUTHORIZED_LIVE_VEHICLES = [
+  {
+    imei: JUMBO_PROTRACK_IMEI,
+    name: 'نبيل عبد العال (جامبو)',
+    plate: '١٣٧٥ جامبو',
+    driverName: 'نبيل عبد العال',
+    accountName: 'Jumbo',
+    group: 'Jumbo',
+  },
+  {
+    imei: TRAILER_TRACKSOLID_IMEI,
+    name: '3272 محمد عبدالغفار',
+    plate: '3272',
+    driverName: 'محمد عبدالغفار',
+    accountName: 'Trailer',
+    group: 'Trailer',
+  },
+];
+
+const trackableVehicles = computed(() => {
+  const filtered = (props.vehicles || []).filter((v) => {
     const imei = String(v?.imei || '').trim();
     if (!/^\d{10,20}$/.test(imei)) return false;
     if (!props.isDemoMode) {
       return imei === JUMBO_PROTRACK_IMEI || imei === JUMBO_TRACKSOLID_IMEI || imei === TRAILER_TRACKSOLID_IMEI;
     }
     return true;
-  })
-);
+  });
+  if (props.isDemoMode) return filtered;
+  const byImei = new Map(filtered.map((v) => [String(v.imei).trim(), v]));
+  return AUTHORIZED_LIVE_VEHICLES.map((fallback) => ({
+    ...fallback,
+    ...(byImei.get(fallback.imei) || {}),
+  }));
+});
 
 const availableGroups = computed(() => [...new Set(trackableVehicles.value.map((v) => v.accountName || v.group || 'Fleet').filter(Boolean))]);
 const controlVehicles = computed(() =>
@@ -428,7 +454,7 @@ async function loadTrack(forceRefresh = false) {
     return;
   }
   const MAX_CHUNK_MS = 7 * 24 * 60 * 60 * 1000 - 1000;
-  if (endUtc.getTime() - startUtc.getTime() > 31 * 24 * 60 * 60 * 1000 + 60 * 1000) {
+  if (endUtc.getTime() - startUtc.getTime() > 32 * 24 * 60 * 60 * 1000) {
     trackError.value = props.isRtl
       ? 'الحد الأقصى للنطاق التاريخي هو 31 يومًا.'
       : 'Historical report range supports a maximum of 31 days.';
@@ -452,16 +478,21 @@ async function loadTrack(forceRefresh = false) {
         const merged = [];
         let lastErr = '';
         let okCount = 0;
+        let failedRanges = [];
         for (const [bTime, eTime] of chunks) {
           const res = await fetchSingleVehicleTrack(v.imei, bTime, eTime, forceRefresh);
           if (res.status === 'ok') {
             okCount += 1;
             merged.push(...res.rawPoints);
           } else {
+            failedRanges.push(`${bTime.slice(0, 10)}..${eTime.slice(0, 10)}`);
             lastErr = res.error || 'Track request failed';
           }
         }
         if (okCount === 0) return [v.imei, { status: 'error', error: lastErr, rawPoints: [] }];
+        if (failedRanges.length > 0) {
+          return [v.imei, { status: 'error', error: `Incomplete data (${failedRanges.length}/${chunks.length} chunks failed: ${failedRanges.join(', ')}) — ${lastErr}`, rawPoints: merged }];
+        }
         return [v.imei, { status: 'ok', error: '', rawPoints: merged }];
       })
     );
@@ -716,6 +747,30 @@ const mileageCalendarData = computed(() => {
 
   return { yearMonth, days, maxCellKm: maxCellKm || 1, grandTotal: +dailyFleetTotals.reduce((s, x) => s + x, 0).toFixed(1), dailyFleetTotals, rows };
 });
+
+const availableCalendarMonths = computed(() => {
+  const [curYr, curMo] = today.split('-').map(Number);
+  const out = [];
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(Date.UTC(curYr, curMo - 1 - i, 1));
+    out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  }
+  const activeYm = mileageCalendarData.value?.yearMonth;
+  if (activeYm && !out.includes(activeYm)) out.push(activeYm);
+  return out;
+});
+
+function selectCalendarMonth(ym) {
+  if (!/^\d{4}-\d{2}$/.test(String(ym || '').trim())) return;
+  const [yr, mo] = ym.split('-').map(Number);
+  const lastDay = new Date(yr, mo, 0).getDate();
+  const curYm = today.slice(0, 7);
+  startDateTime.value = `${ym}-01T00:00:00`;
+  endDateTime.value = ym === curYm
+    ? `${today}T23:59:59`
+    : `${ym}-${String(lastDay).padStart(2, '0')}T23:59:59`;
+  activePreset.value = 'month';
+}
 
 const kpis = computed(() => {
   const c = combined.value;
