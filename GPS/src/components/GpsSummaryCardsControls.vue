@@ -72,6 +72,22 @@
             </div>
 
             <div class="scc-custom-sec">
+              <p class="scc-pop-title">{{ isRtl ? 'اختر الشهر' : 'SELECT MONTH' }}</p>
+              <div class="scc-custom-fields" style="flex-direction:row;align-items:center;gap:8px;">
+                <input
+                  v-model="draftMonth"
+                  type="month"
+                  :max="currentCairoMonth"
+                  data-testid="month-picker-input"
+                  style="flex:1;height:32px;border:1px solid #DDE3EA;border-radius:8px;padding:0 8px;font-size:12px;color:#14213D;background:#fff;"
+                />
+                <button type="button" class="scc-btn-apply" data-testid="month-apply-btn" @click="applyMonth">
+                  {{ isRtl ? 'عرض الشهر' : 'Load Month' }}
+                </button>
+              </div>
+            </div>
+
+            <div class="scc-custom-sec">
               <p class="scc-pop-title">{{ isRtl ? 'فترة مخصصة' : 'CUSTOM PERIOD' }}</p>
               <div class="scc-custom-fields">
                 <label class="scc-dt-field">
@@ -273,10 +289,18 @@ const pickerRef = ref(null);
 const exportRef = ref(null);
 const draftStart = ref(props.startDateTime);
 const draftEnd = ref(props.endDateTime);
+const currentCairoMonth = computed(() => {
+  const p = getCairoDateParts(new Date(props.anchorEndTs));
+  return `${p.year}-${String(p.month).padStart(2, '0')}`;
+});
+const draftMonth = ref(String(props.endDateTime || '').slice(0, 7) || currentCairoMonth.value);
 
 watch(() => [props.startDateTime, props.endDateTime], ([s, e]) => {
   draftStart.value = s;
   draftEnd.value = e;
+  if (e && /^\d{4}-\d{2}/.test(e)) {
+    draftMonth.value = e.slice(0, 7);
+  }
 });
 
 function toCairoInputDt(ts) {
@@ -366,6 +390,22 @@ function applyCustom() {
     const [start, end] = draftStart.value <= draftEnd.value ? [draftStart.value, draftEnd.value] : [draftEnd.value, draftStart.value];
     emit('update:period', { start, end, presetId: 'custom' });
   }
+  pickerOpen.value = false;
+}
+
+function applyMonth() {
+  const m = /^\d{4}-\d{2}$/.test(String(draftMonth.value || '').trim())
+    ? String(draftMonth.value).trim()
+    : currentCairoMonth.value;
+  const [yr, mo] = m.split('-').map(Number);
+  const lastDay = new Date(yr, mo, 0).getDate();
+  const start = `${m}-01T00:00:00`;
+  const end = m === currentCairoMonth.value
+    ? toCairoInputDt(props.anchorEndTs)
+    : `${m}-${String(lastDay).padStart(2, '0')}T23:59:59`;
+  draftStart.value = start;
+  draftEnd.value = end;
+  emit('update:period', { start, end, presetId: 'month' });
   pickerOpen.value = false;
 }
 
