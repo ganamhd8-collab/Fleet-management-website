@@ -401,18 +401,6 @@
             @reset-registry="resetVmCustomizations"
           />
 
-          <!-- REAL-DATA REPORTS CENTER (VERCEL UI + REAL TRACKSOLID/FUEL APIs) -->
-          <GpsProductionReports
-            v-else-if="isReportNavSection"
-            :active-report="activeNavSection"
-            :is-rtl="isRtl"
-            :vehicles="liveFleetList"
-            :settings="uiSettings"
-            :resolve-api-url="resolveGpsApiUrl"
-            :is-demo-mode="IS_DEMO_MODE"
-            @open-playback="(imei) => { const v = liveFleetList.find(x => x.imei === imei); if (v) { selectNavSection('live-monitoring'); openPlaybackForVehicle(v); } }"
-          />
-
           <!-- SETTINGS -->
           <GpsSettingsView
             v-else-if="activeNavSection === 'settings'"
@@ -421,6 +409,18 @@
             :saved-notice="settingsSavedNotice"
             @update="handleUiSettingUpdate"
             @reset="resetUiSettings"
+          />
+
+          <!-- REAL-DATA REPORTS CENTER (v-show preserves selected month/filters across tab switches) -->
+          <GpsProductionReports
+            v-show="isReportNavSection"
+            :active-report="activeNavSection"
+            :is-rtl="isRtl"
+            :vehicles="liveFleetList"
+            :settings="uiSettings"
+            :resolve-api-url="resolveGpsApiUrl"
+            :is-demo-mode="IS_DEMO_MODE"
+            @open-playback="(imei) => { const v = liveFleetList.find(x => x.imei === imei); if (v) { selectNavSection('live-monitoring'); openPlaybackForVehicle(v); } }"
           />
 
           <!-- PRESERVED PRODUCTION LIVE MONITOR WORKSPACE (v-show keeps Leaflet alive 100%) -->
