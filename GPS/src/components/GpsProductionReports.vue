@@ -506,6 +506,12 @@ async function loadTrack(forceRefresh = false) {
   }
 }
 
+watch(() => props.activeReport, (rep) => {
+  if (rep === 'monthly-report' && activePreset.value === 'last-7d') {
+    selectCalendarMonth(today.slice(0, 7));
+  }
+});
+
 watch([() => scopeVehicles.value.map((v) => v.imei).join(','), startDateTime, endDateTime, () => props.activeReport], () => {
   page.value = 0;
   selectedTrip.value = null;
@@ -673,6 +679,12 @@ const combined = computed(() => {
       });
     }
   }
+
+  trips.sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')));
+  stops.sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')));
+  overspeedEvents.sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')));
+  dailyRows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.vehicleName || '').localeCompare(String(b.vehicleName || '')));
+  nightStats.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.vehicleName || '').localeCompare(String(b.vehicleName || '')));
 
   const isMicroMovement = (tr) => Number(tr?.durationSec || 0) <= 30 && Number(tr?.distanceKm || 0) < 0.10;
   const regularTrips = trips.filter((tr) => !isMicroMovement(tr));
@@ -955,7 +967,7 @@ const charts = computed(() => {
   }
 
   if (props.activeReport === 'trips') {
-    const tList = c.regularTrips.slice(0, 20);
+    const tList = c.regularTrips;
     const tripUnavailable = !trackLoading.value && !tList.length
       ? (trackError.value || partialApiNotice.value
           ? `Backend data unavailable: ${trackError.value || partialApiNotice.value}`
@@ -1375,7 +1387,7 @@ function buildAllExportSections(mode) {
   };
 
   const buildTripsChart = () => {
-    const tList = c.regularTrips.slice(0, 20);
+    const tList = c.regularTrips;
     return {
       key: 'trip-bars',
       type: 'bar',
